@@ -34,7 +34,18 @@ const SEARCH_PAGES: &str = "3";
 pub fn run(plugin: &Plugin, woken: &Receiver<()>) {
     plugin.out.status(plugin.words.syncing, "waiting");
     let mut since: Option<DateTime<Local>> = None;
+    // Drafts an agent writes (in the run `ut mcp` starts): their chats are shown again.
+    let mut drafts_seen = std::time::SystemTime::now();
     loop {
+        if let Some(store) = &plugin.store {
+            let (changed, latest) = store.drafts_changed(drafts_seen);
+            drafts_seen = latest;
+            if !changed.is_empty() {
+                plugin
+                    .out
+                    .notify("view/changed", &json!({"view": VIEW, "items": changed}));
+            }
+        }
         let began = Local::now();
         match round(plugin, since) {
             Ok(()) => {
@@ -65,7 +76,7 @@ fn round(plugin: &Plugin, since: Option<DateTime<Local>>) -> Result<()> {
         let Some(me) = lark::open_id(&status) else {
             bail!("{}", plugin.words.signed_out)
         };
-        plugin.inbox().me = Some(me);
+        plugin.inbox().learned_me(me);
     }
     let page = plugin.settings.chats.to_string();
     let listed = lark.run(

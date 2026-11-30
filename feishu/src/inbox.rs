@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -39,11 +39,14 @@ impl Filter {
     }
 }
 
-/// What is kept between runs: up to where the person has read each chat here.
+/// What is kept between runs: up to where the person has read each chat here, and who the person
+/// is (so the run for agents' tools knows without asking lark-cli). Only the window's run writes it.
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
 pub struct Kept {
     #[serde(default)]
     pub seen: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub me: Option<String>,
 }
 
 impl Kept {
@@ -54,19 +57,11 @@ impl Kept {
             .unwrap_or_default()
     }
 
-    /// Writes it whole or not at all (a new file, then renamed over the old).
+    /// Writes it whole or not at all.
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)
-                .with_context(|| format!("making {}", folder.display()))?;
-        }
-        let new = path.with_extension("json.new");
-        std::fs::write(&new, serde_json::to_vec_pretty(self)?)
-            .with_context(|| format!("writing {}", new.display()))?;
-        std::fs::rename(&new, path).with_context(|| format!("replacing {}", path.display()))
+        crate::store::write_whole(path, &serde_json::to_vec_pretty(self)?)
     }
 }
-
 /// Something new that came: told at the window's foot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arrival {
@@ -184,12 +179,25 @@ impl Inbox {
             return false;
         }
         self.kept.seen.insert(chat.to_owned(), position);
+        self.save();
+        true
+    }
+
+    /// lark-cli said who the person is: known, and kept for the run for agents' tools.
+    pub fn learned_me(&mut self, me: String) {
+        if self.kept.me.as_deref() != Some(me.as_str()) {
+            self.kept.me = Some(me.clone());
+            self.save();
+        }
+        self.me = Some(me);
+    }
+
+    fn save(&self) {
         if let Some(path) = &self.kept_at
             && let Err(error) = self.kept.save(path)
         {
             eprintln!("feishu: {error:#}");
         }
-        true
     }
 
     /// The newest messages of others Feishu has not said are read: the ones to ask about.

@@ -20,6 +20,10 @@ pub struct Words {
     /// A send that took too long may still have gone.
     pub send_unsure: &'static str,
     pub signed_out: &'static str,
+    /// After the author of a message an agent sent.
+    pub by_agent: &'static str,
+    /// The tag of a chat with an agent's draft.
+    pub draft: &'static str,
 }
 
 impl Words {
@@ -39,6 +43,8 @@ impl Words {
         refreshing: "正在刷新",
         send_unsure: "发送超时，可能已经发出：先在会话里确认，再决定是否重发",
         signed_out: "飞书没有登录：在终端运行 lark-cli auth login",
+        by_agent: "agent 代发",
+        draft: "草稿",
     };
 
     pub const EN: Self = Self {
@@ -57,6 +63,8 @@ impl Words {
         refreshing: "Refreshing",
         send_unsure: "The send timed out and may have gone: look in the chat before sending again",
         signed_out: "Not signed in to Feishu: run lark-cli auth login in a terminal",
+        by_agent: "sent by an agent",
+        draft: "draft",
     };
 
     pub fn for_locale(locale: &str) -> &'static Self {

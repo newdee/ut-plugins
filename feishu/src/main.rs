@@ -9,9 +9,12 @@
 
 mod inbox;
 mod lark;
+mod store;
 mod sync;
+mod tools;
 mod words;
 
+use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
@@ -23,6 +26,7 @@ use serde_json::{Value, json};
 
 use crate::inbox::{Filter, Inbox, Kept};
 use crate::lark::Lark;
+use crate::store::Store;
 use crate::words::Words;
 
 /// The plugin protocol this plugin speaks.
@@ -35,10 +39,10 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const FAILED: i64 = 1;
-/// UnifyTerm waits 10 seconds for an answer, and ends a plugin that takes longer: what is asked
-/// of lark-cli while UnifyTerm waits must end before.
-const ASKED_WITHIN: Duration = Duration::from_secs(8);
-const SEND_WITHIN: Duration = Duration::from_secs(8);
+/// UnifyTerm waits 10 seconds for an answer (a minute for an action, from 0.11), and ends a
+/// plugin that takes longer: what is asked of lark-cli while UnifyTerm waits must end before.
+pub const ASKED_WITHIN: Duration = Duration::from_secs(8);
+const ACTION_WITHIN: Duration = Duration::from_secs(50);
 /// The messages of a chat shown.
 const THREAD_MOST: &str = "30";
 /// The settings' defaults and bounds.
@@ -95,6 +99,14 @@ pub struct Plugin {
     pub inbox: Mutex<Inbox>,
     pub words: &'static Words,
     pub settings: Settings,
+    /// What it shares with its other run through its folder (drafts); none without a folder.
+    pub store: Option<Store>,
+    /// Started for the window (not for `ut plugin check`, nor for agents' tools).
+    pub for_window: bool,
+    /// How long a send the person asked for may take.
+    send_within: Duration,
+    /// The draft each chat showed the person when last opened: a reply clears only that one.
+    shown_drafts: Mutex<HashMap<String, String>>,
     /// Asks the sync for a round now.
     wake: Mutex<Option<Sender<()>>>,
     sends: AtomicU64,
@@ -107,17 +119,27 @@ impl Plugin {
             .get("settings")
             .filter(|value| value.is_object())
             .unwrap_or(&empty);
-        // The settings' `locale` first: UnifyTerm 0.10 greets every plugin with "en".
+        // UnifyTerm's `locale` (the system's, from 0.11); the settings' `locale` over it.
         let locale = settings
             .get("locale")
             .or_else(|| params.get("locale"))
             .and_then(Value::as_str);
         let words = Words::for_locale(locale.unwrap_or("en"));
-        let kept_at = params
+        let folder = params
             .get("dataDir")
             .and_then(Value::as_str)
-            .map(|dir| std::path::Path::new(dir).join("state.json"));
+            .map(std::path::Path::new);
+        let kept_at = folder.map(|dir| dir.join("state.json"));
         let kept = kept_at.as_deref().map(Kept::load).unwrap_or_default();
+        // Absent (UnifyTerm 0.10): the window.
+        let started_for = params
+            .get("startedFor")
+            .and_then(Value::as_str)
+            .unwrap_or("window");
+        let host_version = params
+            .pointer("/host/version")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         Self {
             out,
             lark: Lark::from_setting(settings.get("lark_cli"))
@@ -129,6 +151,10 @@ impl Plugin {
             }),
             words,
             settings: Settings::read(settings),
+            store: folder.map(Store::new),
+            for_window: started_for == "window",
+            send_within: send_within(host_version),
+            shown_drafts: Mutex::new(HashMap::new()),
             wake: Mutex::new(None),
             sends: AtomicU64::new(0),
         }
@@ -162,19 +188,33 @@ impl Plugin {
             "version": env!("CARGO_PKG_VERSION"),
             "icon": "飞",
             "accent": "blue",
-            "views": [{"id": VIEW, "kind": "inbox", "title": words.view, "filters": words.filters, "initials": true}],
+            "views": [{"id": VIEW, "kind": "inbox", "title": words.view, "filters": words.filters, "initials": true,
+                       "place": "side"}],
             "actions": [
                 {"id": "reply", "title": words.reply, "key": "r", "on": "thread", "sends": true,
                  "confirm": words.reply_confirm, "input": "compose"},
                 {"id": "refresh", "title": words.refresh, "key": "R", "on": "view"}
             ],
+            "tools": tools::offered(),
         })
     }
 
     fn items(&self, params: &Value) -> Value {
         let filter = Filter::named(params.get("filter").and_then(Value::as_str));
         let query = params.get("query").and_then(Value::as_str);
-        json!({"items": self.inbox().items(filter, query, self.words)})
+        let mut items = self.inbox().items(filter, query, self.words);
+        // A chat with an agent's draft says so in the list (and the list changes when one comes).
+        if let Some(store) = &self.store {
+            for item in &mut items {
+                let has_draft = item["id"]
+                    .as_str()
+                    .is_some_and(|chat| store.draft(chat).is_some());
+                if has_draft && let Some(tags) = item["tags"].as_array_mut() {
+                    tags.push(json!({"text": self.words.draft, "color": "magenta"}));
+                }
+            }
+        }
+        json!({"items": items})
     }
 
     /// A chat's newest messages, read from Feishu now; opening it is reading it.
@@ -198,9 +238,29 @@ impl Plugin {
         )?;
         let mut msgs = lark::messages(&data);
         msgs.sort_by_key(|msg| msg.position);
+        // What an agent sent is marked as such; what an agent drafted waits under the chat.
+        let (agent_sent, draft) = self.store.as_ref().map_or_else(Default::default, |store| {
+            (store.agent_sent(), store.draft(chat))
+        });
+        for msg in &mut msgs {
+            if agent_sent.contains(&msg.id) {
+                msg.author = format!("{} · {}", msg.author, self.words.by_agent);
+            }
+        }
         let mut inbox = self.inbox();
         inbox.absorb(msgs.clone());
-        let thread = inbox.thread(chat, &msgs);
+        let mut thread = inbox.thread(chat, &msgs);
+        let mut shown = self
+            .shown_drafts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(draft) = draft {
+            thread["draft"] = json!(draft);
+            shown.insert(chat.to_owned(), draft);
+        } else {
+            shown.remove(chat);
+        }
+        drop(shown);
         let changed = msgs
             .last()
             .is_some_and(|newest| inbox.seen(chat, newest.position));
@@ -245,8 +305,37 @@ impl Plugin {
         if body.trim().is_empty() {
             bail!("nothing to send");
         }
+        self.send(chat, body, self.send_within)?;
+        // The person sent their reply: the agent's draft they saw is done with. One the agent
+        // wrote after it, which they have not seen, stays.
+        let shown = self
+            .shown_drafts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(chat);
+        if let Some(store) = &self.store
+            && shown.is_some()
+            && store.draft(chat) == shown
+        {
+            store.clear_draft(chat);
+        }
+        self.out
+            .notify("view/changed", &json!({"view": VIEW, "items": [chat]}));
+        self.wake();
+        Ok(json!({"note": self.words.sent}))
+    }
+
+    /// Sends `text` to `chat` as the person, waiting at most `within`; the message's id, when
+    /// lark-cli says it.
+    pub fn send(&self, chat: &str, text: &str, within: Duration) -> Result<Option<String>> {
+        let chat = store::chat_id(chat)?;
         let sent = self.sends.fetch_add(1, Ordering::Relaxed);
-        let key = format!("ut-feishu-{}-{sent}", chrono::Utc::now().timestamp_millis());
+        // This run's own: the window's run and the run for tools never give one key twice.
+        let key = format!(
+            "ut-feishu-{}-{}-{sent}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_millis()
+        );
         // The words go on standard input: `--text` would read a file for a reply starting with @.
         let result = self.lark()?.run(
             &[
@@ -260,20 +349,34 @@ impl Plugin {
                 "--idempotency-key",
                 &key,
             ],
-            Some(body),
-            SEND_WITHIN,
+            Some(text),
+            within,
         );
-        if let Err(error) = result {
+        match result {
+            Ok(data) => Ok(data
+                .get("message_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)),
             // Only a refusal says nothing went; a time out or a crash may come after the send.
-            if error.downcast_ref::<lark::Refused>().is_none() {
-                bail!("{} ({error:#})", self.words.send_unsure);
+            Err(error) if error.downcast_ref::<lark::Refused>().is_none() => {
+                bail!("{} ({error:#})", self.words.send_unsure)
             }
-            return Err(error);
+            Err(error) => Err(error),
         }
-        self.out
-            .notify("view/changed", &json!({"view": VIEW, "items": [chat]}));
-        self.wake();
-        Ok(json!({"note": self.words.sent}))
+    }
+}
+
+/// How long a send may take: UnifyTerm 0.11 and later wait a minute for an action, 0.10 waits
+/// 10 seconds for everything.
+fn send_within(host_version: &str) -> Duration {
+    let mut parts = host_version
+        .trim()
+        .split(['.', '-', '+'])
+        .map(|part| part.parse::<u64>().ok());
+    let (major, minor) = (parts.next().flatten(), parts.next().flatten());
+    match (major, minor) {
+        (Some(major), Some(minor)) if (major, minor) >= (0, 11) => ACTION_WITHIN,
+        _ => ASKED_WITHIN,
     }
 }
 
@@ -299,6 +402,7 @@ fn answer(
         "items/list" => Ok(plugin.items(params)),
         "thread/get" => plugin.thread(params).map_err(failed),
         "action/run" => plugin.action(params).map_err(failed),
+        "tool/call" => Ok(tools::call(plugin, params)),
         "file/get" => Err((FAILED, "this version shows no files".into())),
         "shutdown" => Ok(Value::Null),
         other => Err((METHOD_NOT_FOUND, format!("no method {other}"))),
@@ -355,10 +459,14 @@ fn main() {
             }
             let greeted = Arc::new(Plugin::greeted(&params, Arc::clone(&out)));
             out.line(&json!({"jsonrpc": "2.0", "id": id, "result": greeted.manifest()}));
-            let (wake, woken) = std::sync::mpsc::channel();
-            *greeted.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
-            let syncing = Arc::clone(&greeted);
-            std::thread::spawn(move || sync::run(&syncing, &woken));
+            // Only the window's run looks for news: a run for `ut plugin check` ends at once, and
+            // one for agents' tools (`ut mcp`) answers its tools and nothing more.
+            if greeted.for_window {
+                let (wake, woken) = std::sync::mpsc::channel();
+                *greeted.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+                let syncing = Arc::clone(&greeted);
+                std::thread::spawn(move || sync::run(&syncing, &woken));
+            }
             plugin = Some(greeted);
             continue;
         }
@@ -380,6 +488,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_send_may_take_the_wait_the_unifyterm_gives_an_action() {
+        assert_eq!(send_within("0.11.0"), ACTION_WITHIN);
+        assert_eq!(send_within("0.12.3-dev"), ACTION_WITHIN);
+        assert_eq!(send_within("1.0.0"), ACTION_WITHIN);
+        assert_eq!(send_within("0.10.0"), ASKED_WITHIN);
+        assert_eq!(send_within("test"), ASKED_WITHIN, "unknown: the shorter");
+        assert_eq!(send_within(""), ASKED_WITHIN);
+        assert!(
+            ACTION_WITHIN < Duration::from_mins(1),
+            "under UnifyTerm's minute"
+        );
+    }
 
     #[test]
     fn settings_have_defaults_and_bounds() {

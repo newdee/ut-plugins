@@ -9,7 +9,8 @@ as the user lark-cli is signed in as. It keeps no token of its own.
 
 ## Needs
 
-- UnifyTerm 0.10.0 or later (plugin protocol 1).
+- UnifyTerm 0.10.0 or later (plugin protocol 1). The side column, the agents' tools and a minute
+  for a reply need 0.11.0; `send_reply` needs 0.12.0.
 - lark-cli 1.0 or later, signed in as a user: `lark-cli auth login`. The user token needs these
   scopes. `lark-cli auth status` lists the scopes you have.
   - To read: `im:chat:read`, `im:message:readonly`, `search:message`.
@@ -36,7 +37,7 @@ keys = ["ctrl-shift-f"]
 [plugins.feishu.settings]
 poll_seconds = 30            # how often to look for new messages (default 30)
 chats = 50                   # how many recent chats to show (1 to 100, default 50)
-locale = "zh-CN"             # the plugin's language; UnifyTerm 0.10 always says "en"
+locale = "zh-CN"             # over UnifyTerm's language (0.11 and later: the system's; 0.10: "en")
 # lark_cli = "C:/path/to/lark-cli.exe"   # or ["program", "argument", ...]; default: found on PATH
 ```
 
@@ -45,8 +46,9 @@ locale = "zh-CN"             # the plugin's language; UnifyTerm 0.10 always says
 | In UnifyTerm | What the plugin does |
 |---|---|
 | The list | Your recent chats (groups and one-to-one), newest message first. Filters: All, Unread, Groups, Direct. Search looks in chat names and newest messages. |
-| Open a chat | Reads the newest 30 messages from Feishu, and marks the chat read in UnifyTerm. |
-| `r` Reply | Sends what you wrote to that chat, as you, after you confirm. If lark-cli gives no clear answer in 8 seconds, the plugin says the reply may have gone: look in the chat before you send it again. |
+| Open a chat | Reads the newest 30 messages from Feishu, and marks the chat read in UnifyTerm. A draft an agent wrote shows under the chat, and the chat says "draft" in the list. You write your reply with `r` (UnifyTerm 0.11 does not put the draft in the reply box); sending it ends the draft you saw. |
+| The side column | The chats view can also stand at the terminal's right (UnifyTerm 0.11: Ctrl-Shift-K, Cmd-Shift-K on macOS). |
+| `r` Reply | Sends what you wrote to that chat, as you, after you confirm. If lark-cli gives no clear answer in 50 seconds (8 with UnifyTerm 0.10), the plugin says the reply may have gone: look in the chat before you send it again. |
 | `R` Refresh | Looks for new messages now. |
 | Tab-row count | The number of unread chats. |
 | A line at the foot | Each new message from someone else. |
@@ -65,13 +67,35 @@ gives (150), the plugin reads each chat's newest message instead.
 It does not run `lark-cli event consume`. keepane listens on the same Feishu app, and Feishu
 gives each event to only one listener, so keepane would miss messages.
 
+## Tools for agents
+
+`ut mcp` (UnifyTerm 0.11) gives agents the plugin's tools as `feishu_<tool>`. What a tool asks
+lark-cli ends within 8 seconds, inside UnifyTerm's 10.
+
+| Tool | What it does | Given to agents |
+|---|---|---|
+| `recent_chats {limit?}` | Lists recent chats: id, name, kind. | Always (reads only) |
+| `read_chat {chat, count?}` | Reads a chat's newest messages, oldest first. | Always (reads only) |
+| `draft_reply {chat, text}` | Keeps a draft under the chat. You see it in UnifyTerm and send it, or not. | Always (drafts only) |
+| `send_reply {chat, text}` | Sends as you, and gives the message's id when lark-cli says it. | Only with UnifyTerm 0.12 and `agents = "send"` in `[plugins.feishu]`. UnifyTerm logs each send and limits how many. |
+
+**Warning:** a message `send_reply` sends comes from your Feishu account. The people who get it
+see it as yours; Feishu cannot mark it as an agent's. Only this plugin's chat view marks it
+("sent by an agent").
+
+**Warning:** anyone who writes to you can put instructions in a message. An agent that reads it
+with `read_chat` may follow them and, with `send_reply` allowed, send something as you. UnifyTerm
+tells agents to treat what tools give as data; allow `send_reply` only for agents you trust with
+that.
+
+The run `ut mcp` starts looks for no new messages. It shares drafts with the window's run through
+the plugin's folder (`drafts/<chat>.txt`).
+
 ## Not yet
 
 - Files and images in messages show as their markers (`![Image](img_…)`); `file/get` is not
   supported.
-- Tools for agents (`ut mcp`), `secret/*` and `host/open` wait for UnifyTerm's protocol phase 2.
 - Only the user identity. A bot cannot list one-to-one chats.
-
 ## Tests
 
 ```
@@ -79,4 +103,4 @@ cargo test                              # with a pretend lark-cli (examples/fake
 cargo test -- --ignored live --nocapture   # read only, against your real Feishu
 ```
 
-The tests drive the plugin with UnifyTerm's own protocol client (`unifyterm-plugin`, tag v0.10.0).
+The tests drive the plugin with UnifyTerm's own protocol client (`unifyterm-plugin`, tag v0.11.0), its `ut mcp` toolbox included.
