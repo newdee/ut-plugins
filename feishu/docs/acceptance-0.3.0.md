@@ -33,7 +33,9 @@ calendar scope; the real calendar has no events in 2026.
 | 11 | Static consistency | 1: the README, a comment and the notes said `+agenda` takes 3 to 7 seconds; round 10 measured 2.7. They now give the runs measured (2.7 to 6.7 in 6 runs) instead of a range that a new run can leave. Every new word and setting is read (`settings.calendar` in 5 places: view, tool list, `events/list`, the read before, the tool) | No |
 | 12 | The same again | None. The full tests 3 times: 33 + 33 + 9 each time. The demo's week through the plugin 3 times: the same 2291 bytes | Yes (1) |
 | 13 | Edge inputs from lark-cli | None in the code. 1002 events (1000 at one time, a time in UTC, an all-day event from 3 days before to 10 after): all answered in 181 ms (136 KB), earliest first; the UTC time exact (1796090400000); the long event before and after the week. A row with no end made the pretend lark-cli itself panic (it needs the end to choose rows): its limit, not the plugin's, which said "lark-cli failed" and went on; a row with no time is in the unit tests. Full tests pass | Yes (2) |
-| 14 | Real systems, again | (CI) | |
+| 14 | Real systems, again | None. CI on 5a6a153: fmt, clippy, tests pass on Windows, macOS and Ubuntu (each job's 10 steps, at the first try). The live calendar test: this week 214 µs, again 98 µs, next week 2.4 s | Yes (3) |
+
+Rounds 12, 13 and 14 found nothing, one after another: accepted.
 
 ## Left as they are
 
