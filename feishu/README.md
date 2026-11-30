@@ -124,10 +124,11 @@ lark-cli ends within 8 seconds, inside UnifyTerm's 10.
 see it as yours; Feishu cannot mark it as an agent's. Only this plugin's chat view marks it
 ("sent by an agent").
 
-**Warning:** anyone who writes to you can put instructions in a message. An agent that reads it
-with `read_chat` may follow them and, with `send_reply` allowed, send something as you. UnifyTerm
-tells agents to treat what tools give as data; allow `send_reply` only for agents you trust with
-that.
+**Warning:** anyone who writes to you can put instructions in a message, and anyone who invites
+you to an event can put them in its title or place. An agent that reads them with `read_chat` or
+`calendar_events` may follow them and, with `send_reply` allowed, send something as you. UnifyTerm
+tells agents to treat what tools give as data, and the tools keep what others wrote on its own
+line; allow `send_reply` only for agents you trust with that.
 
 The run `ut mcp` starts looks for no new messages. It shares drafts with the window's run through
 the plugin's folder (`drafts/<chat>.txt`).

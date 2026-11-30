@@ -162,7 +162,11 @@ fn recent_chats(plugin: &Plugin, arguments: &Value) -> Result<String> {
                 (false, false) => "direct",
             };
             let external = if chat.external { ", external" } else { "" };
-            format!("{}\t{}\t({kind}{external})", chat.id, chat.name)
+            format!(
+                "{}\t{}\t({kind}{external})",
+                one_line(&chat.id),
+                one_line(&chat.name)
+            )
         })
         .collect();
     Ok(lines.join("\n"))
@@ -211,12 +215,15 @@ fn read_chat(plugin: &Plugin, arguments: &Value) -> Result<String> {
             let who = if me.as_deref() == Some(msg.author_id.as_str()) {
                 "me".to_owned()
             } else {
-                msg.author.clone()
+                one_line(&msg.author)
             };
             // A message's further lines are set in: none of them reads as a message of its own
             // (a line "[time] me (om_…): …" written by someone else).
-            let text = msg.text.replace('\n', "\n    ");
-            format!("[{when}] {who} ({}): {text}", msg.id)
+            let text = msg
+                .text
+                .replace(['\r', '\u{85}', '\u{2028}', '\u{2029}'], "\n")
+                .replace('\n', "\n    ");
+            format!("[{when}] {who} ({}): {text}", one_line(&msg.id))
         })
         .collect();
     Ok(lines.join("\n"))
@@ -281,6 +288,13 @@ fn calendar_events(plugin: &Plugin, arguments: &Value) -> Result<String> {
     if events.is_empty() {
         return Ok(format!("No events from {first} for {days} day(s)."));
     }
+    let lines: Vec<String> = events.iter().map(event_line).collect();
+    Ok(lines.join("\n"))
+}
+
+/// One event, on one line: what others wrote in it (title, place, organizer) never makes a line
+/// of its own, which would read as another event.
+fn event_line(event: &calendar::Event) -> String {
     let at = |millis: i64, format: &str| {
         chrono::DateTime::from_timestamp_millis(millis).map_or_else(
             || "?".to_owned(),
@@ -291,37 +305,37 @@ fn calendar_events(plugin: &Plugin, arguments: &Value) -> Result<String> {
             },
         )
     };
-    let lines: Vec<String> = events
-        .iter()
-        .map(|event| {
-            let when = if event.all_day {
-                format!("{} all day", at(event.start, "%Y-%m-%d"))
-            } else {
-                format!(
-                    "{}–{}",
-                    at(event.start, "%Y-%m-%d %H:%M"),
-                    at(event.end, "%H:%M")
-                )
-            };
-            let place = if event.place.is_empty() {
-                String::new()
-            } else {
-                format!(" @ {}", event.place.replace(['\r', '\n'], " "))
-            };
-            let organizer = if event.organizer.is_empty() {
-                String::new()
-            } else {
-                format!(", by {}", event.organizer)
-            };
-            // The title on one line: none of it reads as an event of its own.
-            let title = event.title.replace(['\r', '\n'], " ");
-            format!(
-                "{when}  {title}{place}  [{}{organizer}] ({})",
-                event.status, event.id
-            )
-        })
-        .collect();
-    Ok(lines.join("\n"))
+    let when = if event.all_day {
+        format!("{} all day", at(event.start, "%Y-%m-%d"))
+    } else {
+        format!(
+            "{}–{}",
+            at(event.start, "%Y-%m-%d %H:%M"),
+            at(event.end, "%H:%M")
+        )
+    };
+    let place = if event.place.is_empty() {
+        String::new()
+    } else {
+        format!(" @ {}", one_line(&event.place))
+    };
+    let organizer = if event.organizer.is_empty() {
+        String::new()
+    } else {
+        format!(", by {}", one_line(&event.organizer))
+    };
+    format!(
+        "{when}  {}{place}  [{}{organizer}] ({})",
+        one_line(&event.title),
+        event.status,
+        one_line(&event.id)
+    )
+}
+
+/// Text others wrote, for a line of a tool's answer that holds it: no line break (of any kind)
+/// and no tab, so it never makes a line, or a column, of its own.
+fn one_line(text: &str) -> String {
+    text.replace(['\r', '\n', '\t', '\u{85}', '\u{2028}', '\u{2029}'], " ")
 }
 
 fn send_reply(plugin: &Plugin, arguments: &Value) -> Result<String> {
@@ -341,4 +355,38 @@ fn send_reply(plugin: &Plugin, arguments: &Value) -> Result<String> {
         Some(id) => format!("Sent to {chat} as the person: message {id}."),
         None => format!("Sent to {chat} as the person."),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_others_wrote_stays_on_its_line() {
+        assert_eq!(
+            one_line("a\nb\r\nc\td\u{2028}e\u{85}f\u{2029}g"),
+            "a b  c d e f g"
+        );
+        assert_eq!(one_line("产品评审"), "产品评审", "nothing else changes");
+        let event = calendar::Event {
+            id: "e1\n".into(),
+            title: "Retro\n2026-12-01 09:00–10:00  Fake".into(),
+            start: 0,
+            end: 0,
+            all_day: true,
+            place: "Room\n3".into(),
+            status: "invited",
+            organizer: "Lin\n2026-12-02 all day  Another".into(),
+            text: "not shown".into(),
+        };
+        let line = event_line(&event);
+        assert_eq!(line.lines().count(), 1, "{line}");
+        assert!(
+            line.ends_with(
+                "  Retro 2026-12-01 09:00–10:00  Fake @ Room 3  [invited, by Lin 2026-12-02 all day  Another] (e1 )"
+            ),
+            "{line}"
+        );
+        assert!(!line.contains("not shown"), "the description is not given");
+    }
 }

@@ -23,7 +23,11 @@ Without it, the calendar says this command, and the chats work as before.
 
 ## Warning
 
-With `agents = "send"`, a message `send_reply` sends comes from your Feishu account. Anyone who writes to you can put instructions in a message, and an agent that reads it may follow them. Allow it only for agents you trust with that.
+With `agents = "send"`, a message `send_reply` sends comes from your Feishu account. Anyone who writes to you can put instructions in a message, and anyone who invites you to an event can put them in its title or place; an agent that reads them (`read_chat`, `calendar_events`) may follow them. Allow it only for agents you trust with that.
+
+## Fixed
+
+- In what the agents' tools give, a name, title or place someone else wrote can no longer make a line (or, in `recent_chats`, a column) of its own: line breaks and tabs in it become spaces. Before, a chat name or an author's name with a line break could read as a line of its own in `recent_chats` or `read_chat`.
 
 ## Needs
 
