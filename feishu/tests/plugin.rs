@@ -91,6 +91,11 @@ impl Fixture {
         self.folder.path().join("data")
     }
 
+    /// UnifyTerm's own data directory (its journal of agents' sends).
+    fn unifyterm_data(&self) -> PathBuf {
+        self.folder.path().join("unifyterm")
+    }
+
     fn start(&self, locale: &str) -> Client {
         let (client, left_out) =
             Client::start(&[plugin()], &self.params(locale), host()).expect("started and greeted");
@@ -705,12 +710,29 @@ fn the_same_world_gives_the_same_answers_byte_for_byte() {
 
 /// The plugin as `ut mcp` starts it for an agent: UnifyTerm's own toolbox.
 fn toolbox(fixture: &Fixture) -> unifyterm_plugin::tools::Toolbox {
-    unifyterm_plugin::tools::Toolbox::start(vec![unifyterm_plugin::tools::Plugin {
-        name: "feishu".into(),
-        command: vec![plugin()],
-        params: fixture.params("en"),
-        host: host(),
-    }])
+    toolbox_allowing(fixture, unifyterm_plugin::manifest::Agents::Draft, 20)
+}
+
+/// As `ut mcp` starts it where the person lets agents do `agents`, `most` sends an hour; sends are
+/// written in UnifyTerm's journal in the fixture's folder.
+fn toolbox_allowing(
+    fixture: &Fixture,
+    agents: unifyterm_plugin::manifest::Agents,
+    most: u32,
+) -> unifyterm_plugin::tools::Toolbox {
+    unifyterm_plugin::tools::Toolbox::start(
+        vec![unifyterm_plugin::tools::Plugin {
+            name: "feishu".into(),
+            command: vec![plugin()],
+            params: fixture.params("en"),
+            host: host(),
+            agents,
+            most,
+        }],
+        Some(unifyterm_plugin::sent::Journal::at(
+            &fixture.unifyterm_data(),
+        )),
+    )
 }
 
 /// The words of a tool's answer, after UnifyTerm's note, and whether it failed.
@@ -735,13 +757,23 @@ fn the_chats_view_may_stand_beside_the_terminal_and_agents_get_reading_and_draft
     );
     let given: Vec<&str> = client
         .manifest
-        .agents_tools()
+        .agents_tools(unifyterm_plugin::manifest::Agents::Draft)
         .map(|tool| tool.name.as_str())
         .collect();
     assert_eq!(
         given,
         ["recent_chats", "read_chat", "draft_reply"],
-        "send_reply is offered, and UnifyTerm 0.11 gives it to no agent"
+        "send_reply is offered, and given to no agent by default"
+    );
+    let allowed: Vec<&str> = client
+        .manifest
+        .agents_tools(unifyterm_plugin::manifest::Agents::Send)
+        .map(|tool| tool.name.as_str())
+        .collect();
+    assert_eq!(
+        allowed,
+        ["recent_chats", "read_chat", "draft_reply", "send_reply"],
+        "where the person lets agents send"
     );
     assert_eq!(client.manifest.tools.len(), 4);
     client.shutdown();
@@ -1048,13 +1080,18 @@ fn live_tools_read_only() {
     let mut params = Fixture::new(&world()).params("en");
     params.data_dir = folder.path().to_path_buf();
     params.settings = json!({});
-    let mut tools =
-        unifyterm_plugin::tools::Toolbox::start(vec![unifyterm_plugin::tools::Plugin {
+    // Draft only, and no journal: nothing can be sent from this test.
+    let mut tools = unifyterm_plugin::tools::Toolbox::start(
+        vec![unifyterm_plugin::tools::Plugin {
             name: "feishu".into(),
             command: vec![plugin()],
             params,
             host: host(),
-        }]);
+            agents: unifyterm_plugin::manifest::Agents::Draft,
+            most: 0,
+        }],
+        None,
+    );
     let began = Instant::now();
     let (chats, failed) = tool_text(
         &tools
@@ -1173,6 +1210,74 @@ fn a_tool_given_odd_arguments_answers_with_why_and_does_nothing() {
     );
     assert!(!fixture.data().join("drafts").exists(), "no draft was kept");
     client.shutdown();
+}
+
+#[test]
+fn where_the_person_lets_agents_send_ut_mcp_sends_counts_and_writes_it_down() {
+    use unifyterm_plugin::manifest::Agents;
+    let fixture = Fixture::new(&world());
+    let mut tools = toolbox_allowing(&fixture, Agents::Send, 1);
+    tools.agent_is("test-agent");
+    let listed: Vec<String> = tools
+        .list()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        listed.contains(&"feishu_send_reply".to_owned()),
+        "{listed:?}"
+    );
+    let (said, failed) = tool_text(
+        &tools
+            .call(
+                "feishu_send_reply",
+                &json!({"chat": "oc_lin", "text": "On my way."}),
+            )
+            .expect("a tool"),
+    );
+    assert!(!failed, "{said}");
+    assert!(said.contains("message om_sent_oc_lin_3"), "{said}");
+    let sends = |fixture: &Fixture| {
+        fixture
+            .calls()
+            .iter()
+            .filter(|call| call["args"][1] == "+messages-send")
+            .map(|call| call["stdin"].as_str().unwrap_or_default().to_owned())
+            .collect::<Vec<String>>()
+    };
+    assert_eq!(sends(&fixture), ["On my way."]);
+    let journal = unifyterm_plugin::sent::Journal::at(&fixture.unifyterm_data()).all();
+    assert_eq!(journal.len(), 1, "UnifyTerm wrote the send down");
+    assert_eq!(journal[0].by, "test-agent");
+    assert!(
+        journal[0].what.contains("om_sent_oc_lin_3"),
+        "{:?}",
+        journal[0]
+    );
+    let (refused, failed) = tool_text(
+        &tools
+            .call(
+                "feishu_send_reply",
+                &json!({"chat": "oc_lin", "text": "again"}),
+            )
+            .expect("a tool"),
+    );
+    assert!(failed, "the hour's most is 1: {refused}");
+    assert_eq!(sends(&fixture).len(), 1, "and the second was not sent");
+    tools.shutdown();
+
+    let mut drafting = toolbox(&fixture);
+    let (refused, failed) = tool_text(
+        &drafting
+            .call(
+                "feishu_send_reply",
+                &json!({"chat": "oc_lin", "text": "no"}),
+            )
+            .expect("a tool"),
+    );
+    assert!(failed, "by default agents only draft: {refused}");
+    assert_eq!(sends(&fixture).len(), 1);
+    drafting.shutdown();
 }
 
 /// The local time now, as lark-cli prints it.

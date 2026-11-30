@@ -23,4 +23,18 @@ Live, read only, against the real Feishu: the window's first round done; a chat 
 - `send_reply` relies on UnifyTerm to give it only when the person allows it (`agents = "send"`,
   0.12); the plugin itself does not check.
 - Two runs refreshing lark-cli's token at once: not checked (lark-cli's own matter).
-- Not tested against UnifyTerm 0.12 yet (not released when this was written).
+- Not tested against UnifyTerm 0.12 when released (done later, below).
+
+## Later: UnifyTerm 0.12.0
+
+The plugin's code did not change; the tests moved to `unifyterm-plugin` v0.12.0 (`493f5ee`).
+
+- `ut plugin check` (0.12): `feishu_send_reply` is shown "sends: given to agents only with agents = \"send\"".
+- Through 0.12's `ut mcp` toolbox with `agents = "send"` and 1 send an hour: `send_reply` listed;
+  the first call sent (the words on standard input) and UnifyTerm's journal `agents-sent.jsonl`
+  holds one line naming the agent and the message id; the second call refused, nothing sent.
+  With the default `agents = "draft"`: refused, nothing sent.
+- One fault found in the tests, not the plugin: the pretend lark-cli of two plugin runs at once
+  wrote its call log and its world in more than one write each, and a test read a broken line (2
+  failures in 4 full runs). Each is now written whole. After: 6 full runs, 26 + 23 tests each, all
+  pass.

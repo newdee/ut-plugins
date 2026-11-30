@@ -44,6 +44,20 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     })
 }
 
+/// Writes the world whole (a new file renamed over the old), so another call never reads half.
+fn write_world(folder: &Path, world: &Value) {
+    let new = folder.join(format!("world.json.{}.new", std::process::id()));
+    std::fs::write(&new, world.to_string()).expect("world written");
+    // On Windows a rename over a file another call is reading fails for a moment.
+    for _ in 0..50 {
+        if std::fs::rename(&new, folder.join("world.json")).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("world.json not replaced");
+}
+
 fn ok(data: &Value) {
     println!("{}", json!({"ok": true, "identity": "user", "data": data}));
 }
@@ -73,7 +87,9 @@ fn main() {
         .append(true)
         .open(folder.join("calls.jsonl"))
         .expect("log");
-    writeln!(calls, "{}", json!({"args": args, "stdin": input})).expect("logged");
+    // One write of the whole line: two plugin runs (the window's, ut mcp's) call at once.
+    let line = format!("{}\n", json!({"args": args, "stdin": input}));
+    calls.write_all(line.as_bytes()).expect("logged");
     if let Ok(wait) = std::fs::read_to_string(folder.join("slow")) {
         std::thread::sleep(std::time::Duration::from_millis(
             wait.trim().parse().unwrap_or(0),
@@ -188,7 +204,7 @@ fn main() {
                 .as_array_mut()
                 .expect("messages")
                 .push(sent);
-            std::fs::write(folder.join("world.json"), world.to_string()).expect("world written");
+            write_world(&folder, &world);
             ok(&json!({"message_id": id, "chat_id": chat}));
         }
         other => {

@@ -1595,8 +1595,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-history"
-version = "0.11.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.11.0#9d5cc3a9b5dd7a988c7065999249e106f7997f13"
+version = "0.12.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.12.0#493f5ee8461f567e05b713e73b20dfe641feac47"
 dependencies = [
  "anyhow",
  "dirs",
@@ -1606,8 +1606,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-plugin"
-version = "0.11.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.11.0#9d5cc3a9b5dd7a988c7065999249e106f7997f13"
+version = "0.12.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.12.0#493f5ee8461f567e05b713e73b20dfe641feac47"
 dependencies = [
  "anyhow",
  "serde",
@@ -1619,16 +1619,16 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-process"
-version = "0.11.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.11.0#9d5cc3a9b5dd7a988c7065999249e106f7997f13"
+version = "0.12.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.12.0#493f5ee8461f567e05b713e73b20dfe641feac47"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "unifyterm-secrets"
-version = "0.11.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.11.0#9d5cc3a9b5dd7a988c7065999249e106f7997f13"
+version = "0.12.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.12.0#493f5ee8461f567e05b713e73b20dfe641feac47"
 dependencies = [
  "anyhow",
  "base64",

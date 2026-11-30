@@ -33,6 +33,8 @@ The settings, all optional:
 command = ["/path/to/unifyterm-feishu"]
 background = true            # start with the window, so new messages are told
 keys = ["ctrl-shift-f"]
+# agents = "send"           # UnifyTerm 0.12: agents may send as you (default "draft"); see below
+# agents_most = 20           # sends an hour, all ut mcp together
 
 [plugins.feishu.settings]
 poll_seconds = 30            # how often to look for new messages (default 30)
@@ -46,7 +48,7 @@ locale = "zh-CN"             # over UnifyTerm's language (0.11 and later: the sy
 | In UnifyTerm | What the plugin does |
 |---|---|
 | The list | Your recent chats (groups and one-to-one), newest message first. Filters: All, Unread, Groups, Direct. Search looks in chat names and newest messages. |
-| Open a chat | Reads the newest 30 messages from Feishu, and marks the chat read in UnifyTerm. A draft an agent wrote shows under the chat, and the chat says "draft" in the list. You write your reply with `r` (UnifyTerm 0.11 does not put the draft in the reply box); sending it ends the draft you saw. |
+| Open a chat | Reads the newest 30 messages from Feishu, and marks the chat read in UnifyTerm. A draft an agent wrote shows under the chat, and the chat says "draft" in the list. With UnifyTerm 0.12, `r` starts your reply from the draft (0.11 starts it empty); sending ends the draft you saw. |
 | The side column | The chats view can also stand at the terminal's right (UnifyTerm 0.11: Ctrl-Shift-K, Cmd-Shift-K on macOS). |
 | `r` Reply | Sends what you wrote to that chat, as you, after you confirm. If lark-cli gives no clear answer in 50 seconds (8 with UnifyTerm 0.10), the plugin says the reply may have gone: look in the chat before you send it again. |
 | `R` Refresh | Looks for new messages now. |
@@ -77,7 +79,7 @@ lark-cli ends within 8 seconds, inside UnifyTerm's 10.
 | `recent_chats {limit?}` | Lists recent chats: id, name, kind. | Always (reads only) |
 | `read_chat {chat, count?}` | Reads a chat's newest messages, oldest first. | Always (reads only) |
 | `draft_reply {chat, text}` | Keeps a draft under the chat. You see it in UnifyTerm and send it, or not. | Always (drafts only) |
-| `send_reply {chat, text}` | Sends as you, and gives the message's id when lark-cli says it. | Only with UnifyTerm 0.12 and `agents = "send"` in `[plugins.feishu]`. UnifyTerm logs each send and limits how many. |
+| `send_reply {chat, text}` | Sends as you, and gives the message's id when lark-cli says it. | Only with UnifyTerm 0.12 and `agents = "send"` in `[plugins.feishu]`. UnifyTerm tells each send at the window's foot, writes it in `agents-sent.jsonl` in its data folder, and allows `agents_most` sends an hour (default 20, all `ut mcp` together). |
 
 **Warning:** a message `send_reply` sends comes from your Feishu account. The people who get it
 see it as yours; Feishu cannot mark it as an agent's. Only this plugin's chat view marks it
