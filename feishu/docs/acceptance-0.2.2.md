@@ -1,6 +1,6 @@
-# feishu, after 0.2.1: acceptance record
+# feishu 0.2.2: acceptance record
 
-Not released yet. Two changes for the next release:
+Two changes since 0.2.1:
 
 - The chats view gives itself the key `ctrl-alt-f` (`views[].keys`, UnifyTerm 0.14.0, its
   commit de08a8e). UnifyTerm 0.14 opens the view with it when no other command has the key;

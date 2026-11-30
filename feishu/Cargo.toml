@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-feishu"
 description = "Feishu (Lark) messages in UnifyTerm: a plugin that reads and sends through lark-cli."
-version = "0.2.1"
+version = "0.2.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
