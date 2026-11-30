@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "plugins": [
+    {
+      "name": "feishu",
+      "title": "Feishu",
+      "description": "Feishu (Lark) chats in UnifyTerm, through lark-cli",
+      "version": "0.2.1",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/feishu",
+      "needs": [
+        "lark-cli"
+      ],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.2.1/unifyterm-feishu-0.2.1-x86_64-unknown-linux-musl",
+          "sha256": "fb8907e91b57cf3f653d63ad2f7c399bf2ab7d80d402907a03ca93cbc3a12af8"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.2.1/unifyterm-feishu-0.2.1-aarch64-apple-darwin",
+          "sha256": "2546c2c2d82fd0c3e5e03b3ebef6b8022a938bdcbe7ae7137a9f3b611b019917"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.2.1/unifyterm-feishu-0.2.1-x86_64-apple-darwin",
+          "sha256": "89c71370f543c6ce4c196a55637cf2dc7a294fb006ae12b615a23604ca306295"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.2.1/unifyterm-feishu-0.2.1-x86_64-pc-windows-msvc.exe",
+          "sha256": "32697f0e286a73ed00bd49c4f58202e3d051b8d915a62b695993f4c3696c335d"
+        }
+      }
+    }
+  ]
+}
