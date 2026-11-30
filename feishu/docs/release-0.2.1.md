@@ -29,6 +29,6 @@ ut plugin check -- /path/to/unifyterm-feishu-0.2.1-<target>
 ut plugin add feishu -- /path/to/unifyterm-feishu-0.2.1-<target>
 ```
 
-Tested: the tests pass on Windows 11 x64 and macOS on Apple silicon, here and on GitHub Actions, and on Linux x64 on GitHub Actions. The release programs for Windows x64, macOS on Apple silicon and Linux x64 each answered UnifyTerm's greeting on GitHub Actions. The macOS program for Intel is built on Apple silicon and has not run on an Intel Mac.
+Tested: the tests pass on Windows 11 x64 and macOS on Apple silicon, here and on GitHub Actions, and on Linux x64 on GitHub Actions. All four release programs answered UnifyTerm's greeting on GitHub Actions; the macOS program for Intel did so under Rosetta, and has not run on an Intel Mac. `ut plugin check` (UnifyTerm 0.12.0) shows the same view, actions and tools with the downloaded Windows x64 and macOS Apple silicon programs. On macOS the first run of a new program took 3 seconds while macOS checked it; later runs took 4 ms.
 
 Acceptance record: [`feishu/docs/acceptance-0.2.1.md`](https://github.com/newdee/ut-plugins/blob/feishu-v0.2.1/feishu/docs/acceptance-0.2.1.md).

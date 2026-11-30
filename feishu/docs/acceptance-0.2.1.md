@@ -19,10 +19,26 @@ Actions windows-latest, macos-latest, ubuntu-latest with Rust 1.100.1.
 | 5 | Logic and invariants | None. The push to main against local repositories, with another release pushed between fetch and push: attempt 1 refused, attempt 2 rebuilt plugins.json from the new main and pushed; both entries kept; a rerun changes nothing | Yes (2) |
 | 6 | Static consistency | None. Both workflows parse; the 5 outputs of `check` are each declared and used; each claim in the README files and the notes matches a step; every `[package.metadata.ut-plugin]` field is read. Full tests 26 + 23 + 9 pass | Yes (3) |
 
+## The release run
+
+Tag `feishu-v0.2.1` on 284c3c7; the Release workflow passed every job (check, tests on three
+systems, four builds, release) and committed ec276ae `plugins.json: feishu 0.2.1`.
+
+- The programs: `PE32+ x86-64`; `Mach-O arm64`; `Mach-O x86_64`; Linux `ELF x86-64, static-pie`.
+  Each answered the greeting on its runner; the Intel macOS one under Rosetta.
+- The four downloaded programs have the sums in `SHA256SUMS.txt` and in `plugins.json`
+  (4 of 4). `https://raw.githubusercontent.com/newdee/ut-plugins/HEAD/plugins.json` answers 200
+  with feishu 0.2.1 and its 4 builds.
+- `ut plugin check` (0.12.0) with the downloaded programs: Windows x64 here, hello 29 ms; macOS
+  Apple silicon on the Mac, after `shasum -c` OK, hello 3062 ms the first time (macOS checks a new
+  program), then 4 ms and 3 ms. Both show the view, 2 actions and 4 tools.
+
 ## Left as they are
 
-- The Intel macOS program is built on Apple silicon. It runs only if the runner has Rosetta;
-  no Intel Mac ran it.
+- The Intel macOS program ran only under Rosetta on GitHub Actions; no Intel Mac ran it.
+- The workflows use `actions/checkout@v4`, `upload-artifact@v4` and `download-artifact@v4`, which
+  GitHub now runs on Node 24 with a warning. Newer majors exist (v7, v7, v8); moving to them needs
+  its own check of the artifact steps.
 - When writing plugins.json fails, SHA256SUMS.txt is already written. Its sums are those of the
   programs in the folder, so it is not wrong.
 - A release of an older line (0.1.x after 0.2.x) stops at `catalog`: plugins.json would go back
