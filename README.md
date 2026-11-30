@@ -1,7 +1,8 @@
-# unifyterm-plugins
+# ut-plugins: UnifyTerm plugins
 
 This repository holds plugins written for [UnifyTerm](https://github.com/newdee/unifyterm). It is
-mainly UnifyTerm's own plugin collection.
+mainly UnifyTerm's own plugin collection. The name follows UnifyTerm's command, `ut`
+(`ut plugin add …`).
 
 Each plugin is a program of its own that speaks UnifyTerm's plugin protocol (JSON-RPC 2.0 on
 standard input and output). Each plugin has a folder of its own and is released under its own
