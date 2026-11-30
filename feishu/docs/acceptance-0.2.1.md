@@ -36,9 +36,13 @@ systems, four builds, release) and committed ec276ae `plugins.json: feishu 0.2.1
 ## Left as they are
 
 - The Intel macOS program ran only under Rosetta on GitHub Actions; no Intel Mac ran it.
-- The workflows use `actions/checkout@v4`, `upload-artifact@v4` and `download-artifact@v4`, which
-  GitHub now runs on Node 24 with a warning. Newer majors exist (v7, v7, v8); moving to them needs
-  its own check of the artifact steps.
+## Later: newer actions (737eadf)
+
+The workflows moved to `actions/checkout@v7`, `upload-artifact@v7` and `download-artifact@v8`,
+which run on Node 24 (the v4 ones made GitHub warn). A workflow on a branch of its own, deleted
+after, used them as release.yml does: two programs uploaded from Windows and Linux came down flat
+and unchanged (2 of 2), and a push with checkout's credentials went in on attempt 1, by
+github-actions[bot]. CI on 737eadf passed on the three systems with no Node warning.
 - When writing plugins.json fails, SHA256SUMS.txt is already written. Its sums are those of the
   programs in the folder, so it is not wrong.
 - A release of an older line (0.1.x after 0.2.x) stops at `catalog`: plugins.json would go back
