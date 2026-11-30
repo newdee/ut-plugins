@@ -183,7 +183,7 @@ struct Kept {
     failed: Option<String>,
 }
 
-/// The times UnifyTerm asked for (weeks) and their events. lark-cli takes 3 to 7 seconds for
+/// The times UnifyTerm asked for (weeks) and their events. lark-cli took 2.7 to 6.7 seconds for
 /// `+agenda`, near the 8 UnifyTerm's 10-second wait leaves, so a time is read in the background:
 /// `events/list` answers with what is kept and reads it again when it is older than `fresh`; a
 /// time not kept yet is waited for up to [`ASKED_WITHIN`], and one that comes later is told with

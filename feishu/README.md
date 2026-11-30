@@ -97,7 +97,7 @@ gives each event to only one listener, so keepane would miss messages.
 ## How it reads the calendar
 
 UnifyTerm asks for one week at a time; the plugin runs `lark-cli calendar +agenda` for it, which
-takes 3 to 7 seconds. So the plugin keeps each week it read (16 at most):
+takes seconds (2.7 to 6.7 in 6 runs here). So the plugin keeps each week it read (16 at most):
 
 - The window's run reads this week when it starts, so the calendar opens at once.
 - A week it keeps is shown at once, and read again in the background when it is older than

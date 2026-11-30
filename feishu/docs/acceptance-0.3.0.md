@@ -5,7 +5,7 @@ of the person's primary Feishu calendar, read with `lark-cli calendar +agenda` (
 `calendar:calendar.event:read`); a tool for agents, `calendar_events`; the setting
 `calendar = false`; and made-up events in the demo.
 
-`+agenda` takes 3.3 to 6.7 seconds here (5 runs), near the 8 seconds UnifyTerm's 10-second wait
+`+agenda` took 2.7 to 6.7 seconds here (6 runs), near the 8 seconds UnifyTerm's 10-second wait
 leaves. So the plugin keeps the weeks it read (16 at most), reads this week when the window
 starts, answers a kept week at once and reads it again in the background after `poll_seconds`,
 waits up to 8 seconds for a week not read yet, and tells `view/changed` when one comes later. A
@@ -29,7 +29,11 @@ calendar scope; the real calendar has no events in 2026.
 | 7 | Other systems | None. CI on 7e1a3a8 (Rust 1.100.1): fmt, clippy, tests pass on Windows and Ubuntu (their runners in UTC, here UTC+8); the macOS job was not taken by any runner ("not acquired by Runner … after multiple attempts", GitHub's capacity notice for macOS arm64, no step ran): not the code; run again, it passed | Yes (2) |
 | 8 | Code read again from the start | 2: what the agents' tools give put names others wrote on a line as they were, so a line break in an event's organizer (and, before this version, in a chat's name or a message's author, `recent_chats`, `read_chat`) made a line that reads as another event or message, and a tab in a chat's name another column; the README's warning named messages only, not events. Fixed for all of them at once (`one_line`: no line break of any kind, no tab; a message's own lone carriage return set in as its other lines), with a unit test and a test through `ut mcp`; the warning names events | No |
 | 9 | Mechanisms alive, for the fix | None. 6 mutations, 6 caught: `one_line` changes nothing, keeps tabs, not used for a chat's name, an author, an organizer; a lone carriage return in a message not set in. Full tests 33 + 33 + 9 pass | Yes (1) |
-| 10 | Real systems | (running) | |
+| 10 | Real systems | None. CI on 8652ea5: Windows and Ubuntu pass; macOS again not taken by a runner (no step ran), run again, passed. The live calendar test: this week 204 µs, again 55 µs, next week 2.7 s. The live tools test (`recent_chats`, `read_chat` with `one_line`, against the real Feishu) passes. `ut plugin check` (0.13.0): hello 30 ms, both views and the tool, nothing left out | Yes (2) |
+| 11 | Static consistency | 1: the README, a comment and the notes said `+agenda` takes 3 to 7 seconds; round 10 measured 2.7. They now give the runs measured (2.7 to 6.7 in 6 runs) instead of a range that a new run can leave. Every new word and setting is read (`settings.calendar` in 5 places: view, tool list, `events/list`, the read before, the tool) | No |
+| 12 | The same again | None. The full tests 3 times: 33 + 33 + 9 each time. The demo's week through the plugin 3 times: the same 2291 bytes | Yes (1) |
+| 13 | Edge inputs from lark-cli | None in the code. 1002 events (1000 at one time, a time in UTC, an all-day event from 3 days before to 10 after): all answered in 181 ms (136 KB), earliest first; the UTC time exact (1796090400000); the long event before and after the week. A row with no end made the pretend lark-cli itself panic (it needs the end to choose rows): its limit, not the plugin's, which said "lark-cli failed" and went on; a row with no time is in the unit tests. Full tests pass | Yes (2) |
+| 14 | Real systems, again | (CI) | |
 
 ## Left as they are
 

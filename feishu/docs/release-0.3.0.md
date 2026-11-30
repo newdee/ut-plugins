@@ -3,7 +3,7 @@ The Feishu plugin for [UnifyTerm](https://github.com/newdee/unifyterm), now with
 ## New
 
 - **The calendar (日程).** A second view shows the events of your primary Feishu calendar by day or week (UnifyTerm 0.11 or later; Tab or a number switches views): time, title, place, your answer (accepted, tentative, declined, or waiting for your answer), and under the event its organizer and description. All-day events stand above the hours. It only reads.
-- **It opens at once.** lark-cli takes 3 to 7 seconds to give a week, so the plugin reads this week when the window starts and keeps the weeks it read. A kept week shows at once and is read again in the background after `poll_seconds`. A week Feishu is slow to give shows when it comes. `R` in the calendar reads it again.
+- **It opens at once.** lark-cli takes seconds to give a week (2.7 to 6.7 in our runs), so the plugin reads this week when the window starts and keeps the weeks it read. A kept week shows at once and is read again in the background after `poll_seconds`. A week Feishu is slow to give shows when it comes. `R` in the calendar reads it again.
 - **A tool for agents:** `calendar_events {from?, days?}` lists your events from a day for 1 to 31 days, with your answer to each. It only reads.
 - **The demo has events:** seven made-up meetings and an all-day event around today.
 
