@@ -35,7 +35,10 @@ By hand:
 2. Check it: `ut plugin check -- /path/to/unifyterm-feishu`. The output must show the `chats`
    view and the `reply` and `refresh` actions, and nothing left out.
 3. Add it: `ut plugin add feishu -- /path/to/unifyterm-feishu`.
-4. Open it with the key you give it, or with its button (飞) on the tab row.
+4. Open it with Ctrl-Alt-F (UnifyTerm 0.14, when no other command has that key), with the key
+   you give it, or from the plugins' panel (0.14: Ctrl-Shift-P; earlier: its button 飞 on the tab row).
+
+To show the plugin without a Feishu account (made-up chats, nothing sent), see [demo/](demo/).
 
 The settings, all optional:
 
@@ -46,6 +49,9 @@ background = true            # start with the window, so new messages are told
 keys = ["ctrl-shift-f"]
 # agents = "send"           # UnifyTerm 0.12: agents may send as you (default "draft"); see below
 # agents_most = 20           # sends an hour, all ut mcp together
+
+# [plugins.feishu.view_keys]  # UnifyTerm 0.14: other keys for the chats view
+# chats = ["f9"]             # [] gives it none (default: ctrl-alt-f)
 
 [plugins.feishu.settings]
 poll_seconds = 30            # how often to look for new messages (default 30)

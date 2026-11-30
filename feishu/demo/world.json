@@ -1,0 +1,42 @@
+{
+  "me": "ou_demo_me",
+  "me_name": "我",
+  "chats": [
+    {"chat_id": "oc_demo_product", "name": "产品组", "chat_mode": "group", "chat_status": "normal"},
+    {"chat_id": "oc_demo_release", "name": "发布小组", "chat_mode": "group", "chat_status": "normal"},
+    {"chat_id": "oc_demo_wang", "name": "王五", "chat_mode": "p2p", "chat_status": "normal", "p2p_target_type": "user"},
+    {"chat_id": "oc_demo_zhao", "name": "赵六", "chat_mode": "p2p", "chat_status": "normal", "p2p_target_type": "user"},
+    {"chat_id": "oc_demo_bot", "name": "构建机器人", "chat_mode": "p2p", "chat_status": "normal", "p2p_target_type": "bot"}
+  ],
+  "messages": [
+    {"message_id": "om_demo_product_1", "chat_id": "oc_demo_product", "message_position": "1", "create_time": "today 09:12", "msg_type": "text", "deleted": false,
+     "content": "插件面板的截图我放到设计稿里了，大家看一下", "sender": {"id": "ou_demo_zhang", "name": "张三", "sender_type": "user"}},
+    {"message_id": "om_demo_product_2", "chat_id": "oc_demo_product", "message_position": "2", "create_time": "today 09:15", "msg_type": "text", "deleted": false,
+     "content": "Ctrl-Shift-P 打开面板，飞书用 Ctrl-Alt-F，挺顺手的", "sender": {"id": "ou_demo_li", "name": "李四", "sender_type": "user"}},
+    {"message_id": "om_demo_product_3", "chat_id": "oc_demo_product", "message_position": "3", "create_time": "today 09:20", "msg_type": "text", "deleted": false,
+     "content": "好，我下午把说明文字改完", "sender": {"id": "ou_demo_me", "name": "我", "sender_type": "user"}},
+    {"message_id": "om_demo_product_4", "chat_id": "oc_demo_product", "message_position": "4", "create_time": "today 10:02", "msg_type": "text", "deleted": false,
+     "content": "周四前能定稿吗？", "sender": {"id": "ou_demo_zhang", "name": "张三", "sender_type": "user"}},
+
+    {"message_id": "om_demo_release_1", "chat_id": "oc_demo_release", "message_position": "1", "create_time": "today 08:40", "msg_type": "text", "deleted": false,
+     "content": "新版本的安装包都上传了", "sender": {"id": "ou_demo_li", "name": "李四", "sender_type": "user"}},
+    {"message_id": "om_demo_release_2", "chat_id": "oc_demo_release", "message_position": "2", "create_time": "today 08:55", "msg_type": "text", "deleted": false,
+     "content": "Windows 和 macOS 我都装过了，没问题", "sender": {"id": "ou_demo_sun", "name": "孙七", "sender_type": "user"}},
+    {"message_id": "om_demo_release_3", "chat_id": "oc_demo_release", "message_position": "3", "create_time": "today 10:20", "msg_type": "text", "deleted": false,
+     "content": "@张三(ou_demo_zhang) 发布说明还差最后一段", "sender": {"id": "ou_demo_li", "name": "李四", "sender_type": "user"}},
+
+    {"message_id": "om_demo_wang_1", "chat_id": "oc_demo_wang", "message_position": "1", "create_time": "today 09:30", "msg_type": "text", "deleted": false,
+     "content": "明天上午的评审改到 10 点半，可以吗？", "sender": {"id": "ou_demo_wang", "name": "王五", "sender_type": "user"}},
+    {"message_id": "om_demo_wang_2", "chat_id": "oc_demo_wang", "message_position": "2", "create_time": "today 09:31", "msg_type": "text", "deleted": false,
+     "content": "会议室还是三楼那间", "sender": {"id": "ou_demo_wang", "name": "王五", "sender_type": "user"}},
+
+    {"message_id": "om_demo_zhao_1", "chat_id": "oc_demo_zhao", "message_position": "1", "create_time": "today 08:10", "msg_type": "text", "deleted": false,
+     "content": "文档我发到你邮箱了", "sender": {"id": "ou_demo_me", "name": "我", "sender_type": "user"}},
+    {"message_id": "om_demo_zhao_2", "chat_id": "oc_demo_zhao", "message_position": "2", "create_time": "today 08:30", "msg_type": "text", "deleted": false,
+     "content": "收到，谢谢！", "sender": {"id": "ou_demo_zhao", "name": "赵六", "sender_type": "user"}},
+
+    {"message_id": "om_demo_bot_1", "chat_id": "oc_demo_bot", "message_position": "1", "create_time": "today 07:58", "msg_type": "interactive", "deleted": false,
+     "content": "<card title=\"构建通过\">main 分支 · 4 个平台 · 用时 6 分钟</card>", "sender": {"id": "ou_demo_bot", "name": "构建机器人", "sender_type": "bot"}}
+  ],
+  "read": ["om_demo_product_1", "om_demo_product_2", "om_demo_product_3", "om_demo_release_1", "om_demo_zhao_1", "om_demo_zhao_2", "om_demo_bot_1"]
+}

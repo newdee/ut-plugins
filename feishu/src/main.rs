@@ -188,8 +188,9 @@ impl Plugin {
             "version": env!("CARGO_PKG_VERSION"),
             "icon": "飞",
             "accent": "blue",
+            // keys: UnifyTerm 0.14 opens the view with it (when nothing else has it); older ones skip it.
             "views": [{"id": VIEW, "kind": "inbox", "title": words.view, "filters": words.filters, "initials": true,
-                       "place": "side"}],
+                       "place": "side", "keys": ["ctrl-alt-f"]}],
             "actions": [
                 {"id": "reply", "title": words.reply, "key": "r", "on": "thread", "sends": true,
                  "confirm": words.reply_confirm, "input": "compose"},

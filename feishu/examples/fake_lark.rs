@@ -2,8 +2,10 @@
 //! in `DIR/world.json`, in the shapes the real lark-cli 1.0 prints, and writes down
 //! each call (its arguments and what came on standard input) in `DIR/calls.jsonl`.
 //!
-//! world.json: `{"me": "ou_…", "chats": [<+chat-list rows>], "messages": [<message rows>],
-//! "read": ["om_…"]}`. A message sent is added to the world as the person's own.
+//! world.json: `{"me": "ou_…", "me_name": "…", "chats": [<+chat-list rows>], "messages": [<message
+//! rows>], "read": ["om_…"]}`. A message sent is added to the world as the person's own (by
+//! `me_name`, "Me" when none), at the time it was sent. A `create_time` of `today HH:MM` is given with today's date (the demo's world,
+//! `demo/world.json`, is so always of today).
 //! `DIR/fail` there: every `im` command fails with its text.
 //! `DIR/slow` there: every command first waits its number of milliseconds.
 //! `DIR/fail-search` there: `+messages-search` fails.
@@ -58,6 +60,18 @@ fn write_world(folder: &Path, world: &Value) {
     panic!("world.json not replaced");
 }
 
+/// The message with a `today HH:MM` time made today's date and that time.
+fn dated(mut message: Value) -> Value {
+    let today = message["create_time"]
+        .as_str()
+        .and_then(|time| time.strip_prefix("today "))
+        .map(|time| format!("{} {time}", chrono::Local::now().format("%Y-%m-%d")));
+    if let Some(time) = today {
+        message["create_time"] = json!(time);
+    }
+    message
+}
+
 fn ok(data: &Value) {
     println!("{}", json!({"ok": true, "identity": "user", "data": data}));
 }
@@ -96,6 +110,7 @@ fn main() {
         ));
     }
     let mut world = world(&folder);
+    let my_name = world["me_name"].as_str().unwrap_or("Me").to_owned();
     let words: Vec<&str> = args.iter().map(String::as_str).take(2).collect();
     if words == ["auth", "status"] {
         // As the real one: no --format, no "ok".
@@ -105,7 +120,7 @@ fn main() {
         );
         println!(
             "{}",
-            json!({"identity": "user", "identities": {"user": {"openId": world["me"], "userName": "Me"}}})
+            json!({"identity": "user", "identities": {"user": {"openId": world["me"], "userName": my_name}}})
         );
         return;
     }
@@ -122,7 +137,13 @@ fn main() {
         "im commands ask for JSON"
     );
     assert_eq!(flag(&args, "--as"), Some("user"), "as the person");
-    let messages = world["messages"].as_array().cloned().unwrap_or_default();
+    let messages: Vec<Value> = world["messages"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(dated)
+        .collect();
     match words.get(1).copied() {
         Some("+chat-list") => {
             // As the real one: 20 a page unless asked.
@@ -198,8 +219,9 @@ fn main() {
                 + 1;
             let id = format!("om_sent_{chat}_{next}");
             let sent = json!({"message_id": id, "chat_id": chat, "message_position": next.to_string(),
-                              "create_time": "2026-11-30 10:00", "msg_type": "text", "content": input,
-                              "deleted": false, "sender": {"id": world["me"], "name": "Me", "sender_type": "user"}});
+                              "create_time": chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
+                              "msg_type": "text", "content": input,
+                              "deleted": false, "sender": {"id": world["me"], "name": my_name, "sender_type": "user"}});
             world["messages"]
                 .as_array_mut()
                 .expect("messages")

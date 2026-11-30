@@ -220,6 +220,11 @@ fn the_host_takes_it_whole_in_either_language() {
         ("feishu", "飞书", "飞")
     );
     assert_eq!(manifest.views[0].filters, ["全部", "未读", "群聊", "单聊"]);
+    assert_eq!(
+        manifest.views[0].keys,
+        ["ctrl-alt-f"],
+        "a key UnifyTerm 0.14 takes"
+    );
     let reply = manifest
         .actions
         .iter()
@@ -344,6 +349,68 @@ fn opening_a_chat_reads_it_and_that_outlives_a_restart() {
     let first = notices_until(&mut again, synced);
     assert_eq!(badges(&first), [0], "read here before: still read");
     again.shutdown();
+}
+
+/// The demo (demo/README.md): its world shows as it says, of today, and a reply stays in it.
+#[test]
+fn the_demo_world_shows_its_chats_of_today_and_keeps_a_reply() {
+    let demo: Value =
+        serde_json::from_str(include_str!("../demo/world.json")).expect("demo/world.json");
+    let fixture = Fixture::new(&demo);
+    let mut client = fixture.start("zh-CN");
+    let first = notices_until(&mut client, synced);
+    assert_eq!(badges(&first), [3], "three chats wait for an answer");
+    let mut unread: Vec<String> = list(&mut client, None)
+        .into_iter()
+        .filter(|(_, unread, _)| *unread)
+        .map(|(id, _, _)| id)
+        .collect();
+    unread.sort();
+    assert_eq!(
+        unread,
+        ["oc_demo_product", "oc_demo_release", "oc_demo_wang"]
+    );
+    assert_eq!(list(&mut client, None).len(), 5);
+    let thread = |client: &mut Client, id: &str| {
+        client
+            .call::<GetThread>(&ThreadGetParams {
+                view: "chats".into(),
+                id: id.into(),
+            })
+            .expect("a thread")
+    };
+    let release = thread(&mut client, "oc_demo_release");
+    let last = release.messages.last().expect("messages");
+    assert_eq!(last.text, "@张三 发布说明还差最后一段");
+    let day = chrono::DateTime::from_timestamp_millis(last.time)
+        .expect("a time")
+        .with_timezone(&chrono::Local)
+        .date_naive();
+    assert_eq!(day, chrono::Local::now().date_naive(), "of today");
+    // lark-cli's times are to the minute.
+    let sent_from = chrono::Local::now().timestamp_millis() - 60_000;
+    let done = client
+        .call::<RunAction>(&ActionRunParams {
+            action: "reply".into(),
+            view: "chats".into(),
+            item: Some("oc_demo_wang".into()),
+            message: None,
+            form: None,
+            compose: Some(Compose {
+                body: "可以，10 点半见".into(),
+                ..Compose::default()
+            }),
+        })
+        .expect("sent");
+    assert_eq!(done.note.as_deref(), Some("已发送"));
+    let wang = thread(&mut client, "oc_demo_wang");
+    let mine = wang.messages.last().expect("messages");
+    assert_eq!(
+        (mine.text.as_str(), mine.author.as_str(), mine.mine),
+        ("可以，10 点半见", "我", true)
+    );
+    assert!(mine.time >= sent_from, "at the time it was sent");
+    client.shutdown();
 }
 
 #[test]
