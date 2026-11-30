@@ -11,6 +11,12 @@
 //! `DIR/fail-search` there: `+messages-search` fails.
 //! `DIR/search-more` there: `+messages-search` finds none and says there is more.
 //! `DIR/crash-send` there: `+messages-send` ends with no JSON (as a crash after sending would).
+//!
+//! `calendar +agenda --start S --end E` (Unix seconds) gives the world's `"events"` (rows as
+//! lark-cli prints them) that overlap the time. An event's `datetime` may be written
+//! `today HH:MM` or `today+N HH:MM` (`today-N`), and its `date` `today`, `today+N`: they are given
+//! as RFC 3339 and `YYYY-MM-DD` of those days. `DIR/no-calendar-scope` there: `+agenda` fails as
+//! without the scope.
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -70,6 +76,67 @@ fn dated(mut message: Value) -> Value {
         message["create_time"] = json!(time);
     }
     message
+}
+
+/// `today`, `today+N` or `today-N` at the start of `text`: that day, and the rest of the text.
+fn relative_day(text: &str) -> Option<(chrono::NaiveDate, &str)> {
+    let rest = text.strip_prefix("today")?;
+    let (offset, rest) = match rest.split_once(' ') {
+        Some((offset, rest)) => (offset, rest),
+        None => (rest, ""),
+    };
+    let days: i64 = if offset.is_empty() {
+        0
+    } else {
+        offset.strip_prefix('+').unwrap_or(offset).parse().ok()?
+    };
+    let day = chrono::Local::now().date_naive() + chrono::TimeDelta::days(days);
+    Some((day, rest))
+}
+
+/// An event row with its relative days made dates, and its time as (start, end) in seconds.
+fn event_dated(mut row: Value) -> (Value, i64, i64) {
+    use chrono::TimeZone as _;
+    let mut bounds = [0_i64; 2];
+    for (at, key) in ["start_time", "end_time"].iter().enumerate() {
+        let time = &mut row[*key];
+        if let Some((day, clock)) = time["datetime"].as_str().and_then(relative_day) {
+            let naive =
+                chrono::NaiveDateTime::parse_from_str(&format!("{day} {clock}"), "%Y-%m-%d %H:%M")
+                    .expect("today+N HH:MM");
+            let local = chrono::Local
+                .from_local_datetime(&naive)
+                .earliest()
+                .expect("a time here");
+            time["datetime"] = json!(local.to_rfc3339());
+        }
+        if let Some((day, _)) = time["date"].as_str().and_then(relative_day) {
+            time["date"] = json!(day.format("%Y-%m-%d").to_string());
+        }
+        bounds[at] = if let Some(datetime) = time["datetime"].as_str() {
+            chrono::DateTime::parse_from_rfc3339(datetime)
+                .expect("RFC 3339")
+                .timestamp()
+        } else {
+            let day = chrono::NaiveDate::parse_from_str(
+                time["date"].as_str().expect("a datetime or a date"),
+                "%Y-%m-%d",
+            )
+            .expect("YYYY-MM-DD");
+            // An all-day event's end date is its last day: it ends at the midnight after.
+            let day = if at == 1 {
+                day + chrono::TimeDelta::days(1)
+            } else {
+                day
+            };
+            chrono::Local
+                .from_local_datetime(&day.and_hms_opt(0, 0, 0).expect("midnight"))
+                .earliest()
+                .expect("a midnight here")
+                .timestamp()
+        };
+    }
+    (row, bounds[0], bounds[1])
 }
 
 fn ok(data: &Value) {
@@ -145,6 +212,33 @@ fn main() {
         .map(dated)
         .collect();
     match words.get(1).copied() {
+        Some("+agenda") => {
+            if folder.join("no-calendar-scope").exists() {
+                println!(
+                    "{}",
+                    json!({"ok": false, "identity": "user", "error": {"type": "authorization", "subtype": "missing_scope",
+                           "message": "missing required scope(s): calendar:calendar.event:read",
+                           "missing_scopes": ["calendar:calendar.event:read"]}})
+                );
+                std::process::exit(3);
+            }
+            let seconds = |name: &str| -> i64 {
+                flag(&args, name)
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or_else(|| panic!("{name} in Unix seconds"))
+            };
+            let (start, end) = (seconds("--start"), seconds("--end"));
+            let events: Vec<Value> = world["events"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(event_dated)
+                .filter(|(_, from, to)| *from <= end && *to > start)
+                .map(|(row, _, _)| row)
+                .collect();
+            ok(&json!(events));
+        }
         Some("+chat-list") => {
             // As the real one: 20 a page unless asked.
             let most: usize = flag(&args, "--page-size")

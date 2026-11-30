@@ -7,6 +7,7 @@
 //! `lark-cli event consume`: keepane listens on the same Feishu app, and Feishu hands each event
 //! to only one of the listeners.
 
+mod calendar;
 mod inbox;
 mod lark;
 mod store;
@@ -31,7 +32,7 @@ use crate::words::Words;
 
 /// The plugin protocol this plugin speaks.
 const PROTOCOL: u64 = 1;
-/// The one view.
+/// The chats view (the calendar's is [`calendar::VIEW`]).
 pub const VIEW: &str = "chats";
 /// JSON-RPC's codes.
 const PARSE_ERROR: i64 = -32700;
@@ -76,6 +77,8 @@ impl Out {
 pub struct Settings {
     pub poll: Duration,
     pub chats: u64,
+    /// The calendar view and its tool (`calendar = false`: neither).
+    pub calendar: bool,
 }
 
 impl Settings {
@@ -86,6 +89,10 @@ impl Settings {
             chats: number("chats")
                 .unwrap_or(CHATS_DEFAULT)
                 .clamp(1, CHATS_MOST),
+            calendar: settings
+                .get("calendar")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
         }
     }
 }
@@ -110,6 +117,8 @@ pub struct Plugin {
     /// Asks the sync for a round now.
     wake: Mutex<Option<Sender<()>>>,
     sends: AtomicU64,
+    /// The calendar's weeks, read in the background.
+    calendar: calendar::Weeks,
 }
 
 impl Plugin {
@@ -140,17 +149,20 @@ impl Plugin {
             .pointer("/host/version")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        let lark =
+            Lark::from_setting(settings.get("lark_cli")).map_err(|error| format!("{error:#}"));
+        let read = Settings::read(settings);
         Self {
+            calendar: calendar::Weeks::new(lark.clone(), Arc::clone(&out), words, read.poll),
             out,
-            lark: Lark::from_setting(settings.get("lark_cli"))
-                .map_err(|error| format!("{error:#}")),
+            lark,
             inbox: Mutex::new(Inbox {
                 kept,
                 kept_at,
                 ..Inbox::default()
             }),
             words,
-            settings: Settings::read(settings),
+            settings: read,
             store: folder.map(Store::new),
             for_window: started_for == "window",
             send_within: send_within(host_version),
@@ -181,6 +193,15 @@ impl Plugin {
 
     fn manifest(&self) -> Value {
         let words = self.words;
+        // keys: UnifyTerm 0.14 opens the view with it (when nothing else has it); older ones skip it.
+        let mut views = vec![
+            json!({"id": VIEW, "kind": "inbox", "title": words.view, "filters": words.filters, "initials": true,
+                   "place": "side", "keys": ["ctrl-alt-f"]}),
+        ];
+        if self.settings.calendar {
+            // UnifyTerm 0.10 leaves out a kind it does not know, and keeps the chats.
+            views.push(json!({"id": calendar::VIEW, "kind": "agenda", "title": words.calendar}));
+        }
         json!({
             "protocol": PROTOCOL,
             "name": "feishu",
@@ -188,16 +209,22 @@ impl Plugin {
             "version": env!("CARGO_PKG_VERSION"),
             "icon": "飞",
             "accent": "blue",
-            // keys: UnifyTerm 0.14 opens the view with it (when nothing else has it); older ones skip it.
-            "views": [{"id": VIEW, "kind": "inbox", "title": words.view, "filters": words.filters, "initials": true,
-                       "place": "side", "keys": ["ctrl-alt-f"]}],
+            "views": views,
             "actions": [
                 {"id": "reply", "title": words.reply, "key": "r", "on": "thread", "sends": true,
                  "confirm": words.reply_confirm, "input": "compose"},
                 {"id": "refresh", "title": words.refresh, "key": "R", "on": "view"}
             ],
-            "tools": tools::offered(),
+            "tools": tools::offered(self.settings.calendar),
         })
+    }
+
+    /// `events/list`: the calendar's events, read from Feishu now.
+    fn events(&self, params: &Value) -> Result<Value> {
+        if !self.settings.calendar {
+            bail!("the calendar is off (calendar = false in the settings)");
+        }
+        self.calendar.list(params)
     }
 
     fn items(&self, params: &Value) -> Value {
@@ -288,6 +315,13 @@ impl Plugin {
     fn action(&self, params: &Value) -> Result<Value> {
         match text(params, "action")? {
             "reply" => self.reply(params),
+            // In the calendar: UnifyTerm lists the events again, and so reads them from Feishu.
+            "refresh" if params.get("view").and_then(Value::as_str) == Some(calendar::VIEW) => {
+                self.calendar.all_stale();
+                self.out
+                    .notify("view/changed", &json!({"view": calendar::VIEW}));
+                Ok(json!({"note": self.words.calendar_read}))
+            }
             "refresh" => {
                 self.wake();
                 Ok(json!({"note": self.words.refreshing}))
@@ -402,6 +436,7 @@ fn answer(
     match method {
         "items/list" => Ok(plugin.items(params)),
         "thread/get" => plugin.thread(params).map_err(failed),
+        "events/list" => plugin.events(params).map_err(failed),
         "action/run" => plugin.action(params).map_err(failed),
         "tool/call" => Ok(tools::call(plugin, params)),
         "file/get" => Err((FAILED, "this version shows no files".into())),
@@ -467,6 +502,9 @@ fn main() {
                 *greeted.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
                 let syncing = Arc::clone(&greeted);
                 std::thread::spawn(move || sync::run(&syncing, &woken));
+                if greeted.settings.calendar {
+                    greeted.calendar.read_this_week();
+                }
             }
             plugin = Some(greeted);
             continue;
@@ -510,8 +548,14 @@ mod tests {
             Settings::read(&json!({})),
             Settings {
                 poll: Duration::from_secs(30),
-                chats: 50
+                chats: 50,
+                calendar: true
             }
+        );
+        assert!(!Settings::read(&json!({"calendar": false})).calendar);
+        assert!(
+            Settings::read(&json!({"calendar": "no"})).calendar,
+            "not a yes or no: the default"
         );
         let odd = Settings::read(&json!({"poll_seconds": 0, "chats": 1000}));
         assert_eq!((odd.poll.as_secs(), odd.chats), (1, CHATS_MOST));

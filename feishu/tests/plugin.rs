@@ -6,11 +6,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
+use unifyterm_plugin::manifest::ViewKind;
 use unifyterm_plugin::types::{
-    ActionRunParams, Compose, HostInfo, InitializeParams, ItemsListParams, Notify, StartedFor,
-    ThreadGetParams, Tone, ToolCallParams,
+    ActionRunParams, Answer, Compose, Event, EventsListParams, HostInfo, InitializeParams,
+    ItemsListParams, Notify, StartedFor, ThreadGetParams, Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, GetThread, ListItems, Notice, RunAction};
+use unifyterm_plugin::wire::{CallTool, GetThread, ListEvents, ListItems, Notice, RunAction};
 
 /// The longest a test waits for what the plugin says unasked.
 const WAIT: Duration = Duration::from_secs(15);
@@ -349,6 +350,362 @@ fn opening_a_chat_reads_it_and_that_outlives_a_restart() {
     let first = notices_until(&mut again, synced);
     assert_eq!(badges(&first), [0], "read here before: still read");
     again.shutdown();
+}
+
+/// The midnight `days` after today's, here, in milliseconds.
+fn midnight(days: i64) -> i64 {
+    use chrono::TimeZone as _;
+    let day = chrono::Local::now().date_naive() + chrono::TimeDelta::days(days);
+    chrono::Local
+        .from_local_datetime(&day.and_hms_opt(0, 0, 0).expect("midnight"))
+        .earliest()
+        .expect("a midnight here")
+        .timestamp_millis()
+}
+
+fn demo() -> Value {
+    serde_json::from_str(include_str!("../demo/world.json")).expect("demo/world.json")
+}
+
+fn week(client: &mut Client, from: i64, to: i64) -> anyhow::Result<Vec<Event>> {
+    client
+        .call::<ListEvents>(&EventsListParams {
+            view: "calendar".into(),
+            from,
+            to,
+            filter: None,
+        })
+        .map(|list| list.events)
+}
+
+#[test]
+fn the_calendar_is_a_second_view_and_shows_the_time_asked_for() {
+    let fixture = Fixture::new(&demo());
+    let mut client = fixture.start("zh-CN");
+    let calendar = &client.manifest.views[1];
+    assert_eq!(
+        (calendar.id.as_str(), calendar.kind, calendar.title.as_str()),
+        ("calendar", ViewKind::Agenda, "日程")
+    );
+    let (from, to) = (midnight(-1), midnight(6));
+    let events = week(&mut client, from, to).expect("events");
+    let ids: Vec<&str> = events.iter().map(|event| event.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "demo_weekly_0",
+            "demo_review_0",
+            "demo_release_0",
+            "demo_standup_1",
+            "demo_review_wang_0",
+            "demo_outing_0",
+            "demo_training_0"
+        ],
+        "earliest first"
+    );
+    let answers: Vec<Answer> = events.iter().map(|event| event.status).collect();
+    assert_eq!(
+        answers,
+        [
+            Answer::Accepted,
+            Answer::Accepted,
+            Answer::Invited,
+            Answer::Tentative,
+            Answer::Accepted,
+            Answer::Accepted,
+            Answer::Declined
+        ]
+    );
+    let review = &events[1];
+    assert_eq!(
+        (review.start, review.end, review.all_day),
+        (
+            midnight(0) + 630 * 60_000,
+            midnight(0) + 690 * 60_000,
+            false
+        )
+    );
+    assert_eq!(review.place, "三楼会议室");
+    assert_eq!(
+        review.text,
+        "组织者: 张三\n\n看插件面板的设计稿，定说明文字"
+    );
+    let outing = &events[5];
+    assert_eq!(
+        (outing.start, outing.end, outing.all_day),
+        (midnight(2), midnight(3), true),
+        "its whole day"
+    );
+    let (start, end) = ((from / 1000).to_string(), ((to - 1) / 1000).to_string());
+    let asked = agenda_calls(&fixture);
+    assert!(
+        asked.iter().any(|args| {
+            args.windows(2)
+                .any(|pair| pair == ["--start", start.as_str()])
+                && args.windows(2).any(|pair| pair == ["--end", end.as_str()])
+                && args.windows(2).any(|pair| pair == ["--as", "user"])
+        }),
+        "the time asked for, in seconds, as the person: {asked:?}"
+    );
+    let today: Vec<String> = week(&mut client, midnight(0), midnight(1))
+        .expect("today")
+        .into_iter()
+        .map(|event| event.id)
+        .collect();
+    assert_eq!(today, ["demo_review_0", "demo_release_0"]);
+    client.shutdown();
+}
+
+/// The arguments of each `calendar +agenda` the plugin ran.
+fn agenda_calls(fixture: &Fixture) -> Vec<Vec<String>> {
+    fixture
+        .calls()
+        .iter()
+        .filter(|call| call["args"][1] == "+agenda")
+        .map(|call| {
+            call["args"]
+                .as_array()
+                .expect("args")
+                .iter()
+                .filter_map(|arg| arg.as_str().map(str::to_owned))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_week_lark_cli_is_slow_to_give_is_told_when_it_comes_and_kept() {
+    let fixture = Fixture::new(&demo());
+    // Longer than UnifyTerm's wait for an answer, shorter than a read in the background.
+    std::fs::write(fixture.lark().join("slow"), "9000").expect("written");
+    let mut client = fixture.start("en");
+    let began = Instant::now();
+    let slow = week(&mut client, midnight(0), midnight(1)).expect_err("not yet");
+    assert!(
+        format!("{slow:#}").contains("still giving the calendar"),
+        "{slow:#}"
+    );
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "within UnifyTerm's wait"
+    );
+    notices_until(&mut client, |said| {
+        said.iter()
+            .any(|n| matches!(n, Notice::ViewChanged(changed) if changed.view == "calendar"))
+    });
+    // That may be this week's read (begun at the start); the day's is waited for too, so its
+    // read ends before the time is counted. On a busy machine it can end a second later.
+    let until = Instant::now() + WAIT;
+    while week(&mut client, midnight(0), midnight(1)).is_err() {
+        assert!(Instant::now() < until, "the day never read");
+    }
+    // Older than poll_seconds (1): read again, as slowly; what is kept is answered meanwhile.
+    std::thread::sleep(Duration::from_millis(1200));
+    let reads = agenda_calls(&fixture).len();
+    let began = Instant::now();
+    let ids: Vec<String> = week(&mut client, midnight(0), midnight(1))
+        .expect("kept")
+        .into_iter()
+        .map(|event| event.id)
+        .collect();
+    assert_eq!(ids, ["demo_review_0", "demo_release_0"]);
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "kept: answered at once, not after the read: {:?}",
+        began.elapsed()
+    );
+    let until = Instant::now() + WAIT;
+    while agenda_calls(&fixture).len() == reads {
+        assert!(Instant::now() < until, "not read again");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    client.shutdown();
+}
+
+#[test]
+fn once_the_scope_is_given_the_calendar_is_read_not_the_old_failure_answered() {
+    let fixture = Fixture::new(&demo());
+    let no_scope = fixture.lark().join("no-calendar-scope");
+    std::fs::write(&no_scope, "").expect("written");
+    // poll_seconds is 1: a failure is read again after a second.
+    let mut client = fixture.start("en");
+    week(&mut client, midnight(0), midnight(1)).expect_err("no scope");
+    std::fs::remove_file(&no_scope).expect("the scope given");
+    std::thread::sleep(Duration::from_millis(1200));
+    let ids: Vec<String> = week(&mut client, midnight(0), midnight(1))
+        .expect("read again, and waited for")
+        .into_iter()
+        .map(|event| event.id)
+        .collect();
+    assert_eq!(ids, ["demo_review_0", "demo_release_0"]);
+    client.shutdown();
+}
+
+#[test]
+fn a_failed_read_is_answered_until_it_is_time_to_read_again_never_in_a_loop() {
+    let fixture = Fixture::new(&demo());
+    std::fs::write(fixture.lark().join("no-calendar-scope"), "").expect("written");
+    let mut params = fixture.params("en");
+    params.settings["poll_seconds"] = json!(60);
+    let (mut client, _) = Client::start(&[plugin()], &params, host()).expect("started");
+    week(&mut client, midnight(0), midnight(1)).expect_err("no scope");
+    // What it tells UnifyTerm then (a view changed) is not followed by reads of its own.
+    std::thread::sleep(Duration::from_secs(2));
+    let reads = agenda_calls(&fixture).len();
+    let again = week(&mut client, midnight(0), midnight(1)).expect_err("the same answer");
+    assert!(format!("{again:#}").contains("calendar:calendar.event:read"));
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        agenda_calls(&fixture).len(),
+        reads,
+        "not read again within poll_seconds"
+    );
+    assert_eq!(reads, 2, "this week before it was asked, and the day asked");
+    client.shutdown();
+}
+
+#[test]
+fn refresh_in_the_calendar_reads_it_again() {
+    let fixture = Fixture::new(&demo());
+    let mut params = fixture.params("en");
+    params.settings["poll_seconds"] = json!(60);
+    let (mut client, _) = Client::start(&[plugin()], &params, host()).expect("started");
+    notices_until(&mut client, synced);
+    week(&mut client, midnight(0), midnight(1)).expect("read");
+    week(&mut client, midnight(0), midnight(1)).expect("kept");
+    let reads = agenda_calls(&fixture).len();
+    assert_eq!(reads, 2, "this week, and today once: kept for poll_seconds");
+    let done = client
+        .call::<RunAction>(&ActionRunParams {
+            action: "refresh".into(),
+            view: "calendar".into(),
+            item: None,
+            message: None,
+            form: None,
+            compose: None,
+        })
+        .expect("done");
+    assert_eq!(done.note.as_deref(), Some("Reading the calendar again"));
+    let said = notices_until(&mut client, |said| {
+        said.iter()
+            .any(|n| matches!(n, Notice::ViewChanged(changed) if changed.view == "calendar"))
+    });
+    assert!(
+        !said
+            .iter()
+            .any(|n| matches!(n, Notice::ViewChanged(changed) if changed.view == "chats")),
+        "the chats are not asked again: {said:?}"
+    );
+    // UnifyTerm asks again: it is answered at once with what is kept, and read again.
+    week(&mut client, midnight(0), midnight(1)).expect("kept");
+    let until = Instant::now() + WAIT;
+    while agenda_calls(&fixture).len() == reads {
+        assert!(Instant::now() < until, "not read again");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    client.shutdown();
+}
+
+#[test]
+fn without_the_calendar_scope_the_calendar_says_how_to_get_it_and_the_chats_go_on() {
+    let fixture = Fixture::new(&demo());
+    std::fs::write(fixture.lark().join("no-calendar-scope"), "").expect("written");
+    let mut client = fixture.start("en");
+    let refused = week(&mut client, midnight(0), midnight(7)).expect_err("refused");
+    assert!(
+        format!("{refused:#}")
+            .contains("run: lark-cli auth login --scope \"calendar:calendar.event:read\""),
+        "{refused:#}"
+    );
+    notices_until(&mut client, synced);
+    assert_eq!(list(&mut client, None).len(), 5, "the chats go on");
+    client.shutdown();
+}
+
+#[test]
+fn calendar_false_leaves_the_view_and_its_tool_out() {
+    let fixture = Fixture::new(&demo());
+    let mut params = fixture.params("en");
+    params.settings["calendar"] = json!(false);
+    let (mut client, left_out) = Client::start(&[plugin()], &params, host()).expect("started");
+    assert!(left_out.is_empty(), "{left_out:?}");
+    assert_eq!(client.manifest.views.len(), 1);
+    assert!(
+        client
+            .manifest
+            .tools
+            .iter()
+            .all(|tool| tool.name != "calendar_events")
+    );
+    let refused = week(&mut client, midnight(0), midnight(7)).expect_err("off");
+    assert!(format!("{refused:#}").contains("the calendar is off"));
+    // Asked for all the same (not through ut mcp, which leaves it out): it is no tool here.
+    let tool = client
+        .call::<CallTool>(&ToolCallParams {
+            name: "calendar_events".into(),
+            arguments: json!({}),
+        })
+        .expect("answered");
+    assert!(tool.is_error, "{tool:?}");
+    assert_eq!(tool.content[0].text, "no tool \"calendar_events\"");
+    assert!(
+        fixture
+            .calls()
+            .iter()
+            .all(|call| call["args"][1] != "+agenda"),
+        "nothing read"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn an_agent_reads_the_calendar_a_day_at_a_time_or_more() {
+    let fixture = Fixture::new(&demo());
+    let mut tools = toolbox(&fixture);
+    let today = chrono::Local::now()
+        .date_naive()
+        .format("%Y-%m-%d")
+        .to_string();
+    let (text, failed) = tool_text(
+        &tools
+            .call("feishu_calendar_events", &json!({"from": today, "days": 1}))
+            .expect("a tool"),
+    );
+    assert!(!failed, "{text}");
+    assert_eq!(
+        text,
+        format!(
+            "{today} 10:30–11:30  产品评审 @ 三楼会议室  [accepted, by 张三] (demo_review_0)\n\
+             {today} 14:00–14:45  新版本发布同步 @ 线上会议  [invited, by 李四] (demo_release_0)"
+        )
+    );
+    let (week, failed) = tool_text(
+        &tools
+            .call("feishu_calendar_events", &json!({}))
+            .expect("a tool"),
+    );
+    assert!(!failed, "{week}");
+    assert_eq!(
+        week.lines().count(),
+        6,
+        "today and the 6 days after: {week}"
+    );
+    assert!(
+        week.contains(" all day  团队活动  [accepted, by 赵六] (demo_outing_0)"),
+        "{week}"
+    );
+    let (why, failed) = tool_text(
+        &tools
+            .call("feishu_calendar_events", &json!({"from": "next monday"}))
+            .expect("a tool"),
+    );
+    assert!(failed && why.contains("YYYY-MM-DD"), "{why}");
+    let (most, failed) = tool_text(
+        &tools
+            .call("feishu_calendar_events", &json!({"days": 400}))
+            .expect("a tool"),
+    );
+    assert!(!failed, "more days than 31 are 31: {most}");
 }
 
 /// The demo (demo/README.md): its world shows as it says, of today, and a reply stays in it.
@@ -829,7 +1186,12 @@ fn the_chats_view_may_stand_beside_the_terminal_and_agents_get_reading_and_draft
         .collect();
     assert_eq!(
         given,
-        ["recent_chats", "read_chat", "draft_reply"],
+        [
+            "recent_chats",
+            "read_chat",
+            "draft_reply",
+            "calendar_events"
+        ],
         "send_reply is offered, and given to no agent by default"
     );
     let allowed: Vec<&str> = client
@@ -839,10 +1201,16 @@ fn the_chats_view_may_stand_beside_the_terminal_and_agents_get_reading_and_draft
         .collect();
     assert_eq!(
         allowed,
-        ["recent_chats", "read_chat", "draft_reply", "send_reply"],
+        [
+            "recent_chats",
+            "read_chat",
+            "draft_reply",
+            "send_reply",
+            "calendar_events"
+        ],
         "where the person lets agents send"
     );
-    assert_eq!(client.manifest.tools.len(), 4);
+    assert_eq!(client.manifest.tools.len(), 5);
     client.shutdown();
 }
 
@@ -860,7 +1228,8 @@ fn an_agent_reads_through_ut_mcp_and_the_run_for_tools_looks_for_no_news() {
         [
             "feishu_recent_chats",
             "feishu_read_chat",
-            "feishu_draft_reply"
+            "feishu_draft_reply",
+            "feishu_calendar_events"
         ]
     );
     let (chats, failed) = tool_text(
@@ -1354,6 +1723,60 @@ fn chrono_like_now() -> String {
 
 /// The real Feishu, read only: the lark-cli on PATH, signed in. Sends nothing; what it opens is
 /// marked read only in its own scratch folder. `cargo test -- --ignored live`.
+/// The real calendar, read only (scope `calendar:calendar.event:read`): this week as UnifyTerm
+/// asks for it, read before it is asked, then kept. Prints counts and times, not the events.
+#[test]
+#[ignore = "needs a signed-in lark-cli with the calendar scope, and the network"]
+fn live_calendar_read_only() {
+    use chrono::Datelike as _;
+    let folder = tempfile::tempdir().expect("a folder");
+    let params = InitializeParams {
+        protocol: unifyterm_plugin::PROTOCOL,
+        host: HostInfo {
+            name: "UnifyTerm".into(),
+            version: "0.14.0".into(),
+            os: std::env::consts::OS.into(),
+        },
+        data_dir: folder.path().to_path_buf(),
+        settings: json!({"chats": 5}),
+        proxy: None,
+        locale: "zh-CN".into(),
+        started_for: StartedFor::Window,
+    };
+    let (mut client, left_out) = Client::start(&[plugin()], &params, host()).expect("started");
+    assert_eq!(left_out, Vec::<String>::new());
+    let monday = -i64::from(chrono::Local::now().weekday().num_days_from_monday());
+    let (from, to) = (midnight(monday), midnight(monday + 7));
+    // As a person opens the view a few seconds after the window.
+    std::thread::sleep(Duration::from_secs(8));
+    let began = Instant::now();
+    let first = week(&mut client, from, to);
+    eprintln!(
+        "this week: {:?} event(s) in {:?}",
+        first.as_ref().map(Vec::len),
+        began.elapsed()
+    );
+    let first = first.expect("this week");
+    let began = Instant::now();
+    let again = week(&mut client, from, to).expect("kept");
+    let kept_in = began.elapsed();
+    eprintln!("again: {} event(s) in {kept_in:?}", again.len());
+    assert_eq!(first, again);
+    assert!(kept_in < Duration::from_secs(1), "kept: {kept_in:?}");
+    for event in &first {
+        assert!(event.end >= event.start && !event.id.is_empty());
+    }
+    let next = (midnight(monday + 7), midnight(monday + 14));
+    let began = Instant::now();
+    let later = week(&mut client, next.0, next.1);
+    eprintln!(
+        "next week, not read before: {:?} in {:?}",
+        later.as_ref().map(Vec::len).map_err(|e| format!("{e:#}")),
+        began.elapsed()
+    );
+    client.shutdown();
+}
+
 #[test]
 #[ignore = "needs a signed-in lark-cli and the network"]
 fn live_read_only() {

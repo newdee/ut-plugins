@@ -449,7 +449,8 @@ fn without_ids(text: &str) -> String {
     kept
 }
 
-fn text_of(row: &Value, key: &str) -> Option<String> {
+/// A field's text, when it is there and not empty.
+pub fn text_of(row: &Value, key: &str) -> Option<String> {
     row.get(key)
         .and_then(Value::as_str)
         .filter(|text| !text.is_empty())

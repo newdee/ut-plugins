@@ -38,5 +38,29 @@
     {"message_id": "om_demo_bot_1", "chat_id": "oc_demo_bot", "message_position": "1", "create_time": "today 07:58", "msg_type": "interactive", "deleted": false,
      "content": "<card title=\"构建通过\">main 分支 · 4 个平台 · 用时 6 分钟</card>", "sender": {"id": "ou_demo_bot", "name": "构建机器人", "sender_type": "bot"}}
   ],
+  "events": [
+    {"event_id": "demo_weekly_0", "summary": "周报整理",
+     "start_time": {"datetime": "today-1 16:00", "timezone": "Asia/Shanghai"}, "end_time": {"datetime": "today-1 17:00", "timezone": "Asia/Shanghai"}},
+    {"event_id": "demo_review_0", "summary": "产品评审", "self_rsvp_status": "accept",
+     "start_time": {"datetime": "today 10:30", "timezone": "Asia/Shanghai"}, "end_time": {"datetime": "today 11:30", "timezone": "Asia/Shanghai"},
+     "location": {"name": "三楼会议室"}, "event_organizer": {"display_name": "张三", "user_id": "ou_demo_zhang"},
+     "description": "看插件面板的设计稿，定说明文字"},
+    {"event_id": "demo_release_0", "summary": "新版本发布同步", "self_rsvp_status": "needs_action",
+     "start_time": {"datetime": "today 14:00", "timezone": "Asia/Shanghai"}, "end_time": {"datetime": "today 14:45", "timezone": "Asia/Shanghai"},
+     "location": {"name": "线上会议"}, "event_organizer": {"display_name": "李四", "user_id": "ou_demo_li"},
+     "description": "过一遍发布清单：安装包、说明、宣传视频"},
+    {"event_id": "demo_standup_1", "summary": "站会", "self_rsvp_status": "tentative",
+     "start_time": {"datetime": "today+1 09:30", "timezone": "Asia/Shanghai"}, "end_time": {"datetime": "today+1 09:45", "timezone": "Asia/Shanghai"},
+     "event_organizer": {"display_name": "王五", "user_id": "ou_demo_wang"}},
+    {"event_id": "demo_review_wang_0", "summary": "方案评审", "self_rsvp_status": "accept",
+     "start_time": {"datetime": "today+1 10:30", "timezone": "Asia/Shanghai"}, "end_time": {"datetime": "today+1 11:30", "timezone": "Asia/Shanghai"},
+     "location": {"name": "三楼会议室"}, "event_organizer": {"display_name": "王五", "user_id": "ou_demo_wang"}},
+    {"event_id": "demo_outing_0", "summary": "团队活动", "self_rsvp_status": "accept",
+     "start_time": {"date": "today+2", "timezone": "UTC"}, "end_time": {"date": "today+2", "timezone": "UTC"},
+     "event_organizer": {"display_name": "赵六", "user_id": "ou_demo_zhao"}},
+    {"event_id": "demo_training_0", "summary": "新人培训", "self_rsvp_status": "decline",
+     "start_time": {"datetime": "today+3 15:00", "timezone": "Asia/Shanghai"}, "end_time": {"datetime": "today+3 16:30", "timezone": "Asia/Shanghai"},
+     "location": {"name": "大会议室"}, "event_organizer": {"display_name": "孙七", "user_id": "ou_demo_sun"}}
+  ],
   "read": ["om_demo_product_1", "om_demo_product_2", "om_demo_product_3", "om_demo_release_1", "om_demo_zhao_1", "om_demo_zhao_2", "om_demo_bot_1"]
 }

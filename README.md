@@ -10,7 +10,7 @@ tags (`feishu-v0.1.0`).
 
 | Plugin | What it shows |
 |---|---|
-| [feishu](feishu/) | Feishu (Lark) chats, through lark-cli |
+| [feishu](feishu/) | Feishu (Lark) chats and calendar, through lark-cli |
 
 The protocol is in UnifyTerm: [`docs/plan-plugins.md`](https://github.com/newdee/unifyterm/blob/main/docs/plan-plugins.md),
 and its crate `crates/plugin` for the exact fields.

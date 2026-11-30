@@ -1,0 +1,37 @@
+# feishu 0.3.0: acceptance record
+
+0.3.0 adds the calendar: a second view, of the kind `agenda` (UnifyTerm 0.11), with the events
+of the person's primary Feishu calendar, read with `lark-cli calendar +agenda` (scope
+`calendar:calendar.event:read`); a tool for agents, `calendar_events`; the setting
+`calendar = false`; and made-up events in the demo.
+
+`+agenda` takes 3.3 to 6.7 seconds here (5 runs), near the 8 seconds UnifyTerm's 10-second wait
+leaves. So the plugin keeps the weeks it read (16 at most), reads this week when the window
+starts, answers a kept week at once and reads it again in the background after `poll_seconds`,
+waits up to 8 seconds for a week not read yet, and tells `view/changed` when one comes later. A
+failed read is answered until `poll_seconds` has passed, never read again in a loop.
+
+Rule: each round is one review plus the full tests. A round that finds a problem does not count.
+Acceptance needs three clean rounds in a row, each from a different side. A failure that is not
+the code's (the check's own) does not stop the count, with the evidence written down.
+
+Environment: Windows 11 x64, Rust 1.100.1, UnifyTerm 0.13.0, lark-cli 1.0.100 signed in with the
+calendar scope; the real calendar has no events in 2026.
+
+| Round | Side | Found | Counts |
+|---|---|---|---|
+| 1 | Code: error paths, threads | 2: `check` took `to - from` as it is, so `from` near `i64::MIN` and `to` near `i64::MAX` overflowed (a panic in a debug build; in a release build a long time passed the check); `read_this_week` marked a read as under way with no lark-cli, and started none. Fixed (`saturating_sub`; no lark-cli, nothing marked), each with a test. Full tests 31 + 31 + 9 pass | No |
+| 2 | Mechanisms alive | 3 of 14 mutations not caught, all of them gaps in the tests: a kept week waited for its read again (the pretend lark-cli was fast); the old failure answered while a new read was under way (no test gave the scope later); the tool under `calendar = false` (`ut mcp` leaves it out before the plugin is asked). 3 tests added or made stricter; the 3 then caught | No |
+| 3 | Real systems, edge inputs | None. `ut plugin check` (0.13.0): both views and the tool, nothing left out. The live test against the real calendar: this week (read before it was asked) answered in 143 µs, again in 60 µs, next week (not read before) in 3.3 s. Through the plugin with the real lark-cli: `events/list` with no `from`, the same `from` and `to`, backwards, 32 days, text, `i64::MIN` to `i64::MAX`: each refused with why; the tool with `2026-02-30`, a number, `days` 0, `"x"`, `null`, a day in spaces: refused with why, or 1 day, 7 days, today, the day | Yes (1) |
+| 4 | Logic and invariants | None in the code. One week is read by one thread at a time: with lark-cli 3 s slow, a request at once after the hello waited for the read begun before it (1 `+agenda`, 3.08 s), and the next was answered from what is kept. Each place a read starts or ends checked (`reading` set under the lock before the thread, cleared only by it). The full tests failed once: `a_week_lark_cli_is_slow…` at "not read again". Not the code: on a busy machine the day's read ended up to a second after this week's, so it was still fresh when asked again, and the plugin rightly read nothing (the line can only be reached that way; the busy machine is inferred). The test now waits for the day's own read; then 3 full runs, 32 of 32 each; the mutations it catches (C3, C14) still caught | Yes (2) |
+| 5 | Static consistency, the same again | 1: the README and a comment said `+agenda` takes 4 to 7 seconds; measured 3.3 to 6.7. Fixed (3 to 7). The same request 3 times: the same 2291 bytes (SHA-256 the same) | No |
+| 6 | Mechanisms alive, again | None. The 14 mutations against the code as it now is: 14 caught (each answer, the all-day end, a late read not told, kept weeks always stale, a failure not timed, this week not read before, the end second, the view and the tool under `calendar = false`, no cap on kept weeks, the old failure while reading again, `removed`, a kept week not answered at once). Full tests 32 + 32 + 9 pass | Yes (1) |
+| 7 | Other systems | (CI on Windows, macOS, Linux) | |
+
+## Left as they are
+
+- No real event was read: the real calendar has none in 2026. The rows' shape is taken from
+  lark-cli's source (`shortcuts/calendar/calendar_agenda.go`, 1.0.100) and the API's schema
+  (`lark-cli schema calendar.events.instance_view`).
+- `+agenda` does not give the people invited; the view shows none.
+- Only reading: no accept, decline or new event.

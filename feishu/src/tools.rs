@@ -1,6 +1,7 @@
 //! The plugin's tools for agents (UnifyTerm 0.11 `tool/call`, given through `ut mcp`).
 //!
-//! - `recent_chats`, `read_chat`: only read.
+//! - `recent_chats`, `read_chat`, `calendar_events`: only read (`calendar_events` not when the
+//!   settings say `calendar = false`).
 //! - `draft_reply`: writes a draft the person sees under the chat and sends, or not.
 //! - `send_reply`: sends as the person. It says `sends: true` and neither reads only nor drafts,
 //!   so UnifyTerm gives it to agents only when the person allows it (`agents = "send"`, 0.12);
@@ -11,11 +12,12 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use chrono::TimeZone as _;
 use serde_json::{Value, json};
 
-use crate::lark;
 use crate::store::{Store, chat_id};
 use crate::{ASKED_WITHIN, Plugin};
+use crate::{calendar, lark};
 
 /// The most chats `recent_chats` lists, and messages `read_chat` reads (lark-cli's page sizes).
 const CHATS_MOST: u64 = 100;
@@ -26,12 +28,15 @@ const TEXT_MOST: usize = 10_000;
 /// The least time worth asking lark-cli who the person is in.
 const ASK_LEAST: Duration = Duration::from_secs(1);
 
-/// The tools, as the manifest offers them.
-pub fn offered() -> Value {
+/// The days `calendar_events` covers when not told.
+const DAYS_DEFAULT: u64 = 7;
+
+/// The tools, as the manifest offers them; `calendar_events` with the calendar on.
+pub fn offered(calendar: bool) -> Value {
     let chat =
         json!({"type": "string", "description": "The chat's id (oc_…), as recent_chats gives it"});
     let text = json!({"type": "string", "description": "The words, plain text"});
-    json!([
+    let mut tools = json!([
         {"name": "recent_chats", "title": "List the person's recent Feishu chats (id, name, kind), most recently active first",
          "readOnly": true,
          "inputSchema": {"type": "object", "properties": {
@@ -47,7 +52,18 @@ pub fn offered() -> Value {
         {"name": "send_reply", "title": "Send a reply in a Feishu chat as the person (only when the person allows agents to send)",
          "sends": true,
          "inputSchema": {"type": "object", "required": ["chat", "text"], "properties": {"chat": chat, "text": text}}}
-    ])
+    ]);
+    if calendar && let Some(list) = tools.as_array_mut() {
+        list.push(json!(
+            {"name": "calendar_events", "title": "List the events of the person's Feishu calendar, earliest first, with their answer to each",
+             "readOnly": true,
+             "inputSchema": {"type": "object", "properties": {
+                 "from": {"type": "string", "description": "The first day, YYYY-MM-DD, in the person's time zone (default today)"},
+                 "days": {"type": "integer", "minimum": 1, "maximum": calendar::DAYS_MOST,
+                          "description": "How many days (default 7)"}}}}
+        ));
+    }
+    tools
 }
 
 /// The answer to `tool/call`, as an MCP tool's: what went wrong is an answer too (`isError`).
@@ -66,6 +82,7 @@ pub fn call(plugin: &Plugin, params: &Value) -> Value {
         "read_chat" => read_chat(plugin, arguments),
         "draft_reply" => draft_reply(plugin, arguments),
         "send_reply" => send_reply(plugin, arguments),
+        "calendar_events" if plugin.settings.calendar => calendar_events(plugin, arguments),
         other => Err(anyhow::anyhow!("no tool {other:?}")),
     };
     match done {
@@ -235,6 +252,76 @@ fn draft_reply(plugin: &Plugin, arguments: &Value) -> Result<String> {
     Ok(format!(
         "Draft kept for {chat}. It is not sent: the person sees it under the chat in UnifyTerm and sends it, or not."
     ))
+}
+
+fn calendar_events(plugin: &Plugin, arguments: &Value) -> Result<String> {
+    let first = match arguments.get("from") {
+        None | Some(Value::Null) => chrono::Local::now().date_naive(),
+        Some(Value::String(day)) => chrono::NaiveDate::parse_from_str(day.trim(), "%Y-%m-%d")
+            .with_context(|| format!("from is not a day YYYY-MM-DD: {day:?}"))?,
+        Some(other) => bail!("from is not a day YYYY-MM-DD: {other}"),
+    };
+    let days = number(
+        arguments,
+        "days",
+        DAYS_DEFAULT,
+        calendar::DAYS_MOST.unsigned_abs(),
+    );
+    let midnight = |day: chrono::NaiveDate| {
+        day.and_hms_opt(0, 0, 0)
+            .and_then(|time| chrono::Local.from_local_datetime(&time).earliest())
+            .map(|time| time.timestamp_millis())
+            .context("no such day here")
+    };
+    let after = first
+        .checked_add_days(chrono::Days::new(days))
+        .context("too far")?;
+    let (from, to) = (midnight(first)?, midnight(after)?);
+    let events = calendar::read(plugin.lark()?, from, to, plugin.words, ASKED_WITHIN)?;
+    if events.is_empty() {
+        return Ok(format!("No events from {first} for {days} day(s)."));
+    }
+    let at = |millis: i64, format: &str| {
+        chrono::DateTime::from_timestamp_millis(millis).map_or_else(
+            || "?".to_owned(),
+            |time| {
+                time.with_timezone(&chrono::Local)
+                    .format(format)
+                    .to_string()
+            },
+        )
+    };
+    let lines: Vec<String> = events
+        .iter()
+        .map(|event| {
+            let when = if event.all_day {
+                format!("{} all day", at(event.start, "%Y-%m-%d"))
+            } else {
+                format!(
+                    "{}–{}",
+                    at(event.start, "%Y-%m-%d %H:%M"),
+                    at(event.end, "%H:%M")
+                )
+            };
+            let place = if event.place.is_empty() {
+                String::new()
+            } else {
+                format!(" @ {}", event.place.replace(['\r', '\n'], " "))
+            };
+            let organizer = if event.organizer.is_empty() {
+                String::new()
+            } else {
+                format!(", by {}", event.organizer)
+            };
+            // The title on one line: none of it reads as an event of its own.
+            let title = event.title.replace(['\r', '\n'], " ");
+            format!(
+                "{when}  {title}{place}  [{}{organizer}] ({})",
+                event.status, event.id
+            )
+        })
+        .collect();
+    Ok(lines.join("\n"))
 }
 
 fn send_reply(plugin: &Plugin, arguments: &Value) -> Result<String> {

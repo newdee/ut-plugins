@@ -24,6 +24,16 @@ pub struct Words {
     pub by_agent: &'static str,
     /// The tag of a chat with an agent's draft.
     pub draft: &'static str,
+    /// The calendar view's title.
+    pub calendar: &'static str,
+    /// An event with no title.
+    pub untitled: &'static str,
+    /// Before the name of who made an event.
+    pub organizer: &'static str,
+    /// The calendar read again.
+    pub calendar_read: &'static str,
+    /// A calendar read not done within UnifyTerm's wait (it shows when done).
+    pub calendar_slow: &'static str,
 }
 
 impl Words {
@@ -45,6 +55,11 @@ impl Words {
         signed_out: "飞书没有登录：在终端运行 lark-cli auth login",
         by_agent: "agent 代发",
         draft: "草稿",
+        calendar: "日程",
+        untitled: "(无主题)",
+        organizer: "组织者",
+        calendar_read: "正在重新读取日程",
+        calendar_slow: "飞书还在返回日程，读完会自动显示",
     };
 
     pub const EN: Self = Self {
@@ -65,6 +80,11 @@ impl Words {
         signed_out: "Not signed in to Feishu: run lark-cli auth login in a terminal",
         by_agent: "sent by an agent",
         draft: "draft",
+        calendar: "Calendar",
+        untitled: "(no title)",
+        organizer: "Organizer",
+        calendar_read: "Reading the calendar again",
+        calendar_slow: "Feishu is still giving the calendar; it shows when it comes",
     };
 
     pub fn for_locale(locale: &str) -> &'static Self {
