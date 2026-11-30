@@ -30,3 +30,5 @@ ut plugin add feishu -- /path/to/unifyterm-feishu-0.2.1-<target>
 ```
 
 Tested: the tests pass on Windows 11 x64 and macOS on Apple silicon, here and on GitHub Actions, and on Linux x64 on GitHub Actions. The release programs for Windows x64, macOS on Apple silicon and Linux x64 each answered UnifyTerm's greeting on GitHub Actions. The macOS program for Intel is built on Apple silicon and has not run on an Intel Mac.
+
+Acceptance record: [`feishu/docs/acceptance-0.2.1.md`](https://github.com/newdee/ut-plugins/blob/feishu-v0.2.1/feishu/docs/acceptance-0.2.1.md).

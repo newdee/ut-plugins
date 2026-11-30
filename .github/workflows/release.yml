@@ -32,6 +32,7 @@ jobs:
       - id: tag
         name: The tag names a plugin, its version and its notes
         run: |
+          set -o pipefail
           cargo xtask check --tag "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
 
   test:
@@ -77,6 +78,7 @@ jobs:
       - name: The program greets UnifyTerm
         shell: bash
         run: |
+          if command -v file > /dev/null; then file "$PROGRAM"; fi
           run=("$PROGRAM")
           if [[ "${{ matrix.runs }}" != "true" ]]; then
             if [[ "$TARGET" == x86_64-apple-darwin ]] && /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
