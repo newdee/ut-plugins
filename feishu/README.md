@@ -10,7 +10,7 @@ as the user lark-cli is signed in as. It keeps no token of its own.
 ## Needs
 
 - UnifyTerm 0.10.0 or later (plugin protocol 1). The side column, the agents' tools and a minute
-  for a reply need 0.11.0; `send_reply` needs 0.12.0.
+  for a reply need 0.11.0; `send_reply` needs 0.12.0; `ut plugin install` needs 0.13.0.
 - lark-cli 1.0 or later, signed in as a user: `lark-cli auth login`. The user token needs these
   scopes. `lark-cli auth status` lists the scopes you have.
   - To read: `im:chat:read`, `im:message:readonly`, `search:message`.
@@ -19,8 +19,7 @@ as the user lark-cli is signed in as. It keeps no token of its own.
 
 ## Install
 
-With a UnifyTerm that has plugin sources (a version after 0.12.0; 0.12.0 does not have
-them): `ut plugin install feishu`. It downloads the program for your system, checks its SHA-256,
+With UnifyTerm 0.13.0 or later: `ut plugin install feishu`. It downloads the program for your system, checks its SHA-256,
 and asks before it adds the plugin.
 
 By hand:

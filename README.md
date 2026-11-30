@@ -17,8 +17,8 @@ and its crate `crates/plugin` for the exact fields.
 
 ## Install
 
-This repository is UnifyTerm's default plugin source. A UnifyTerm with plugin sources (a version
-after 0.12.0) installs a plugin by its name and checks the program's SHA-256 first:
+This repository is UnifyTerm's default plugin source. UnifyTerm 0.13.0 or later installs a plugin
+by its name and checks the program's SHA-256 first:
 
 ```
 ut plugin search
