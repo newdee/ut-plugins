@@ -25,8 +25,14 @@ Environment: Windows 11 x64, Rust 1.100.1, UnifyTerm 0.13.0.
 | 3 | Edge inputs | None. `fake_lark` with `today`, `today 25:99`, `Today 09:00`, milliseconds, a number, no time: only `today HH:MM` is changed, the rest given as they are; the world's file keeps `today` after a send. No `me_name`: "Me". UnifyTerm 0.13.0 `ut plugin check`: the view, nothing left out (it skips `keys`). Full tests pass | Yes (2) |
 | 4 | Static consistency, the same again | None. Each claim of `demo/README.md` against the code or a test (5 chats, 3 unread, 07:58 to 10:20, "我", the program's path, `calls.jsonl`); the demo test 3 times, 3 passes; clippy, fmt clean; no name, address or phone number of a real person in the diff | Yes (3) |
 
+## UnifyTerm 0.14
+
+The unifyterm pane built a221e0f from a fresh clone and ran UnifyTerm 0.14's `ut`:
+`ut plugin check -- unifyterm-feishu` shows the chats view with `keys: ctrl-alt-f` and nothing
+left out; with the demo's settings (`lark_cli` on fake_lark), `ut plugin check feishu` shows
+`chats  ctrl-alt-f  opens it (the plugin's)`: the key is given. It found only made-up names in
+the demo, no phone numbers or mail addresses.
+
 ## Left as they are
 
-- No UnifyTerm 0.14 here ran `ut plugin check` (its download did not come). The tests check the
-  key with 0.14's own crate: it is taken, and nothing is left out.
 - A time UnifyTerm cannot read (`today 25:99`) shows as 1970, as any such time from lark-cli.
