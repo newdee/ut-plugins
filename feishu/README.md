@@ -19,8 +19,20 @@ as the user lark-cli is signed in as. It keeps no token of its own.
 
 ## Install
 
-1. Build it: `cargo build --release -p unifyterm-feishu`. The program is
-   `target/release/unifyterm-feishu` (`.exe` on Windows).
+With a UnifyTerm that has plugin sources (a version after 0.12.0; 0.12.0 does not have
+them): `ut plugin install feishu`. It downloads the program for your system, checks its SHA-256,
+and asks before it adds the plugin.
+
+By hand:
+
+1. Get the program. Either download it from the
+   [releases](https://github.com/newdee/ut-plugins/releases) (Windows x64, macOS on Apple silicon
+   or Intel, Linux x64) and check it against `SHA256SUMS.txt`; or build it:
+   `cargo build --release -p unifyterm-feishu`, which gives `target/release/unifyterm-feishu`
+   (`.exe` on Windows). On macOS and Linux, make a downloaded program runnable:
+   `chmod +x unifyterm-feishu-*`. On macOS, a program downloaded by a browser is quarantined and
+   is not notarized, so macOS refuses to run it; remove the mark first:
+   `xattr -d com.apple.quarantine unifyterm-feishu-*`.
 2. Check it: `ut plugin check -- /path/to/unifyterm-feishu`. The output must show the `chats`
    view and the `reply` and `refresh` actions, and nothing left out.
 3. Add it: `ut plugin add feishu -- /path/to/unifyterm-feishu`.

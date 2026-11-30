@@ -1,0 +1,152 @@
+# A tag NAME-vVERSION releases plugin NAME: the tests on three systems, a program for each
+# target, a GitHub Release with the notes in NAME/docs/release-VERSION.md, and the plugin's entry
+# in plugins.json on main (UnifyTerm's plugin source). `cargo xtask check` names the package, the
+# program and the notes; the workflow takes them from it. Each step can run again after a failure.
+name: Release
+
+on:
+  push:
+    tags: ["*-v[0-9]*"]
+
+permissions:
+  contents: read
+
+env:
+  # The same Rust for every run, so a new Rust's lints do not stop a release (also in ci.yml).
+  RUST: "1.100.1"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      plugin: ${{ steps.tag.outputs.plugin }}
+      version: ${{ steps.tag.outputs.version }}
+      package: ${{ steps.tag.outputs.package }}
+      bin: ${{ steps.tag.outputs.bin }}
+      notes: ${{ steps.tag.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
+      - id: tag
+        name: The tag names a plugin, its version and its notes
+        run: |
+          cargo xtask check --tag "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: [check, test]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, runs: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, runs: true }
+          # Built on Apple silicon; its greeting is checked under Rosetta when the runner has it.
+          - { os: macos-latest, target: x86_64-apple-darwin, runs: false }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, runs: true }
+    runs-on: ${{ matrix.os }}
+    env:
+      PLUGIN: ${{ needs.check.outputs.plugin }}
+      VERSION: ${{ needs.check.outputs.version }}
+      PACKAGE: ${{ needs.check.outputs.package }}
+      BIN: ${{ needs.check.outputs.bin }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
+          targets: ${{ matrix.target }}
+      - if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --release --locked -p "$PACKAGE" --target "$TARGET"
+          ext=""
+          if [[ "$TARGET" == *windows* ]]; then ext=".exe"; fi
+          mkdir dist
+          cp "target/$TARGET/release/$BIN$ext" "dist/$BIN-$VERSION-$TARGET$ext"
+          echo "PROGRAM=dist/$BIN-$VERSION-$TARGET$ext" >> "$GITHUB_ENV"
+      - name: The program greets UnifyTerm
+        shell: bash
+        run: |
+          run=("$PROGRAM")
+          if [[ "${{ matrix.runs }}" != "true" ]]; then
+            if [[ "$TARGET" == x86_64-apple-darwin ]] && /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+              run=(/usr/bin/arch -x86_64 "$PROGRAM")
+            else
+              echo "::notice::$TARGET cannot run on this runner; not run"
+              exit 0
+            fi
+          fi
+          hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"startedFor":"check"}}'
+          answer=$(printf '%s\n' "$hello" | "${run[@]}")
+          echo "$answer"
+          grep -q "\"name\":\"$PLUGIN\"" <<< "$answer"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PLUGIN: ${{ needs.check.outputs.plugin }}
+      VERSION: ${{ needs.check.outputs.version }}
+      NOTES: ${{ needs.check.outputs.notes }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS.txt
+        run: |
+          cargo xtask catalog --tag "$GITHUB_REF_NAME" --dist dist --out main/plugins.json
+          cat dist/SHA256SUMS.txt
+      - name: GitHub Release
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "$PLUGIN $VERSION" --notes-file "$NOTES"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+              --title "$PLUGIN $VERSION" --notes-file "$NOTES"
+          fi
+      - name: plugins.json on main
+        working-directory: main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Another release may push first: start again from its main each time.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            (cd .. && cargo xtask catalog --tag "$GITHUB_REF_NAME" --dist dist --out main/plugins.json)
+            git add plugins.json
+            if git diff --cached --quiet; then echo "plugins.json already has it"; exit 0; fi
+            git commit -m "plugins.json: $PLUGIN $VERSION"
+            git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

@@ -15,6 +15,31 @@ tags (`feishu-v0.1.0`).
 The protocol is in UnifyTerm: [`docs/plan-plugins.md`](https://github.com/newdee/unifyterm/blob/main/docs/plan-plugins.md),
 and its crate `crates/plugin` for the exact fields.
 
+## Install
+
+This repository is UnifyTerm's default plugin source. A UnifyTerm with plugin sources (a version
+after 0.12.0) installs a plugin by its name and checks the program's SHA-256 first:
+
+```
+ut plugin search
+ut plugin install feishu
+```
+
+The source is [`plugins.json`](plugins.json): each plugin's newest version, and for each system
+the address of one program to run as it is, with its SHA-256. Each release also has the programs
+and a `SHA256SUMS.txt`, for an install by hand (each plugin's README says how).
+
+## Releasing a plugin
+
+1. Set the version in the plugin's `Cargo.toml` and write its notes in
+   `<plugin>/docs/release-<version>.md`.
+2. Run `cargo xtask check --tag <plugin>-v<version>`.
+3. Push the tag `<plugin>-v<version>`.
+
+The `Release` workflow then runs the tests on Windows, macOS and Linux, builds the programs
+(Windows x64, macOS on Apple silicon and Intel, Linux x64), makes the GitHub Release with those
+notes, and commits the plugin's new entry in `plugins.json` to `main` (`cargo xtask catalog`).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
