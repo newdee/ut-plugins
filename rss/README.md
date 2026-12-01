@@ -1,7 +1,7 @@
 # unifyterm-rss
 
 RSS, Atom and JSON feeds in [UnifyTerm](https://github.com/newdee/unifyterm): the articles of the
-feeds you name as an inbox view, unread first, each read as text; a count of unread articles on the
+feeds you name, in the settings or with `a` in the window, as an inbox view, unread first, each read as text; a count of unread articles on the
 tab row, and a line at the window's foot for new articles.
 
 The plugin fetches the feeds itself. It needs no account and sends nothing anywhere: what you mark
@@ -27,7 +27,7 @@ ut plugin check -- /path/to/unifyterm-rss
 ut plugin add rss -- /path/to/unifyterm-rss
 ```
 
-Name your feeds in the settings:
+Add a feed in the window with `a` (below), or name your feeds in the settings:
 
 ```toml
 [plugins.rss]
@@ -50,13 +50,15 @@ UnifyTerm's `[plugins.rss] proxy` (`http://…` or `socks5://…`) is the way ou
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| The list | Every feed's articles, newest first. Filters: Unread (first), All, Starred, and one for each feed by its name (the settings' `name`, else its title, else its host). Search looks in titles and feed names. |
+| The list | Every feed's articles, newest first. Filters: Unread (first), All, Starred, and one for each feed by its name (the settings' `name`, else its title, else its host; a name like a fixed filter's, or one taken, gets a number after it). Search looks in titles and feed names. |
 | Open an article | Its text, made from its HTML (links listed under it), and its address. Opening it marks it read. |
 | `o` Open | Opens the article's page in your browser, and marks it read. |
 | `m` Mark read / unread | Turns the article's mark over. |
 | `s` Star | Stars the article, or takes its star away. |
 | `A` Mark all read | Every article read, after you confirm. |
 | `R` Refresh | Fetches the feeds now. |
+| `a` Add a feed | A form: the address (a feed's, or a site's page) and a name (may be left empty: the feed's own title). The address is read first; a page's own feed is found in it (its `<link rel="alternate">`). It is added only if it is a feed and not one already there, and its articles show at once. |
+| `x` Remove a feed | A choice of the feeds added with `a`, after you confirm: its articles and what was read and starred of them go too. A feed in the settings is removed there. |
 | Tab-row count | The number of unread articles. |
 | A line at the foot | Each new article; more than 5 in a round are told in one line. A feed's articles when it is first fetched are not news. |
 | The status line | "Synced 10:42"; or how many feeds could not be read, and the first reason. |
@@ -66,10 +68,24 @@ Each feed is fetched on a thread of its own, asking only for what changed (`If-N
 folder (`feeds.json`), what you did to them apart (`marks.json`), so the list shows at once when
 UnifyTerm starts again.
 
+## Feeds added in the window
+
+They are kept in the plugin's folder (`added.json`: each one's address and the name given), apart
+from your settings, which the plugin never writes. They are listed after the settings' feeds. A
+feed the settings name too is the settings'.
+
+- Reading an address to add takes at most 8 seconds; a page, and then each of the feeds it names (3
+  at most), 8 seconds each.
+- Refused, with why, and nothing kept: no web address; a feed already there (in the settings, or
+  added here); a name already taken; a page that names no feed; an address that cannot be read.
+- UnifyTerm reads a plugin's filters and actions once, when it starts the plugin. A feed added
+  shows in Unread and All at once, and its own filter once the plugin starts again; `x` is offered
+  once there is a feed to remove, from the next start on. (A notice for this is asked of UnifyTerm.)
+
 ## Tools for agents
 
 `ut mcp` offers these to agents (as `rss_<name>`). Each only reads, from what the window's run
-kept; when nothing is kept yet, the feeds are fetched then.
+kept (the feeds added in the window too); when nothing is kept yet, the feeds are fetched then.
 
 | Tool | What it gives |
 |---|---|
@@ -82,7 +98,7 @@ an article, so nothing in one reads as a line of the tool's own.
 
 ## Not yet
 
-- No folders or groups of feeds; feeds are added in the settings, not in the window.
+- No folders or groups of feeds.
 - Pictures are named, not shown.
 
 ## Tests

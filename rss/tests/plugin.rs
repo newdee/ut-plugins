@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
 use unifyterm_plugin::host::Host;
 use unifyterm_plugin::types::{
-    ActionRunParams, HostInfo, InitializeParams, Item, ItemsListParams, StartedFor, Thread,
-    ThreadGetParams, Tone, ToolCallParams,
+    ActionRunParams, FormValue, HostInfo, InitializeParams, Item, ItemsListParams, StartedFor,
+    Thread, ThreadGetParams, Tone, ToolCallParams,
 };
 use unifyterm_plugin::wire::{CallTool, GetThread, ListItems, Notice, RunAction};
 
@@ -552,7 +552,7 @@ fn without_feeds_it_says_how_to_name_them() {
     let notices = notices_until(&mut client, |n| !statuses(n, Tone::Wrong).is_empty());
     let said = &statuses(&notices, Tone::Wrong)[0];
     assert!(
-        said.starts_with("No feeds: set [plugins.rss.settings] feeds"),
+        said.starts_with("No feeds: press a to add one, or set [plugins.rss.settings] feeds"),
         "{said}"
     );
     assert!(said.contains("ftp://x"), "what was wrong: {said}");
@@ -815,4 +815,327 @@ fn a_run_for_tools_reads_the_feeds_again_after_a_round() {
         "read again after a round"
     );
     client.shutdown();
+}
+
+/// Runs `action` with a form of text fields.
+fn act_form(
+    client: &mut Client,
+    action: &str,
+    fields: &[(&str, &str)],
+) -> anyhow::Result<Option<String>> {
+    let form = fields
+        .iter()
+        .map(|(id, value)| ((*id).to_owned(), FormValue::Text((*value).to_owned())))
+        .collect();
+    client
+        .call_waiting::<RunAction>(
+            &ActionRunParams {
+                action: action.into(),
+                view: "articles".into(),
+                form: Some(form),
+                ..ActionRunParams::default()
+            },
+            Duration::from_mins(1),
+        )
+        .map(|done| done.note)
+}
+
+fn action_ids(client: &Client) -> Vec<String> {
+    client
+        .manifest
+        .actions
+        .iter()
+        .map(|action| action.id.clone())
+        .collect()
+}
+
+fn no_key_taken(client: &Client) {
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        clashes,
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
+    let fixture = Fixture::new();
+    fixture.server.set(
+        "/page",
+        200,
+        "<html><head><title>Me</title></head><body>hi</body></html>",
+        None,
+    );
+    fixture.server.set(
+        "/site",
+        200,
+        "<html><head><link rel=\"stylesheet\" href=\"/a.css\">\
+         <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Notes\" href=\"/notes\"></head></html>",
+        None,
+    );
+    fixture.server.set(
+        "/notes",
+        200,
+        &rss(
+            "Notes",
+            &[item("x1", "A note", "Tue, 01 Dec 2026 09:00:00 GMT", "n")],
+        ),
+        None,
+    );
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"}], "poll_seconds": 3600});
+    let mut client = fixture.start_with(&settings, StartedFor::Window, None);
+    no_key_taken(&client);
+    assert_eq!(
+        action_ids(&client),
+        ["open", "toggle_read", "star", "read_all", "refresh", "add"],
+        "nothing added yet: no remove (a choice of nothing is refused)"
+    );
+    let add = client
+        .manifest
+        .actions
+        .iter()
+        .find(|a| a.id == "add")
+        .expect("add");
+    assert_eq!(
+        (add.key.as_deref(), add.on),
+        (Some("a"), unifyterm_plugin::manifest::Scope::View)
+    );
+    notices_until(&mut client, synced);
+
+    // Refused, and nothing kept: each says why.
+    let refused = |client: &mut Client, url: &str, name: &str| {
+        format!(
+            "{:#}",
+            act_form(client, "add", &[("url", url), ("name", name)]).expect_err("refused")
+        )
+    };
+    assert!(refused(&mut client, "ftp://x", "").contains("no web address"));
+    assert!(refused(&mut client, "", "").contains("no web address"));
+    let blog = fixture.server.url("/blog");
+    assert!(refused(&mut client, &blog, "").contains("Already a feed: Blog (in the settings)"));
+    assert!(
+        refused(&mut client, &fixture.server.url("/news"), "Blog").contains("named Blog already")
+    );
+    assert!(
+        refused(&mut client, &fixture.server.url("/news"), "Unread")
+            .contains("named Unread already"),
+        "a fixed filter's word: it would be chosen in the feed's place"
+    );
+    assert!(refused(&mut client, &fixture.server.url("/page"), "").contains("names no feed"));
+    assert!(
+        refused(&mut client, &fixture.server.url("/missing"), "").contains("could not be read")
+    );
+    assert!(
+        !fixture
+            .folder
+            .path()
+            .join("data")
+            .join("added.json")
+            .exists(),
+        "nothing kept"
+    );
+    assert_eq!(
+        titles(&list(&mut client, Some("All"))),
+        ["Weekly notes", "Older post"]
+    );
+
+    // A feed: read first, its articles there at once, unread, not told as news.
+    client.notices(Duration::ZERO);
+    let note = act_form(
+        &mut client,
+        "add",
+        &[("url", &fixture.server.url("/news")), ("name", "")],
+    )
+    .expect("added")
+    .expect("a note");
+    assert_eq!(
+        note,
+        "Added News: 1 article(s), 1 unread; its filter shows once the plugin starts again"
+    );
+    assert_eq!(
+        titles(&list(&mut client, Some("All"))),
+        ["Weekly notes", "Release out", "Older post"]
+    );
+    let said = notices_until(&mut client, |n| badges(n).contains(&3));
+    assert!(
+        told(&said).is_empty(),
+        "a feed's first articles are not news"
+    );
+    assert_eq!(
+        list(&mut client, Some("News")).len(),
+        1,
+        "its name is a filter here already"
+    );
+    assert!(
+        refused(&mut client, &fixture.server.url("/news"), "")
+            .contains("Already a feed: News (added here)")
+    );
+
+    // A site's page: its own feed found and added; asked again, it is there.
+    let note = act_form(
+        &mut client,
+        "add",
+        &[("url", &fixture.server.url("/site")), ("name", "My notes")],
+    )
+    .expect("added")
+    .expect("a note");
+    let notes = fixture.server.url("/notes");
+    assert!(
+        note.starts_with("Added My notes: 1 article(s), 1 unread"),
+        "{note}"
+    );
+    assert!(
+        note.contains(&format!("(found in the page: {notes})")),
+        "{note}"
+    );
+    // The round an add wakes reads every feed: counted after it.
+    client.notices(Duration::ZERO);
+    notices_until(&mut client, synced);
+    let read_before = fixture.server.asked_for("/notes").len();
+    assert!(
+        refused(&mut client, &fixture.server.url("/site"), "")
+            .contains("Already a feed: My notes (added here)")
+    );
+    assert_eq!(
+        fixture.server.asked_for("/notes").len(),
+        read_before,
+        "the page's feed, listed already, is not read again"
+    );
+    let kept: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixture.folder.path().join("data").join("added.json"))
+            .expect("kept"),
+    )
+    .expect("JSON");
+    assert_eq!(
+        kept,
+        json!([{"url": fixture.server.url("/news"), "name": null}, {"url": notes, "name": "My notes"}]),
+        "apart from the settings: the address, the name given"
+    );
+    client.shutdown();
+
+    // Started again: listed after the settings' with their filters, and removable.
+    let mut client = fixture.start_with(&settings, StartedFor::Window, None);
+    no_key_taken(&client);
+    assert_eq!(
+        client.manifest.views[0].filters,
+        ["Unread", "All", "Starred", "Blog", "News", "My notes"]
+    );
+    let remove = client
+        .manifest
+        .actions
+        .iter()
+        .find(|a| a.id == "remove")
+        .expect("remove offered now");
+    assert!(remove.confirm.is_some() && remove.key.as_deref() == Some("x"));
+    notices_until(&mut client, synced);
+    assert_eq!(titles(&list(&mut client, Some("My notes"))), ["A note"]);
+    let not_here = act_form(&mut client, "remove", &[("name", "Blog")]).expect_err("the settings'");
+    assert!(
+        format!("{not_here:#}").contains("Blog was not added here"),
+        "{not_here:#}"
+    );
+    let starred = list(&mut client, Some("News"))[0].id.clone();
+    act(&mut client, "star", Some(&starred)).expect("starred");
+    let note = act_form(&mut client, "remove", &[("name", "News")])
+        .expect("removed")
+        .expect("a note");
+    assert_eq!(
+        note,
+        "Removed News; its filter goes once the plugin starts again"
+    );
+    assert_eq!(
+        titles(&list(&mut client, Some("All"))),
+        ["A note", "Weekly notes", "Older post"]
+    );
+    assert_eq!(
+        list(&mut client, Some("News")),
+        Vec::<Item>::new(),
+        "its filter, still UnifyTerm's: nothing"
+    );
+    assert_eq!(
+        list(&mut client, Some("Starred")),
+        Vec::<Item>::new(),
+        "its marks gone with it"
+    );
+    assert_eq!(
+        titles(&list(&mut client, Some("My notes"))),
+        ["A note"],
+        "the others' names stay"
+    );
+    client.shutdown();
+    let client = fixture.start_with(&settings, StartedFor::Window, None);
+    assert_eq!(
+        client.manifest.views[0].filters,
+        ["Unread", "All", "Starred", "Blog", "My notes"]
+    );
+}
+
+#[test]
+fn with_no_feeds_the_first_is_added_in_the_window() {
+    let fixture = Fixture::new();
+    let mut client = fixture.start_with(&json!({"poll_seconds": 3600}), StartedFor::Window, None);
+    let notices = notices_until(&mut client, |n| !statuses(n, Tone::Wrong).is_empty());
+    assert!(statuses(&notices, Tone::Wrong)[0].starts_with("No feeds: press a to add one"));
+    act_form(
+        &mut client,
+        "add",
+        &[("url", &fixture.server.url("/blog")), ("name", "")],
+    )
+    .expect("added");
+    notices_until(&mut client, synced);
+    assert_eq!(
+        titles(&list(&mut client, None)),
+        ["Weekly notes", "Older post"]
+    );
+    client.shutdown();
+}
+
+#[test]
+fn agents_see_the_feeds_added_and_removed_in_the_window() {
+    let fixture = Fixture::new();
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"}], "poll_seconds": 3600});
+    let mut window = fixture.start_with(&settings, StartedFor::Window, None);
+    notices_until(&mut window, synced);
+    // Its poll a second: once the window's file is older, it reads the feeds itself.
+    let mut agents_settings = settings.clone();
+    agents_settings["poll_seconds"] = json!(1);
+    let mut agents = fixture.start_with(&agents_settings, StartedFor::Tools, None);
+    let (before, _) = tool(&mut agents, "articles", json!({}));
+    assert!(!before.contains("Release out"), "{before}");
+    act_form(
+        &mut window,
+        "add",
+        &[("url", &fixture.server.url("/news")), ("name", "")],
+    )
+    .expect("added");
+    let (after, failed) = tool(&mut agents, "articles", json!({}));
+    assert!(
+        !failed && after.contains("[News]  Release out"),
+        "the run for tools started before: {after}"
+    );
+    act_form(&mut window, "remove", &[("name", "News")]).expect("removed");
+    let (gone, _) = tool(&mut agents, "articles", json!({}));
+    assert!(
+        !gone.contains("Release out") && gone.contains("Weekly notes"),
+        "{gone}"
+    );
+    std::thread::sleep(Duration::from_millis(1300));
+    let news_read = fixture.server.asked_for("/news").len();
+    let (read_itself, _) = tool(&mut agents, "articles", json!({}));
+    assert!(
+        read_itself.contains("Weekly notes") && !read_itself.contains("Release out"),
+        "{read_itself}"
+    );
+    assert_eq!(
+        fixture.server.asked_for("/news").len(),
+        news_read,
+        "a feed removed in the window is not read by the run for tools"
+    );
+    agents.shutdown();
+    window.shutdown();
 }

@@ -52,10 +52,8 @@ pub fn call(plugin: &Rss, params: &Value) -> Value {
 
 /// What is kept now: the window's run may have read the feeds since this run started.
 fn fresh(plugin: &Rss) -> anyhow::Result<()> {
-    if plugin.sources.is_empty() {
-        anyhow::bail!("{}", plugin.words.no_feeds);
-    }
     let poll = plugin.settings.poll;
+    let mut kept_lately = false;
     if let Some(dir) = plugin.folder() {
         let file = dir.join("feeds.json");
         let feeds: Feeds = ut_plugin_kit::state::load(&file);
@@ -69,10 +67,17 @@ fn fresh(plugin: &Rss) -> anyhow::Result<()> {
         if !feeds.is_empty() {
             *plugin.feeds() = feeds;
             *plugin.read() = read;
-            if written_lately {
-                return Ok(());
-            }
+            kept_lately = written_lately;
         }
+    }
+    // The window's run may have added or removed feeds since this run started (named, as there,
+    // by the titles just read).
+    plugin.reload_added();
+    if plugin.sources().is_empty() {
+        anyhow::bail!("{}", plugin.words.no_feeds);
+    }
+    if kept_lately {
+        return Ok(());
     }
     // No window's run keeps them: read now, once a round at most (what was read once would stay
     // as it was).

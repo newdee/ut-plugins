@@ -2422,7 +2422,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-rss"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2432,6 +2432,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "unifyterm-plugin",
+ "url",
  "ut-plugin-kit",
 ]
 

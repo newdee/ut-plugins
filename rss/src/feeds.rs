@@ -14,12 +14,124 @@ const TEXT_MOST: usize = 20_000;
 /// The width html2text writes lines to: UnifyTerm wraps them, so a paragraph stays one line.
 const WIDE: usize = 10_000;
 
-/// A feed the settings name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A feed the settings name, or one the person added in the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
     pub url: String,
-    /// The name the settings give it, if one.
+    /// The name the settings (or the person adding it) give it, if one.
+    #[serde(default)]
     pub name: Option<String>,
+    /// Added in the window (kept in the plugin's folder, `added.json`), not in the settings: only
+    /// such a feed is removed in the window.
+    #[serde(skip)]
+    pub added: bool,
+}
+
+/// The types a page's `<link rel="alternate">` gives a feed.
+const FEED_TYPES: [&str; 4] = [
+    "application/rss+xml",
+    "application/atom+xml",
+    "application/feed+json",
+    "application/rdf+xml",
+];
+/// The most of a page looked through for its feeds' links (they stand in its head).
+const PAGE_MOST: usize = 512 * 1024;
+
+/// Whether `url` is a web address (http or https).
+pub fn is_web(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host_str().is_some_and(|host| !host.is_empty())
+    })
+}
+
+/// The feeds a web page names (`<link rel="alternate" type="application/rss+xml" href="…">`, and
+/// Atom, JSON Feed, RDF), their addresses made whole against the page's, each once, in the page's
+/// order.
+pub fn discover(page: &str, html: &[u8]) -> Vec<String> {
+    let Ok(base) = url::Url::parse(page) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&html[..html.len().min(PAGE_MOST)]);
+    // Lowered byte for byte (ASCII only), so its places are the text's.
+    let lower = text.to_ascii_lowercase();
+    let mut found: Vec<String> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("<link") {
+        let start = from + at + "<link".len();
+        let Some(length) = lower[start..].find('>') else {
+            break;
+        };
+        from = start + length;
+        let attributes = attributes(&text[start..from]);
+        let value = |name: &str| {
+            attributes
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        let alternate = value("rel").is_some_and(|rel| {
+            rel.split_ascii_whitespace()
+                .any(|word| word.eq_ignore_ascii_case("alternate"))
+        });
+        let feed = value("type").is_some_and(|kind| {
+            let kind = kind.trim().to_ascii_lowercase();
+            FEED_TYPES.iter().any(|known| kind.starts_with(known))
+        });
+        let Some(href) = value("href").map(|href| href.trim().replace("&amp;", "&")) else {
+            continue;
+        };
+        if !(alternate && feed) || href.is_empty() {
+            continue;
+        }
+        if let Ok(url) = base.join(&href)
+            && matches!(url.scheme(), "http" | "https")
+        {
+            let url = url.to_string();
+            if !found.contains(&url) {
+                found.push(url);
+            }
+        }
+    }
+    found
+}
+
+/// A tag's attributes (`name="value"`, `name='value'`, `name=value`, `name`), names lowered.
+fn attributes(tag: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut chars = tag.chars().peekable();
+    loop {
+        while chars.next_if(|c| c.is_whitespace() || *c == '/').is_some() {}
+        let mut name = String::new();
+        while let Some(c) = chars.next_if(|c| !c.is_whitespace() && *c != '=' && *c != '/') {
+            name.push(c.to_ascii_lowercase());
+        }
+        if name.is_empty() {
+            break;
+        }
+        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+        let mut value = String::new();
+        if chars.next_if_eq(&'=').is_some() {
+            while chars.next_if(|c| c.is_whitespace()).is_some() {}
+            match chars.next_if(|c| *c == '"' || *c == '\'') {
+                Some(quote) => {
+                    for c in chars.by_ref() {
+                        if c == quote {
+                            break;
+                        }
+                        value.push(c);
+                    }
+                }
+                None => {
+                    while let Some(c) = chars.next_if(|c| !c.is_whitespace()) {
+                        value.push(c);
+                    }
+                }
+            }
+        }
+        found.push((name, value));
+    }
+    found
 }
 
 /// The feeds in the setting `feeds` (addresses, or `{url, name}`), each once; and what in it
@@ -66,7 +178,11 @@ pub fn sources(setting: Option<&Value>) -> (Vec<Source>, Vec<String>) {
             continue;
         }
         if found.iter().all(|source| source.url != url) {
-            found.push(Source { url, name });
+            found.push(Source {
+                url,
+                name,
+                added: false,
+            });
         }
     }
     (found, problems)
@@ -252,11 +368,13 @@ mod tests {
             [
                 Source {
                     url: "https://a.com/feed".into(),
-                    name: None
+                    name: None,
+                    added: false
                 },
                 Source {
                     url: "https://b.com/rss".into(),
-                    name: Some("B".into())
+                    name: Some("B".into()),
+                    added: false
                 }
             ],
             "each once, trimmed"
@@ -269,6 +387,37 @@ mod tests {
             "one address alone"
         );
         assert_eq!(sources(Some(&json!({"url": "x"}))).1.len(), 1);
+    }
+
+    #[test]
+    fn a_page_names_its_feeds() {
+        let page = br#"<html><head>
+            <LINK rel="stylesheet" href="/a.css">
+            <link rel="alternate" type="application/atom+xml" title="Me" href="/atom.xml">
+            <link type='application/rss+xml; charset=utf-8' REL='Alternate home' href='feed.xml?a=1&amp;b=2'>
+            <link rel=alternate type=application/feed+json href=//cdn.e.com/feed.json />
+            <link rel="alternate" type="text/html" href="/zh/">
+            <link rel="alternate" type="application/atom+xml" href="/atom.xml">
+            <link rel="alternate" type="application/rss+xml" href="javascript:x()">
+            <link rel="alternate" type="application/rss+xml">
+            </head><body><a href="/rss">not a link tag</a></body></html>"#;
+        assert_eq!(
+            discover("https://e.com/blog/post", page),
+            [
+                "https://e.com/atom.xml",
+                "https://e.com/blog/feed.xml?a=1&b=2",
+                "https://cdn.e.com/feed.json"
+            ],
+            "made whole against the page; each once; not a page, a script, or no href"
+        );
+        assert_eq!(discover("not an address", page), Vec::<String>::new());
+        assert_eq!(
+            discover("https://e.com/", b"<link rel=\"alternate\""),
+            Vec::<String>::new(),
+            "cut off"
+        );
+        assert!(is_web("https://example.org/atom.xml") && is_web("http://127.0.0.1:8/x"));
+        assert!(!is_web("ftp://x") && !is_web("https://") && !is_web("example.org") && !is_web(""));
     }
 
     #[test]
