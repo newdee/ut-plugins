@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::store::{Store, chat_id};
 use crate::{ASKED_WITHIN, Plugin};
 use crate::{calendar, lark};
+use ut_plugin_kit::text::{one_line, plain_breaks};
 
 /// The most chats `recent_chats` lists, and messages `read_chat` reads (lark-cli's page sizes).
 const CHATS_MOST: u64 = 100;
@@ -219,10 +220,8 @@ fn read_chat(plugin: &Plugin, arguments: &Value) -> Result<String> {
             };
             // A message's further lines are set in: none of them reads as a message of its own
             // (a line "[time] me (om_…): …" written by someone else).
-            let text = msg
-                .text
-                .replace(['\r', '\u{85}', '\u{2028}', '\u{2029}'], "\n")
-                .replace('\n', "\n    ");
+            // Every kind of line break one `\n` (a `\r\n` too), each next line set in.
+            let text = plain_breaks(&msg.text).replace('\n', "\n    ");
             format!("[{when}] {who} ({}): {text}", one_line(&msg.id))
         })
         .collect();
@@ -330,12 +329,6 @@ fn event_line(event: &calendar::Event) -> String {
         event.status,
         one_line(&event.id)
     )
-}
-
-/// Text others wrote, for a line of a tool's answer that holds it: no line break (of any kind)
-/// and no tab, so it never makes a line, or a column, of its own.
-fn one_line(text: &str) -> String {
-    text.replace(['\r', '\n', '\t', '\u{85}', '\u{2028}', '\u{2029}'], " ")
 }
 
 fn send_reply(plugin: &Plugin, arguments: &Value) -> Result<String> {

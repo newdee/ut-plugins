@@ -32,7 +32,7 @@ const SEARCH_PAGES: &str = "3";
 
 /// Rounds until the plugin ends: one at once, then one each `poll`, or when woken.
 pub fn run(plugin: &Plugin, woken: &Receiver<()>) {
-    plugin.out.status(plugin.words.syncing, "waiting");
+    plugin.peer.status(plugin.words.syncing, "waiting");
     let mut since: Option<DateTime<Local>> = None;
     // Drafts an agent writes (in the run `ut mcp` starts): their chats are shown again.
     let mut drafts_seen = std::time::SystemTime::now();
@@ -42,7 +42,7 @@ pub fn run(plugin: &Plugin, woken: &Receiver<()>) {
             drafts_seen = latest;
             if !changed.is_empty() {
                 plugin
-                    .out
+                    .peer
                     .notify("view/changed", &json!({"view": VIEW, "items": changed}));
             }
         }
@@ -51,12 +51,12 @@ pub fn run(plugin: &Plugin, woken: &Receiver<()>) {
             Ok(()) => {
                 since = Some(began);
                 let text = format!("{} {}", plugin.words.synced, Local::now().format("%H:%M"));
-                plugin.out.status(&text, "fine");
+                plugin.peer.status(&text, "fine");
             }
             Err(error) => {
                 let said = format!("{error:#}");
                 eprintln!("feishu: {said}");
-                plugin.out.status(&said, "wrong");
+                plugin.peer.status(&said, "wrong");
             }
         }
         match woken.recv_timeout(plugin.settings.poll) {
@@ -116,7 +116,7 @@ fn round(plugin: &Plugin, since: Option<DateTime<Local>>) -> Result<()> {
         unread.extend(failed);
         // The first round reads many chats: the list is shown as it fills.
         if since.is_none() {
-            plugin.out.notify("view/changed", &json!({"view": VIEW}));
+            plugin.peer.notify("view/changed", &json!({"view": VIEW}));
         }
     }
     // A failed search is said after what was found is told (it is not taken in twice: the next
@@ -193,7 +193,7 @@ fn tell(
     let inbox = plugin.inbox();
     let now = snapshot(plugin, &inbox);
     for arrival in arrivals {
-        plugin.out.notify(
+        plugin.peer.notify(
             "notify",
             &json!({"view": VIEW, "item": arrival.chat, "title": arrival.title, "body": arrival.body}),
         );
@@ -203,7 +203,7 @@ fn tell(
         plugin.badge(&inbox);
     }
     if now.1 != before.1 {
-        plugin.out.notify("view/changed", &json!({"view": VIEW}));
+        plugin.peer.notify("view/changed", &json!({"view": VIEW}));
     }
 }
 

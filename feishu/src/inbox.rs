@@ -51,15 +51,12 @@ pub struct Kept {
 
 impl Kept {
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        ut_plugin_kit::state::load(path)
     }
 
     /// Writes it whole or not at all.
     pub fn save(&self, path: &Path) -> Result<()> {
-        crate::store::write_whole(path, &serde_json::to_vec_pretty(self)?)
+        ut_plugin_kit::state::save(path, self)
     }
 }
 /// Something new that came: told at the window's foot.

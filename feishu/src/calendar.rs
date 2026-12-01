@@ -14,9 +14,10 @@ use anyhow::{Result, bail};
 use chrono::{DateTime, Datelike as _, Local, NaiveDate, TimeDelta, TimeZone as _};
 use serde_json::{Value, json};
 
+use crate::ASKED_WITHIN;
 use crate::lark::{Lark, text_of};
 use crate::words::Words;
-use crate::{ASKED_WITHIN, Out};
+use ut_plugin_kit::rpc::Peer;
 
 /// The view's id.
 pub const VIEW: &str = "calendar";
@@ -191,7 +192,7 @@ struct Kept {
 #[derive(Debug)]
 pub struct Weeks {
     lark: std::result::Result<Lark, String>,
-    out: Arc<Out>,
+    out: Peer,
     words: &'static Words,
     fresh: Duration,
     kept: Arc<(Mutex<Times>, Condvar)>,
@@ -200,7 +201,7 @@ pub struct Weeks {
 impl Weeks {
     pub fn new(
         lark: std::result::Result<Lark, String>,
-        out: Arc<Out>,
+        out: Peer,
         words: &'static Words,
         fresh: Duration,
     ) -> Self {
@@ -271,7 +272,7 @@ impl Weeks {
         let Ok(lark) = self.lark.clone() else {
             return;
         };
-        let (kept, out, words) = (Arc::clone(&self.kept), Arc::clone(&self.out), self.words);
+        let (kept, out, words) = (Arc::clone(&self.kept), self.out.clone(), self.words);
         std::thread::spawn(move || {
             let read = read(&lark, key.0, key.1, words, READ_WITHIN);
             let (all, changed) = &*kept;
@@ -450,7 +451,7 @@ mod tests {
     fn with_no_lark_cli_nothing_is_read_and_the_list_says_why() {
         let weeks = Weeks::new(
             Err("lark-cli is not on PATH".into()),
-            Arc::default(),
+            Peer::default(),
             &Words::EN,
             Duration::from_secs(30),
         );

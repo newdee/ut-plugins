@@ -59,7 +59,7 @@ impl Store {
     /// Keeps `text` as the draft of `chat`, in place of one before.
     pub fn set_draft(&self, chat: &str, text: &str) -> Result<()> {
         let path = self.draft_path(chat)?;
-        write_whole(&path, text.as_bytes())
+        ut_plugin_kit::state::write_whole(&path, text.as_bytes())
     }
 
     /// The person sent a reply in `chat`: its draft is done with.
@@ -121,19 +121,6 @@ impl Store {
             .map(str::to_owned)
             .collect()
     }
-}
-
-/// Writes a file whole or not at all (a new file, then renamed over the old).
-pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
-    }
-    // A name of this run's own: two runs writing the same file never share the new one.
-    let mut new = path.as_os_str().to_owned();
-    new.push(format!(".{}.new", std::process::id()));
-    let new = PathBuf::from(new);
-    std::fs::write(&new, bytes).with_context(|| format!("writing {}", new.display()))?;
-    std::fs::rename(&new, path).with_context(|| format!("replacing {}", path.display()))
 }
 
 #[cfg(test)]

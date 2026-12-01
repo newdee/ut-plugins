@@ -1,5 +1,5 @@
-//! lark-cli, run as a child program: finding it, running it with a time limit, and reading what
-//! it prints. Every `im` call is `--as user --format json`, and lark-cli prints
+//! lark-cli, run as a child program: finding it, running it with a time limit (`ut-plugin-kit`'s
+//! `Program`), and reading what it prints. Every `im` call is `--as user --format json`, and lark-cli prints
 //! `{"ok":true,"data":…}` or `{"ok":false,"error":{"message":…}}` on standard output;
 //! `auth status` takes no `--format` and prints its JSON as it is.
 //!
@@ -7,17 +7,14 @@
 //! `@`, so what the person wrote is given on standard input (`--text -`).
 
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use chrono::{Local, NaiveDateTime, TimeZone as _};
 use serde_json::Value;
+use ut_plugin_kit::command::Program;
 
-/// How often a running child is looked at.
-const LOOK_EVERY: Duration = Duration::from_millis(20);
 /// The most of an error message kept for the status line.
 const ERROR_MOST: usize = 200;
 
@@ -104,54 +101,14 @@ impl Lark {
         input: Option<&str>,
         within: Duration,
     ) -> Result<(String, String, bool)> {
-        let until = Instant::now() + within;
-        let mut command = Command::new(&self.program);
-        command
-            .args(&self.before)
-            .args(args)
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        no_window(&mut command);
-        let mut child = command
-            .spawn()
-            .with_context(|| format!("starting {}", self.program.display()))?;
-        // Its output is read, and its input written, each on a thread of its own: a child that
-        // writes before it reads never waits on this one, and the time limit holds for all of it.
-        let out = drain(child.stdout.take());
-        let err = drain(child.stderr.take());
-        if let (Some(text), Some(mut stdin)) = (input.map(str::to_owned), child.stdin.take()) {
-            // A failed write is the child's to say (it ended early, and says why on its output).
-            std::thread::spawn(move || {
-                let _ = stdin.write_all(text.as_bytes());
-            });
-        }
-        let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < until => std::thread::sleep(LOOK_EVERY),
-                Ok(None) => {
-                    end(&mut child);
-                    bail!("lark-cli {what} took more than {}s", within.as_secs());
-                }
-                Err(error) => {
-                    end(&mut child);
-                    return Err(error).context("waiting for lark-cli");
-                }
-            }
+        let program = Program {
+            program: self.program.clone(),
+            before: self.before.clone(),
         };
-        // A program it started may still hold its output open: what came by the limit is read.
-        let out = joined(out, until);
-        let err = joined(err, until);
-        Ok((out, err, status.success()))
+        let output = program.run(args, input, &[], within)?;
+        Ok((output.out, output.err, output.succeeded))
     }
 }
-
 /// Feishu (or lark-cli before it asked) said no: nothing was done.
 #[derive(Debug)]
 pub struct Refused(String);
@@ -163,23 +120,6 @@ impl std::fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
-
-fn end(child: &mut std::process::Child) {
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-/// What a reader read, if it is done by `until`; what it has not is left to it.
-fn joined(reader: std::thread::JoinHandle<String>, until: Instant) -> String {
-    while !reader.is_finished() && Instant::now() < until {
-        std::thread::sleep(LOOK_EVERY);
-    }
-    if reader.is_finished() {
-        reader.join().unwrap_or_default()
-    } else {
-        String::new()
-    }
-}
 
 /// lark-cli in `folder`, if there.
 fn lark_in(folder: &Path) -> Option<PathBuf> {
@@ -225,28 +165,6 @@ fn native_beside(script: &Path) -> Option<PathBuf> {
     native.is_file().then_some(native)
 }
 
-/// A child of a program with no console of its own opens none (no window flashes on Windows).
-#[cfg(windows)]
-fn no_window(command: &mut Command) {
-    use std::os::windows::process::CommandExt as _;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(windows))]
-fn no_window(_: &mut Command) {}
-
-/// Reads a child's output to its end, on a thread of its own (so a full pipe never stops it).
-fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> std::thread::JoinHandle<String> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
-    })
-}
-
 /// What lark-cli's output says: its `data`, or its error.
 pub fn answer(out: &str, err: &str, succeeded: bool) -> Result<Value> {
     let parsed: Option<Value> = serde_json::from_str(out.trim()).ok();
@@ -282,12 +200,7 @@ pub fn answer(out: &str, err: &str, succeeded: bool) -> Result<Value> {
 }
 
 fn shortened(text: &str) -> String {
-    let text = text.trim();
-    let mut kept: String = text.chars().take(ERROR_MOST).collect();
-    if kept.len() < text.len() {
-        kept.push('…');
-    }
-    kept
+    ut_plugin_kit::text::shortened(text, ERROR_MOST)
 }
 
 /// A chat the person is in.

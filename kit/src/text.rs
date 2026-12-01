@@ -1,8 +1,11 @@
 //! Text others wrote, made safe to put on a line of what is shown or given to agents.
 
-/// The characters that end a line, by any reckoning, and a tab (a column, where rows are split by
-/// tabs).
-const BREAKS: [char; 7] = ['\r', '\n', '\t', '\u{85}', '\u{2028}', '\u{2029}', '\u{0b}'];
+/// The characters that end a line, by any reckoning (Unicode's mandatory breaks: line feed,
+/// carriage return, vertical tab, form feed, next line, line and paragraph separators), and a tab
+/// (a column, where rows are split by tabs). [`plain_breaks`] takes the same breaks.
+const BREAKS: [char; 8] = [
+    '\r', '\n', '\t', '\u{0b}', '\u{0c}', '\u{85}', '\u{2028}', '\u{2029}',
+];
 
 /// `text` on one line: each line break and tab a space. A name, title or place someone else
 /// wrote makes no line of its own in a list an agent reads.
@@ -43,7 +46,10 @@ mod tests {
 
     #[test]
     fn a_name_stays_on_its_line() {
-        assert_eq!(one_line("a\nb\r\nc\td\u{2028}e"), "a b  c d e");
+        assert_eq!(
+            one_line("a\nb\r\nc\td\u{2028}e\u{0b}f\u{0c}g\u{85}h"),
+            "a b  c d e f g h"
+        );
         assert_eq!(one_line("plain"), "plain");
     }
 

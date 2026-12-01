@@ -17,20 +17,23 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
         .unwrap_or_default()
 }
 
-/// Writes `value` to `path`: to a file beside it first, then put in its place, so a reader never
-/// sees half of it.
+/// Writes `value` to `path` as JSON, whole or not at all ([`write_whole`]).
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    write_whole(path, &serde_json::to_vec(value)?)
+}
+
+/// Writes `bytes` to `path`: to a file beside it first (named for this run, so two runs writing
+/// the same file never share it), then put in its place, so a reader never sees half of it.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
     }
     let mut beside = path.as_os_str().to_owned();
     beside.push(format!(".{}.new", std::process::id()));
     let beside = std::path::PathBuf::from(beside);
-    std::fs::write(&beside, serde_json::to_vec(value)?)
-        .with_context(|| format!("writing {}", beside.display()))?;
-    std::fs::rename(&beside, path).with_context(|| format!("writing {}", path.display()))
+    std::fs::write(&beside, bytes).with_context(|| format!("writing {}", beside.display()))?;
+    std::fs::rename(&beside, path).with_context(|| format!("replacing {}", path.display()))
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
