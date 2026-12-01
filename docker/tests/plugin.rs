@@ -785,10 +785,9 @@ fn odd_answers_empty_engines_long_lines_and_many_lines() {
         statuses(&notices, Tone::Fine)[0],
         "Docker 29.9.2 · 0 containers · 0 running"
     );
-    assert!(
-        rows(&mut client, Some("All"), None)
-            .expect("listed")
-            .is_empty()
+    assert_eq!(
+        rows(&mut client, Some("All"), None).expect("listed").len(),
+        0
     );
     let refused = client
         .call::<OpenLog>(&LogOpenParams {
