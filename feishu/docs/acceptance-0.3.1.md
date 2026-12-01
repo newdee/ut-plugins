@@ -21,3 +21,13 @@ Environment: Windows 11 x64, Rust 1.100.1, UnifyTerm's protocol crate at v0.14.0
 | 3 | Static consistency | 1 in this record: its opening said the plugin's code is 263 lines shorter; `git diff --numstat` against 4f6ed83 gives 92 added and 371 removed in `feishu/src`, 279. Now the measured figure, with how it was measured. The rest held: the feishu README and the repository's README say nothing the move made untrue (the README's tests section still names UnifyTerm's own client); the notes' three changes are each in the code (`shutdown` answered before the hello, the program's name in a time-out, a vertical tab and a form feed made spaces); every `pub fn` and `pub const` left in `feishu/src` is used outside its line | No |
 | 4 | Edge inputs, the same again | None. The release-less program fed a byte that is no UTF-8, a line that is no JSON, a request before the hello, a hello with a purpose not known (`preview`) and an empty `lark_cli`, a second hello, an unknown method, an id with no method, a path for a chat, a time backwards, `shutdown`: each answered with JSON-RPC's code and why (`lark_cli is empty`, `the time asked for ends before it starts`), no news looked for under `preview` (no status line), ended 0. The full tests three times: the same counts each time, all passing (feishu's byte-for-byte test among them) | Yes (1) |
 | 5 | Real systems | None. The live tests against the real Feishu (lark-cli 1.0.100, read only): a chat read in 3.4 s (1061 characters), this week's calendar in 232 µs and again in 126 µs (read before it was asked), a round of the chats (badge, status "已同步 10:16"). `ut plugin check` (0.13.0) on the release build: hello 35 ms, both views, both actions (the reply asks first), five tools each given as before (three read only, one drafts, one sends only where allowed), nothing left out | Yes (2) |
+| 6 | Other systems | None. CI on f7d5302 (Rust 1.100.1): fmt, clippy with `-D warnings`, and the full tests pass on Windows, macOS and Ubuntu, at the first try | Yes (3) |
+
+Rounds 4, 5 and 6 found nothing, one after another: accepted.
+
+## Left as they are
+
+- github, rss and ics run the `kit` of their 0.1.0: they take the round-1 change (a purpose of start
+  not known starts nothing) and the form feed in `one_line` at their next release.
+- Two unit tests went to `kit` with the code they tested (the wait a send may take, the refusal
+  before the hello); feishu's own use of the wait is held by its integration test of a slow send.
