@@ -53,7 +53,6 @@ pub struct Words {
     pub networks: &'static str,
     pub restart_policy: &'static str,
     pub health: &'static str,
-    pub created_at: &'static str,
     pub cpu_cores: &'static str,
     pub env_names: &'static str,
 }
@@ -106,7 +105,6 @@ const ZH: Words = Words {
     networks: "网络",
     restart_policy: "重启",
     health: "健康",
-    created_at: "创建",
     cpu_cores: "CPU（以单核计）",
     env_names: "环境变量（只列名字）",
 };
@@ -159,7 +157,6 @@ const EN: Words = Words {
     networks: "Networks",
     restart_policy: "Restart",
     health: "Health",
-    created_at: "Created",
     cpu_cores: "CPU (of one core)",
     env_names: "Environment (names only)",
 };

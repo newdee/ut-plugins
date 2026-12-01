@@ -36,7 +36,6 @@ pub struct Container {
     pub exit_code: i64,
     /// When it last started, in milliseconds (0: never).
     pub started: i64,
-    pub created: i64,
     pub project: Option<String>,
     pub ports: Vec<String>,
     pub command: String,
@@ -117,7 +116,6 @@ pub fn containers(data: &Value) -> Vec<Container> {
                     .and_then(Value::as_i64)
                     .unwrap_or(0),
                 started: millis(row.pointer("/State/StartedAt")),
-                created: millis(row.get("Created")),
                 project: row
                     .pointer("/Config/Labels/com.docker.compose.project")
                     .and_then(Value::as_str)
