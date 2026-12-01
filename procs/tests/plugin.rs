@@ -185,6 +185,38 @@ fn unifyterm_0_16_charts_the_machine_and_a_process_beside_it() {
         memory.chart.as_ref().map(|chart| chart.y.kind),
         Some(YKind::Bytes)
     );
+    let charts: Vec<&str> = manifest
+        .views
+        .iter()
+        .filter(|view| view.kind == ViewKind::Chart)
+        .map(|view| view.id.as_str())
+        .collect();
+    assert_eq!(charts, ["cpu", "memory", "network", "disk"]);
+    for id in ["network", "disk"] {
+        let view = manifest
+            .views
+            .iter()
+            .find(|view| view.id == id)
+            .expect("a chart");
+        let chart = view.chart.as_ref().expect("what it draws");
+        assert_eq!(
+            (
+                view.place,
+                chart.kind,
+                chart.y.kind,
+                chart.y.title.as_str(),
+                chart.y.min
+            ),
+            (
+                Place::Main,
+                ChartKind::Line,
+                YKind::Bytes,
+                "A second",
+                Some(0.0)
+            ),
+            "{id}: bytes a second, from 0"
+        );
+    }
     let keys: Vec<(&str, Option<&str>)> = manifest
         .actions
         .iter()
@@ -311,6 +343,56 @@ fn unifyterm_0_16_charts_the_machine_and_a_process_beside_it() {
         told.windows(2).all(|pair| pair[1] > pair[0]),
         "each once, in order: {told:?}"
     );
+
+    // The network and the disks: the machine's two series each, bytes a second, and told after.
+    for (view, ids) in [("network", ["down", "up"]), ("disk", ["read", "write"])] {
+        let until = Instant::now() + WAIT;
+        let answer = loop {
+            let answer = series(&mut client, view, Some(&row.id));
+            if answer.series.iter().all(|series| !series.points.is_empty()) {
+                break answer;
+            }
+            assert!(
+                Instant::now() < until,
+                "{view}: no points in time: {answer:?}"
+            );
+            client.notices(Duration::from_millis(300));
+        };
+        let got: Vec<&str> = answer
+            .series
+            .iter()
+            .map(|series| series.id.as_str())
+            .collect();
+        assert_eq!(got, ids, "{view}: the machine's two, no process's");
+        assert_ne!(answer.series[0].color, answer.series[1].color);
+        for series in &answer.series {
+            assert!(
+                series
+                    .points
+                    .iter()
+                    .all(|point| point[1].is_finite() && point[1] >= 0.0),
+                "{view}: {series:?}"
+            );
+        }
+        client.notices(Duration::ZERO);
+        let last = answer.series[0].points.last().expect("a point")[0];
+        let until = Instant::now() + WAIT;
+        'told: loop {
+            for notice in client.notices(Duration::from_millis(300)) {
+                if let Notice::ChartPoints(points) = notice
+                    && points.view == view
+                {
+                    let its = points.series.iter().find(|series| series.id == ids[0]);
+                    assert!(
+                        its.is_some_and(|its| its.points.iter().all(|point| point[0] > last)),
+                        "{view}: only what is newer than {last}: {points:?}"
+                    );
+                    break 'told;
+                }
+            }
+            assert!(Instant::now() < until, "{view}: not told in time");
+        }
+    }
     client.shutdown();
 }
 #[test]
@@ -390,6 +472,29 @@ fn the_processes_are_a_table_the_busiest_first() {
     assert!(
         status.starts_with("CPU ") && status.contains(" GiB · ") && status.ends_with(" processes"),
         "{status}"
+    );
+    // A sample later (two readings of the network and the disks), their rates too.
+    let until = Instant::now() + WAIT;
+    let rated = 'rated: loop {
+        for notice in client.notices(Duration::from_millis(200)) {
+            if let Notice::Status(s) = notice
+                && s.text.contains(" · ↓ ")
+            {
+                break 'rated s.text;
+            }
+        }
+        assert!(Instant::now() < until, "no rates in the status");
+    };
+    let (_, after) = rated.split_once(" GiB · ↓ ").expect("after the memory");
+    let parts: Vec<&str> = after.split(" · ").collect();
+    assert!(
+        parts.len() == 3
+            && parts[0].contains("/s ↑ ")
+            && parts[0].ends_with("/s")
+            && parts[1].starts_with("disks read ")
+            && parts[1].contains("/s written ")
+            && parts[2].ends_with(" processes"),
+        "{rated}"
     );
 
     // A sample or two later, the busy one uses CPU and comes before the idle one.

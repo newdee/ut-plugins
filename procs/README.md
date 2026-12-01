@@ -3,8 +3,8 @@
 The machine's processes in [UnifyTerm](https://github.com/newdee/unifyterm): a table of them (CPU,
 memory, user, when they started), the busiest first, each one's details beside it, and ending the
 processes you mark, after you confirm. The table can stand in the side column, where the busiest
-show while you work. With UnifyTerm 0.16, the machine's CPU and memory over time are charts too,
-and each process's beside them.
+show while you work. With UnifyTerm 0.16, the machine's CPU, memory, network and disks over time are
+charts too, and a process's CPU and memory beside the machine's.
 
 It needs nothing else: it reads Windows, macOS and Linux itself (the Rust library sysinfo).
 
@@ -47,7 +47,9 @@ locale = "zh-CN"             # over UnifyTerm's language
 | `c` CPU chart, `m` Memory chart | Opens that process's chart beside the machine's (UnifyTerm 0.16). |
 | CPU (chart) | The machine's CPU over 15 minutes, 1 hour or 6 hours; opened from a process, that process's share too. It also stands in the side column. |
 | Memory (chart) | The machine's memory used; opened from a process, that process's memory too. |
-| The status line | `CPU 31% · memory 18.4 / 32.0 GiB · 412 processes`. |
+| Network (chart) | The machine's network, a second: down and up, each interface but loopback added. |
+| Disks (chart) | The machine's disks, a second: read and written, each drive once. |
+| The status line | `CPU 31% · memory 18.4 / 32.0 GiB · ↓ 1.2 MiB/s ↑ 80.0 KiB/s · disks read 4.0 MiB/s written 12.5 MiB/s · 412 processes` (with UnifyTerm 0.15 too). |
 
 UnifyTerm itself and every process above it (its shell, …) are never ended. A row is named by its
 PID and the moment the process started, so a PID the system has since given to another process is
@@ -61,7 +63,22 @@ give it of one core too (as `top` does).
 A point at each sample (every `refresh_seconds`): the charts read the system no more. The history
 begins when the plugin starts (the system keeps none) and is kept in memory only: the machine's
 for 6 hours, each process's for the last 15 minutes: about 6 MB for 400 processes sampled every 2
-seconds, where 6 hours each would take about 140 MB. With UnifyTerm 0.15 the charts and their keys are not offered.
+seconds, where 6 hours each would take about 140 MB. The network and the disks are kept as long
+as the machine's CPU. With UnifyTerm 0.15 the charts and their keys are not offered.
+
+The network and the disks are what moved between two samples, over the time between them: the
+system's own counts (Windows: its interfaces and `IOCTL_DISK_PERFORMANCE`; macOS: its interfaces and
+IOKit; Linux: `/sys/class/net` and `/proc/diskstats`). Here they matched the system's tools within
+1%: PerfMon and `Get-NetAdapterStatistics` on Windows, `iostat` and `netstat` on macOS.
+
+- An interface whose every address is a loopback one (`lo`) is not counted. A virtual one is: a VPN
+  tunnel, WSL's or Docker's adapter. What goes through it goes through the real one too, so it is
+  counted twice. (Windows lists no VPN tunnel here; macOS lists them.)
+- A drive is counted once. macOS gives each APFS volume its whole drive's counts, so the volumes
+  of a drive (`/` and `/System/Volumes/Data`) are one; Linux the same for a partition mounted
+  twice. On Windows each volume is its own. A disk plugged in or mounted counts from the sample
+  after it is first seen: sysinfo gives its first reading all its device moved before.
+- UnifyTerm writes the values as bytes (KiB, MiB); the axis says "a second".
 
 ## Tools for agents
 

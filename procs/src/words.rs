@@ -25,6 +25,10 @@ pub struct Words {
     pub gone: &'static str,
     pub processes: &'static str,
     pub memory_word: &'static str,
+    pub disk_word: &'static str,
+    /// The status line's, before the rates.
+    pub read_word: &'static str,
+    pub written_word: &'static str,
     // Details.
     pub path: &'static str,
     pub parent: &'static str,
@@ -37,6 +41,13 @@ pub struct Words {
     pub memory_used: &'static str,
     pub cpu_curve: &'static str,
     pub memory_curve: &'static str,
+    pub network: &'static str,
+    pub disks: &'static str,
+    pub per_second: &'static str,
+    pub down: &'static str,
+    pub up: &'static str,
+    pub read: &'static str,
+    pub written: &'static str,
 }
 
 const ZH: Words = Words {
@@ -62,6 +73,9 @@ const ZH: Words = Words {
     gone: "这个进程已经不在了",
     processes: "个进程",
     memory_word: "内存",
+    disk_word: "磁盘",
+    read_word: "读",
+    written_word: "写",
     path: "路径",
     parent: "父进程",
     status: "状态",
@@ -72,6 +86,13 @@ const ZH: Words = Words {
     memory_used: "已用内存",
     cpu_curve: "CPU 曲线",
     memory_curve: "内存曲线",
+    network: "网络",
+    disks: "磁盘",
+    per_second: "每秒",
+    down: "下行",
+    up: "上行",
+    read: "读",
+    written: "写",
 };
 
 const EN: Words = Words {
@@ -97,6 +118,9 @@ const EN: Words = Words {
     gone: "that process is gone",
     processes: "processes",
     memory_word: "memory",
+    disk_word: "disks",
+    read_word: "read",
+    written_word: "written",
     path: "Path",
     parent: "Parent",
     status: "Status",
@@ -107,6 +131,13 @@ const EN: Words = Words {
     memory_used: "Memory used",
     cpu_curve: "CPU over time",
     memory_curve: "Memory over time",
+    network: "Network",
+    disks: "Disks",
+    per_second: "A second",
+    down: "Down",
+    up: "Up",
+    read: "Read",
+    written: "Written",
 };
 
 impl Words {

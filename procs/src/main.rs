@@ -2,7 +2,8 @@
 //! started), the busiest first, each one's details beside it, and ending the processes marked
 //! (asked first). The table can stand in the side column, where the busiest show. It needs
 //! UnifyTerm 0.15 (tables) and nothing else: sysinfo reads Windows, macOS and Linux. With
-//! UnifyTerm 0.16 the machine's CPU and memory are charts too, and each process's.
+//! UnifyTerm 0.16 the machine's CPU, memory, network and disks are charts too, and a process's
+//! CPU and memory beside the machine's. The status line says the machine's whole.
 //!
 //! The CPU column is a share of the whole machine (as Windows's Task Manager shows it); the
 //! details give it of one core too (as `top`).
@@ -33,9 +34,6 @@ const REFRESH_DEFAULT: u64 = 2;
 const HIGH_CPU: f64 = 0.10;
 /// A process using this much memory is busy too (tagged).
 const BIG_MEMORY: u64 = 1024 * 1024 * 1024;
-/// A process's CPU needs two looks: in a run with no sampler running, the second comes this long
-/// after the first.
-const SECOND_LOOK: Duration = Duration::from_millis(300);
 
 pub struct Plugin {
     pub peer: Peer,
@@ -80,7 +78,7 @@ impl Plugin {
         Ok(sampler.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// The newest sample; one taken now (in two looks) when none is kept.
+    /// The newest sample; one taken now when none is kept.
     /// Where no samples are taken by themselves (a run for tools), one older than `refresh` is
     /// taken again: what was read once would stay as it was.
     pub fn sample(&self) -> Result<Sample> {
@@ -95,14 +93,8 @@ impl Plugin {
         {
             return Ok(sample.clone());
         }
-        let mut sampler = self.sampler()?;
-        // A process's CPU needs two looks: the run's first sample is taken twice.
-        if kept.is_none() {
-            sampler.sample();
-            std::thread::sleep(SECOND_LOOK);
-        }
-        let sample = sampler.sample();
-        drop(sampler);
+        // The run's first sample looks twice (the sampler sees to it, for the watch too).
+        let sample = self.sampler()?.sample();
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((Instant::now(), sample.clone()));
         Ok(sample)
@@ -163,7 +155,7 @@ impl Plugin {
     /// `series/list`: the machine's series, and the process named beside it.
     fn series(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        if !self.charted || (view != charts::CPU && view != charts::MEMORY) {
+        if !self.charted || !charts::ALL.contains(&view) {
             bail!("no chart {view:?}");
         }
         let item = params
@@ -361,20 +353,7 @@ impl Plugin {
                     return;
                 }
             };
-            #[allow(clippy::cast_precision_loss)]
-            let gib = |bytes: u64| bytes as f64 / 1024.0 / 1024.0 / 1024.0;
-            self.peer.status(
-                &format!(
-                    "CPU {:.0}% · {} {:.1} / {:.1} GiB · {} {}",
-                    sample.cpu_percent,
-                    self.words.memory_word,
-                    gib(sample.memory_used),
-                    gib(sample.memory_total),
-                    sample.procs.len(),
-                    self.words.processes
-                ),
-                "fine",
-            );
+            self.peer.status(&status_of(&sample, self.words), "fine");
             if self.charted {
                 let told = {
                     let mut charts = self.charts();
@@ -388,13 +367,44 @@ impl Plugin {
             *self.last.lock().unwrap_or_else(PoisonError::into_inner) =
                 Some((Instant::now(), sample));
             match woken.recv_timeout(every) {
-                Ok(()) => std::thread::sleep(SECOND_LOOK),
+                Ok(()) => std::thread::sleep(sample::SECOND_LOOK),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             while woken.try_recv().is_ok() {}
         }
     }
+}
+
+/// The status line: the machine's CPU and memory, its network and disks a second (once read
+/// twice), and how many processes.
+fn status_of(sample: &Sample, words: &Words) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let gib = |bytes: u64| bytes as f64 / 1024.0 / 1024.0 / 1024.0;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rate = |bytes: f64| format!("{}/s", size(bytes.max(0.0) as u64));
+    let mut parts = vec![
+        format!("CPU {:.0}%", sample.cpu_percent),
+        format!(
+            "{} {:.1} / {:.1} GiB",
+            words.memory_word,
+            gib(sample.memory_used),
+            gib(sample.memory_total)
+        ),
+    ];
+    if let Some(io) = &sample.io {
+        parts.push(format!("↓ {} ↑ {}", rate(io.net_down), rate(io.net_up)));
+        parts.push(format!(
+            "{} {} {} {} {}",
+            words.disk_word,
+            words.read_word,
+            rate(io.disk_read),
+            words.written_word,
+            rate(io.disk_write)
+        ));
+    }
+    parts.push(format!("{} {}", sample.procs.len(), words.processes));
+    parts.join(" · ")
 }
 
 /// A share of the whole machine's CPU, from a percentage of one core.
@@ -459,6 +469,39 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_status_line_says_the_network_and_the_disks_once_read_twice() {
+        let gib = 1024 * 1024 * 1024;
+        let mut sample = Sample {
+            procs: vec![sample::tests_proc(); 3],
+            cores: 4,
+            cpu_percent: 23.4,
+            memory_used: 3 * gib,
+            memory_total: 8 * gib,
+            ..Sample::default()
+        };
+        assert_eq!(
+            status_of(&sample, Words::of(false)),
+            "CPU 23% · memory 3.0 / 8.0 GiB · 3 processes",
+            "before two readings: no rates"
+        );
+        sample.io = Some(sample::Io {
+            net_down: 6_854.0,
+            net_up: 512.0,
+            disk_read: 26.5 * 1024.0 * 1024.0,
+            disk_write: -1.0,
+        });
+        assert_eq!(
+            status_of(&sample, Words::of(true)),
+            "CPU 23% · 内存 3.0 / 8.0 GiB · ↓ 6.7 KiB/s ↑ 512 B/s · 磁盘 读 26.5 MiB/s 写 0 B/s · 3 个进程"
+        );
+        assert_eq!(
+            status_of(&sample, Words::of(false)),
+            "CPU 23% · memory 3.0 / 8.0 GiB · ↓ 6.7 KiB/s ↑ 512 B/s · disks read 26.5 MiB/s written 0 B/s · 3 processes",
+            "a line's words, not the charts' titles"
+        );
+    }
 
     #[test]
     fn sizes_read_and_shares_are_of_the_whole_machine() {

@@ -1,8 +1,9 @@
 //! The machine's CPU and memory over time, and each process's, for UnifyTerm 0.16's charts: a
 //! point at each sample (every `refresh_seconds`), the machine's kept [`MACHINE_SPAN`], each
 //! process's [`PROCESS_SPAN`]: 32 bytes a sample a process, so 400 processes every 2 s take about
-//! 6 MB, where 6 hours each would take about 140 MB. Nothing
-//! is kept in a file: the history begins when the plugin does (the system keeps none).
+//! 6 MB, where 6 hours each would take about 140 MB. The machine's network (down and up) and
+//! disks (read and written), a second, are kept as long as its CPU. Nothing is kept in a file:
+//! the history begins when the plugin does (the system keeps none).
 
 use std::collections::{HashMap, VecDeque};
 
@@ -10,13 +11,22 @@ use serde_json::{Value, json};
 use ut_plugin_kit::series::{History, Told};
 use ut_plugin_kit::text::one_line;
 
-use crate::sample::Sample;
+use crate::sample::{Io, Sample};
 use crate::words::Words;
 
 pub const CPU: &str = "cpu";
 pub const MEMORY: &str = "memory";
+pub const NETWORK: &str = "network";
+pub const DISK: &str = "disk";
+/// Every chart, in the manifest's order.
+pub const ALL: [&str; 4] = [CPU, MEMORY, NETWORK, DISK];
 /// The machine's series' id.
 pub const MACHINE: &str = "machine";
+/// The rates' series: each chart's two, their ids unlike the others'.
+const DOWN: &str = "down";
+const UP: &str = "up";
+const READ: &str = "read";
+const WRITE: &str = "write";
 pub const MACHINE_SPAN: i64 = 6 * 3_600_000;
 pub const PROCESS_SPAN: i64 = 15 * 60_000;
 /// How many processes' charts opened are followed with new points (the newest opened).
@@ -58,10 +68,59 @@ impl Track {
     }
 }
 
+/// The machine's network and disks, bytes a second.
+#[derive(Debug)]
+struct Rates {
+    down: History,
+    up: History,
+    read: History,
+    write: History,
+}
+
+impl Rates {
+    fn new() -> Self {
+        Self {
+            down: History::new(MACHINE_SPAN),
+            up: History::new(MACHINE_SPAN),
+            read: History::new(MACHINE_SPAN),
+            write: History::new(MACHINE_SPAN),
+        }
+    }
+
+    fn push(&mut self, now: i64, io: &Io) {
+        self.down.push(now, io.net_down);
+        self.up.push(now, io.net_up);
+        self.read.push(now, io.disk_read);
+        self.write.push(now, io.disk_write);
+    }
+
+    /// The series of this id, if it is one of these.
+    fn get(&self, id: &str) -> Option<&History> {
+        match id {
+            DOWN => Some(&self.down),
+            UP => Some(&self.up),
+            READ => Some(&self.read),
+            WRITE => Some(&self.write),
+            _ => None,
+        }
+    }
+}
+
+/// A rate chart's two series: id, title, color.
+fn rate_series(view: &str, words: &Words) -> [(&'static str, &'static str, &'static str); 2] {
+    if view == NETWORK {
+        [(DOWN, words.down, "cyan"), (UP, words.up, "magenta")]
+    } else {
+        [(READ, words.read, "blue"), (WRITE, words.written, "yellow")]
+    }
+}
+
 /// The machine's points and every process's.
 #[derive(Debug)]
 pub struct Charts {
+    words: &'static Words,
     machine: Track,
+    rates: Rates,
     /// By the process's id (pid and start).
     procs: HashMap<String, Track>,
     /// The processes whose charts were opened, the newest last.
@@ -71,8 +130,15 @@ pub struct Charts {
 }
 
 /// The chart views of the manifest.
-pub fn views(words: &Words) -> [Value; 2] {
+pub fn views(words: &Words) -> [Value; 4] {
     let ranges = ["15m", "1h", "6h"];
+    // UnifyTerm writes bytes (KiB, MiB); "a second" is in the axis' title.
+    let rate = |id: &str, title: &str| {
+        json!({"id": id, "kind": "chart", "title": title,
+               "chart": {"type": "line", "x": {"kind": "time"},
+                         "y": {"kind": "bytes", "title": words.per_second, "min": 0},
+                         "ranges": ranges}})
+    };
     [
         json!({"id": CPU, "kind": "chart", "title": words.cpu, "place": "side",
                "chart": {"type": "line", "x": {"kind": "time"},
@@ -82,13 +148,17 @@ pub fn views(words: &Words) -> [Value; 2] {
                "chart": {"type": "line", "x": {"kind": "time"},
                          "y": {"kind": "bytes", "title": words.memory_used, "min": 0},
                          "ranges": ranges}}),
+        rate(NETWORK, words.network),
+        rate(DISK, words.disks),
     ]
 }
 
 impl Charts {
-    pub fn new(words: &Words) -> Self {
+    pub fn new(words: &'static Words) -> Self {
         Self {
+            words,
             machine: Track::new(words.machine.to_owned(), MACHINE_SPAN),
+            rates: Rates::new(),
             procs: HashMap::new(),
             followed: VecDeque::new(),
             told: Told::default(),
@@ -104,6 +174,9 @@ impl Charts {
         #[allow(clippy::cast_precision_loss)]
         self.machine.memory.push(now, sample.memory_used as f64);
         self.machine.seen = now;
+        if let Some(io) = &sample.io {
+            self.rates.push(now, io);
+        }
         for proc in &sample.procs {
             let track = self.procs.entry(proc.id()).or_insert_with(|| {
                 Track::new(
@@ -124,7 +197,8 @@ impl Charts {
     }
 
     /// `series/list` of the chart `view`: the machine's, and, with `item` (a process's id), that
-    /// process's before it; from `from` to `to`.
+    /// process's before it; from `from` to `to`. The network's and the disks' are the machine's
+    /// two each (no item: the system gives a process's network nowhere).
     pub fn series(
         &mut self,
         view: &str,
@@ -132,7 +206,39 @@ impl Charts {
         from: Option<i64>,
         to: Option<i64>,
     ) -> Value {
-        let view: &'static str = if view == MEMORY { MEMORY } else { CPU };
+        let view: &'static str = match view {
+            MEMORY => MEMORY,
+            NETWORK => NETWORK,
+            DISK => DISK,
+            _ => CPU,
+        };
+        if view == NETWORK || view == DISK {
+            let pairs = rate_series(view, self.words);
+            let series: Vec<Value> = pairs
+                .iter()
+                .map(|(id, title, color)| {
+                    let points = self
+                        .rates
+                        .get(id)
+                        .map(|history| history.between(from, to))
+                        .unwrap_or_default();
+                    json!({"id": id, "title": title, "color": color, "points": points})
+                })
+                .collect();
+            let rates = &self.rates;
+            self.told.read(
+                view,
+                pairs.iter().map(|(id, _, _)| {
+                    (
+                        *id,
+                        rates
+                            .get(id)
+                            .and_then(|history| history.last_time_until(to)),
+                    )
+                }),
+            );
+            return json!({"series": series});
+        }
         let mut series = Vec::new();
         let mut given = vec![(
             MACHINE.to_owned(),
@@ -160,12 +266,16 @@ impl Charts {
         json!({"series": series})
     }
 
-    /// What to tell (`chart/points`) each chart read: the machine's points and the opened
-    /// processes', newer than it has.
+    /// What to tell (`chart/points`) each chart read: the machine's points, the network's and the
+    /// disks', and the opened processes', newer than it has.
     pub fn take_pending(&mut self) -> Vec<Value> {
         let procs = &self.procs;
+        let rates = &self.rates;
         let lasts: Vec<(&str, Option<i64>)> = [(MACHINE, self.machine.newest())]
             .into_iter()
+            .chain(
+                [DOWN, UP, READ, WRITE].map(|id| (id, rates.get(id).and_then(History::last_time))),
+            )
             .chain(
                 self.followed
                     .iter()
@@ -173,6 +283,16 @@ impl Charts {
             )
             .collect();
         let machine = &self.machine;
+        // A series by its chart and id: each id is the machine's, a rate's or a process's.
+        let history = |view: &str, id: &str| -> Option<&History> {
+            if id == MACHINE {
+                Some(machine.of(view))
+            } else {
+                rates
+                    .get(id)
+                    .or_else(|| procs.get(id).map(|track| track.of(view)))
+            }
+        };
         self.told
             .take(&lasts)
             .into_iter()
@@ -180,13 +300,8 @@ impl Charts {
                 let series: Vec<Value> = newer
                     .iter()
                     .filter_map(|(id, since)| {
-                        let track = if id == MACHINE {
-                            Some(machine)
-                        } else {
-                            procs.get(id)
-                        };
-                        track.map(|track| {
-                            json!({"id": id, "points": track.of(&view).between(Some(*since), None)})
+                        history(&view, id).map(|history| {
+                            json!({"id": id, "points": history.between(Some(*since), None)})
                         })
                     })
                     .collect();
@@ -318,6 +433,64 @@ mod tests {
         charts.record(&sample(0.0, 0, vec![]), 2_000, f64::from);
         assert_eq!(charts.machine.memory.len(), 2, "an empty sample is a point");
     }
+    fn with_io(io: Option<Io>) -> Sample {
+        Sample {
+            io,
+            ..sample(10.0, 1, vec![proc(7, 1, 40.0, 7)])
+        }
+    }
+
+    fn io(down: f64, up: f64, read: f64, write: f64) -> Io {
+        Io {
+            net_down: down,
+            net_up: up,
+            disk_read: read,
+            disk_write: write,
+        }
+    }
+
+    #[test]
+    fn the_network_and_the_disks_are_two_series_each_told_once() {
+        let mut charts = Charts::new(Words::of(false));
+        charts.record(&with_io(None), 1_000, f64::from);
+        charts.record(
+            &with_io(Some(io(100.0, 20.0, 4_000.0, 800.0))),
+            3_000,
+            f64::from,
+        );
+        let network = charts.series(NETWORK, Some("7:1"), None, None);
+        assert_eq!(
+            network["series"],
+            json!([{"id": "down", "title": "Down", "color": "cyan", "points": [[3_000.0, 100.0]]},
+                   {"id": "up", "title": "Up", "color": "magenta", "points": [[3_000.0, 20.0]]}]),
+            "no point before two readings; no process's beside it"
+        );
+        let disk = charts.series(DISK, None, Some(4_000), None);
+        assert_eq!(disk["series"][0]["id"], "read");
+        assert_eq!(disk["series"][1]["id"], "write");
+        assert_eq!(disk["series"][0]["points"], json!([]), "from 4 s: none");
+
+        charts.record(&with_io(Some(io(1.0, 2.0, 3.0, 4.0))), 5_000, f64::from);
+        charts.record(&with_io(None), 7_000, f64::from);
+        let told = charts.take_pending();
+        let of = |view: &str| told.iter().find(|told| told["view"] == view).cloned();
+        assert_eq!(
+            of(NETWORK).map(|told| told["series"].clone()),
+            Some(
+                json!([{"id": "down", "points": [[5_000.0, 1.0]]}, {"id": "up", "points": [[5_000.0, 2.0]]}])
+            ),
+            "the reading with no rate is no point"
+        );
+        assert_eq!(
+            of(DISK).map(|told| told["series"].clone()),
+            Some(json!([{"id": "read", "points": [[5_000.0, 3.0]]},
+                        {"id": "write", "points": [[5_000.0, 4.0]]}])),
+            "read from 4 s, it has up to the newest (3 s, before its time): only what is newer"
+        );
+        assert!(of(CPU).is_none(), "the CPU chart was never read");
+        assert_eq!(charts.take_pending(), Vec::<Value>::new(), "told once");
+    }
+
     #[test]
     fn nothing_is_told_before_a_chart_is_read() {
         let mut charts = Charts::new(Words::of(true));

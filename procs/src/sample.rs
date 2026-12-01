@@ -1,12 +1,23 @@
 //! The machine's processes, as sysinfo reads them: a sample is what each process uses since the
 //! sample before (a process's CPU needs two looks), so samples are taken by one `Sampler` kept for
-//! the whole run.
+//! the whole run. The network and the disks are read the same way: what moved since the reading
+//! before, over the time between them.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use sysinfo::{
-    Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind, Users,
+    DiskRefreshKind, Disks, Networks, Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate,
+    System, UpdateKind, Users,
 };
+
+/// The second look of a run's first sample comes this long after the first (sysinfo needs 200 ms
+/// at least between two readings of the CPU).
+pub const SECOND_LOOK: Duration = Duration::from_millis(300);
+
+/// Readings of the network and the disks closer than this give no rate: a few bytes over a few
+/// milliseconds would read as a burst. The rate before is kept instead.
+const IO_LEAST: Duration = Duration::from_millis(250);
 
 /// A process, as the plugin shows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,12 +61,164 @@ pub struct Sample {
     pub me: Option<String>,
     /// This plugin and every process above it (UnifyTerm, its shell, …).
     pub ours: HashSet<u32>,
+    /// The network and the disks, a second; none before two readings far enough apart.
+    pub io: Option<Io>,
+}
+
+/// What the machine moved a second, in bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Io {
+    pub net_down: f64,
+    pub net_up: f64,
+    pub disk_read: f64,
+    pub disk_write: f64,
+}
+
+/// What a network interface moved since the reading before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetMoved {
+    /// Its every address is a loopback one (`lo`): the machine speaking to itself, not counted.
+    pub loopback: bool,
+    pub down: u64,
+    pub up: u64,
+}
+
+/// What a disk moved since the reading before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskMoved {
+    /// The device whose counts these are ([`disk_key`]).
+    pub device: String,
+    /// Not listed at the reading before (a drive plugged in, a volume mounted): sysinfo gives it
+    /// all its device moved since it was attached (or, on macOS, the whole drive's since boot) as
+    /// moved now. Not counted this once.
+    pub new: bool,
+    pub read: u64,
+    pub written: u64,
+}
+
+/// The device a disk's counts are of. macOS gives each APFS volume its whole drive's counts, all
+/// the volumes of a drive under its name ("Macintosh HD" for `/` and `/System/Volumes/Data`);
+/// Linux names a partition by its device (`/dev/sda2`), the same when it is mounted twice. Windows
+/// names a volume by its label, which may be empty or shared, and counts each volume apart: there
+/// the mount point (`C:\`). A disk with no name: its mount point.
+#[must_use]
+pub fn disk_key(name: &str, mount: &str) -> String {
+    if cfg!(windows) || name.is_empty() {
+        mount.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The rates of what moved over `seconds`: each interface but loopback, and each device once, of
+/// the disks listed before. (Not by the totals: a drive's volumes are read one after another, and
+/// what it moved between two of them would make their totals differ.)
+#[must_use]
+pub fn rates(nets: &[NetMoved], disks: &[DiskMoved], seconds: f64) -> Option<Io> {
+    if !(seconds.is_finite() && seconds > 0.0) {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let per_second = |bytes: u64| bytes as f64 / seconds;
+    let counted = nets.iter().filter(|net| !net.loopback);
+    let mut seen = HashSet::new();
+    let once: Vec<&DiskMoved> = disks
+        .iter()
+        .filter(|disk| !disk.new && seen.insert(disk.device.as_str()))
+        .collect();
+    Some(Io {
+        net_down: per_second(counted.clone().map(|net| net.down).sum()),
+        net_up: per_second(counted.map(|net| net.up).sum()),
+        disk_read: per_second(once.iter().map(|disk| disk.read).sum()),
+        disk_write: per_second(once.iter().map(|disk| disk.written).sum()),
+    })
+}
+
+/// What is read of the disks: only what they moved.
+fn disk_kind() -> DiskRefreshKind {
+    DiskRefreshKind::nothing().with_io_usage()
+}
+
+/// Reads the network and the disks; what moved since the reading before.
+struct IoReader {
+    networks: Networks,
+    disks: Disks,
+    /// When they were read last.
+    at: Instant,
+    /// The rate given last, kept for readings too close.
+    last: Option<Io>,
+    /// The disks listed at the reading before, by mount point.
+    listed: HashSet<String>,
+}
+
+/// The mount points of `disks`.
+fn mounts(disks: &Disks) -> HashSet<String> {
+    disks
+        .iter()
+        .map(|disk| disk.mount_point().to_string_lossy().into_owned())
+        .collect()
+}
+
+impl IoReader {
+    fn new() -> Option<Self> {
+        let disks = Disks::new_with_refreshed_list_specifics(disk_kind()).ok()?;
+        Some(Self {
+            networks: Networks::new_with_refreshed_list().ok()?,
+            listed: mounts(&disks),
+            disks,
+            at: Instant::now(),
+            last: None,
+        })
+    }
+
+    fn read(&mut self) -> Option<Io> {
+        let since = self.at.elapsed();
+        if since < IO_LEAST {
+            return self.last;
+        }
+        // Interfaces and disks gone are let go, new ones taken: each moved what it did since it
+        // was read before. A new interface moved nothing yet; a new disk is not counted once.
+        self.networks.refresh(true);
+        self.disks.refresh_specifics(true, disk_kind());
+        self.at = Instant::now();
+        let nets: Vec<NetMoved> = self
+            .networks
+            .values()
+            .map(|net| NetMoved {
+                loopback: !net.ip_networks().is_empty()
+                    && net.ip_networks().iter().all(|ip| ip.addr.is_loopback()),
+                down: net.received(),
+                up: net.transmitted(),
+            })
+            .collect();
+        let disks: Vec<DiskMoved> = self
+            .disks
+            .iter()
+            .map(|disk| {
+                let usage = disk.usage();
+                let mount = disk.mount_point().to_string_lossy();
+                DiskMoved {
+                    device: disk_key(&disk.name().to_string_lossy(), &mount),
+                    new: !self.listed.contains(mount.as_ref()),
+                    read: usage.read_bytes,
+                    written: usage.written_bytes,
+                }
+            })
+            .collect();
+        self.listed = mounts(&self.disks);
+        self.last = rates(&nets, &disks, since.as_secs_f64());
+        self.last
+    }
 }
 
 /// Takes samples.
 pub struct Sampler {
     system: System,
     users: Users,
+    /// None where the network and the disks cannot be read: the rest is read still.
+    io: Option<IoReader>,
+    /// The system was read once: the CPU has a reading to be measured from.
+    looked: bool,
 }
 
 impl Sampler {
@@ -65,11 +228,13 @@ impl Sampler {
             system: System::new().map_err(|error| format!("reading the system: {error}"))?,
             users: Users::new_with_refreshed_list()
                 .map_err(|error| format!("reading the users: {error}"))?,
+            io: IoReader::new(),
+            looked: false,
         })
     }
 
-    /// A sample now (the CPU of each process since the sample before; the first has none).
-    pub fn sample(&mut self) -> Sample {
+    /// The processes, the CPU and the memory read again.
+    fn look(&mut self) {
         let kind = ProcessRefreshKind::nothing()
             .with_cpu()
             .with_memory()
@@ -81,6 +246,18 @@ impl Sampler {
             .refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
+    }
+
+    /// A sample now: the CPU (the machine's, each process's) since the sample before. The CPU is
+    /// a difference of two readings, so the first sample looks twice, [`SECOND_LOOK`] apart: one
+    /// look gives the machine 100% and every process 0%.
+    pub fn sample(&mut self) -> Sample {
+        if !self.looked {
+            self.look();
+            self.looked = true;
+            std::thread::sleep(SECOND_LOOK);
+        }
+        self.look();
         let processes = self.system.processes();
         let names: HashMap<Pid, String> = processes
             .iter()
@@ -153,6 +330,7 @@ impl Sampler {
             memory_total: self.system.total_memory(),
             me,
             ours,
+            io: self.io.as_mut().and_then(IoReader::read),
         }
     }
 
@@ -250,10 +428,129 @@ mod tests {
         assert_eq!(order, [1, 2, 3, 4]);
     }
 
+    fn net(loopback: bool, down: u64, up: u64) -> NetMoved {
+        NetMoved { loopback, down, up }
+    }
+
+    fn disk(device: &str, read: u64, written: u64) -> DiskMoved {
+        DiskMoved {
+            device: device.into(),
+            new: false,
+            read,
+            written,
+        }
+    }
+
+    #[test]
+    fn a_disk_new_since_the_reading_before_is_not_counted_once() {
+        let new = |device: &str, read: u64| DiskMoved {
+            new: true,
+            ..disk(device, read, read)
+        };
+        let io = rates(
+            &[],
+            &[
+                // A snapshot mounted on macOS, listed first, with the drive's whole since boot.
+                new("Macintosh HD", 300_000_000_000),
+                disk("Macintosh HD", 4_000, 800),
+                // A drive plugged in.
+                new("/dev/sdc1", 9_000_000),
+            ],
+            2.0,
+        )
+        .expect("rates");
+        assert_eq!(
+            (io.disk_read, io.disk_write),
+            (2_000.0, 400.0),
+            "the drive listed before counts; nothing new"
+        );
+    }
+
+    #[test]
+    fn rates_count_each_interface_but_loopback_and_each_device_once() {
+        let io = rates(
+            &[
+                net(false, 2_000, 400),
+                net(true, 9_999, 9_999),
+                net(false, 1_000, 0),
+            ],
+            &[
+                // As macOS read them: the volumes of one drive, a moment apart.
+                disk("Macintosh HD", 4_000, 800),
+                disk("Macintosh HD", 3_900, 800),
+                disk("/dev/sdb1", 2_000, 0),
+            ],
+            2.0,
+        )
+        .expect("rates");
+        assert_eq!(
+            io,
+            Io {
+                net_down: 1_500.0,
+                net_up: 200.0,
+                disk_read: 3_000.0,
+                disk_write: 400.0,
+            },
+            "a drive's volumes once (the first read); loopback never"
+        );
+        assert_eq!(disk_key("", "/mnt/x"), "/mnt/x", "no name: its mount point");
+        if cfg!(windows) {
+            assert_eq!(disk_key("", "C:\\"), "C:\\");
+            assert_eq!(
+                disk_key("Data", "D:\\"),
+                "D:\\",
+                "a label may be shared: the mount"
+            );
+        } else {
+            assert_eq!(
+                disk_key("Macintosh HD", "/System/Volumes/Data"),
+                "Macintosh HD"
+            );
+            assert_eq!(disk_key("/dev/sda2", "/home"), "/dev/sda2");
+        }
+        assert_eq!(
+            rates(&[], &[], 1.0),
+            Some(Io::default()),
+            "nothing read: nothing moved"
+        );
+        for seconds in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(rates(&[net(false, 5, 5)], &[], seconds), None, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn readings_too_close_keep_the_rate_before() {
+        let mut reader = IoReader::new().expect("this machine's network and disks");
+        assert_eq!(reader.read(), None, "at once: nothing yet");
+        reader.at = Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .expect("a second ago");
+        let first = reader.read().expect("a second apart");
+        assert!(first.net_down >= 0.0 && first.disk_write >= 0.0);
+        assert_eq!(reader.read(), Some(first), "at once again: the rate before");
+
+        // Every disk taken as new (none listed before): none counted, and listed from now on.
+        reader.listed.clear();
+        reader.at = Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .expect("a second ago");
+        let all_new = reader.read().expect("a second apart");
+        assert_eq!((all_new.disk_read, all_new.disk_write), (0.0, 0.0));
+        assert!(
+            !reader.listed.is_empty() && reader.listed == mounts(&reader.disks),
+            "the disks are listed: the next reading counts them"
+        );
+    }
+
     #[test]
     fn a_sample_holds_this_plugin_and_those_above_it() {
         let mut sampler = Sampler::new().expect("a sampler");
+        let began = Instant::now();
         let sample = sampler.sample();
+        assert!(
+            began.elapsed() >= SECOND_LOOK && sample.io.is_some(),
+            "the first sample looks twice: the CPU, the network and the disks measured"
+        );
         let me = std::process::id();
         assert!(sample.ours.contains(&me));
         assert!(sample.procs.iter().any(|p| p.pid == me));
