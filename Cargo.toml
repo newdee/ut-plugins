@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["feishu", "xtask"]
+members = ["feishu", "github", "ics", "kit", "rss", "xtask"]
 
 [workspace.package]
 edition = "2024"

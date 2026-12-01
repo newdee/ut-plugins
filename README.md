@@ -11,6 +11,12 @@ tags (`feishu-v0.1.0`).
 | Plugin | What it shows |
 |---|---|
 | [feishu](feishu/) | Feishu (Lark) chats and calendar, through lark-cli |
+| [github](github/) | GitHub notifications, pull requests and issues, and your pull requests' checks, through gh |
+| [rss](rss/) | RSS, Atom and JSON feeds, read as text |
+| [ics](ics/) | Calendars published as ICS links (Google, Outlook, iCloud) |
+
+[`kit/`](kit/) is what the plugins share (the protocol's loop, running a program, fetching a web
+address); it is not a plugin.
 
 The protocol is in UnifyTerm: [`docs/plan-plugins.md`](https://github.com/newdee/unifyterm/blob/main/docs/plan-plugins.md),
 and its crate `crates/plugin` for the exact fields.

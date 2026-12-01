@@ -1,0 +1,176 @@
+//! A pretend gh for the tests and the demo: `fake_gh --fake-dir DIR <gh's arguments>`.
+//!
+//! DIR/world.json holds what GitHub would: `me`, `notifications` (rows as `GET /notifications`
+//! gives them, each with `participating` true or false), `prs` (nodes as the viewer query gives
+//! them), `pulls` and `issues` (by `owner/repo#number`, as `gh pr|issue view --json` gives them),
+//! and `runs` (by commit). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
+//! wait before answering; DIR/signed-out makes every call say gh is not signed in.
+
+#![allow(clippy::too_many_lines)]
+
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (dir, args) = match args.split_first() {
+        Some((flag, rest)) if flag == "--fake-dir" && !rest.is_empty() => {
+            (PathBuf::from(&rest[0]), rest[1..].to_vec())
+        }
+        _ => {
+            eprintln!("usage: fake_gh --fake-dir DIR ARGS…");
+            std::process::exit(2);
+        }
+    };
+    let mut input = String::new();
+    if args.iter().any(|arg| arg == "--body-file") {
+        let _ = std::io::stdin().read_to_string(&mut input);
+    }
+    log(&dir, &args, &input);
+    if let Ok(slow) = std::fs::read_to_string(dir.join("slow"))
+        && let Ok(millis) = slow.trim().parse::<u64>()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(millis));
+    }
+    if dir.join("signed-out").exists() {
+        eprintln!("To get started with GitHub CLI, please run:  gh auth login");
+        std::process::exit(4);
+    }
+    let mut world = read_world(&dir);
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["api", "-X", "PATCH", path] => {
+            let id = path.trim_start_matches("notifications/threads/");
+            if let Some(rows) = world["notifications"].as_array_mut() {
+                for row in rows.iter_mut().filter(|row| row["id"] == id) {
+                    row["unread"] = json!(false);
+                }
+            }
+            write_world(&dir, &world);
+        }
+        ["api", "graphql", "-f", _] => {
+            let me = world["me"].clone();
+            print(
+                &json!({"data": {"viewer": {"login": me, "pullRequests": {"nodes": world["prs"]}}}}),
+            );
+        }
+        ["api", path] if path.starts_with("notifications?") => {
+            let participating = path.contains("participating=true");
+            let rows: Vec<Value> = world["notifications"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|row| !participating || row["participating"] == true)
+                .cloned()
+                .collect();
+            print(&Value::Array(rows));
+        }
+        [
+            kind @ ("pr" | "issue"),
+            "view",
+            number,
+            "-R",
+            repo,
+            "--json",
+            _,
+        ] => {
+            let key = format!("{repo}#{number}");
+            let book = if *kind == "pr" { "pulls" } else { "issues" };
+            if let Some(found) = world[book].get(&key) {
+                print(found);
+            } else {
+                let what = if *kind == "pr" {
+                    "PullRequest"
+                } else {
+                    "Issue"
+                };
+                eprintln!(
+                    "GraphQL: Could not resolve to a {what} with the number of {number}. (repository.{})",
+                    if *kind == "pr" {
+                        "pullRequest"
+                    } else {
+                        "issue"
+                    }
+                );
+                std::process::exit(1);
+            }
+        }
+        [
+            kind @ ("pr" | "issue"),
+            "comment",
+            number,
+            "-R",
+            repo,
+            "--body-file",
+            "-",
+        ] => {
+            let key = format!("{repo}#{number}");
+            let book = if *kind == "pr" { "pulls" } else { "issues" };
+            let me = world["me"].clone();
+            let Some(found) = world[book].get_mut(&key) else {
+                eprintln!("no {key}");
+                std::process::exit(1);
+            };
+            if let Some(comments) = found["comments"].as_array_mut() {
+                comments.push(json!({"author": {"login": me}, "body": input,
+                                     "createdAt": "2026-12-01T10:00:00Z"}));
+            }
+            write_world(&dir, &world);
+            println!("https://github.com/{repo}/pull/{number}#issuecomment-1");
+        }
+        ["pr", "review", number, "-R", repo, "--approve"] => {
+            let key = format!("{repo}#{number}");
+            let me = world["me"].clone();
+            if let Some(reviews) = world["pulls"]
+                .get_mut(&key)
+                .and_then(|pr| pr["reviews"].as_array_mut())
+            {
+                reviews.push(
+                    json!({"author": {"login": me}, "state": "APPROVED", "body": "",
+                                    "submittedAt": "2026-12-01T10:00:00Z"}),
+                );
+            }
+            write_world(&dir, &world);
+        }
+        ["run", "list", "-R", _, "--commit", sha, "--json", _] => {
+            print(world["runs"].get(*sha).unwrap_or(&json!([])));
+        }
+        ["run", "rerun", _, "--failed", "-R", _] => {}
+        other => {
+            eprintln!("fake_gh does not know {other:?}");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn print(value: &Value) {
+    println!("{value}");
+}
+
+fn read_world(dir: &Path) -> Value {
+    std::fs::read_to_string(dir.join("world.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| json!({}))
+}
+
+fn write_world(dir: &Path, world: &Value) {
+    let _ = std::fs::write(dir.join("world.json"), world.to_string());
+}
+
+fn log(dir: &Path, args: &[String], input: &str) {
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("calls.jsonl"))
+    {
+        let proxy = std::env::var("HTTPS_PROXY").ok();
+        let _ = writeln!(
+            file,
+            "{}",
+            json!({"args": args, "input": input, "proxy": proxy})
+        );
+    }
+}

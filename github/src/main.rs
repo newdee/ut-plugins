@@ -1,0 +1,622 @@
+//! UnifyTerm's GitHub plugin: the person's notifications as an inbox (pull requests and issues
+//! read with their comments, reviews and checks), their open pull requests with their checks in
+//! the side column, a count in the tab row, a line at the window's foot for each new notification,
+//! and comments, approvals and reruns (each asked first).
+//!
+//! It speaks UnifyTerm's plugin protocol 1 (`ut-plugin-kit`) and does all its GitHub work through
+//! gh, as the person gh is signed in as. News is found by asking every `poll_seconds`.
+
+mod gh;
+mod show;
+mod tools;
+mod words;
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail};
+use serde_json::{Value, json};
+use ut_plugin_kit::command::Program;
+use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
+use ut_plugin_kit::text::one_line;
+
+use crate::gh::{Ci, Gh, Note, Pr, SignedOut, Target};
+use crate::words::Words;
+
+/// The notifications view, and the view of the person's own pull requests.
+pub const INBOX: &str = "inbox";
+pub const PRS: &str = "prs";
+/// How long a read in the background may take.
+const SYNC_WITHIN: Duration = Duration::from_secs(30);
+/// The settings' defaults and bounds. GitHub asks clients to poll notifications at most once a
+/// minute (`X-Poll-Interval: 60`).
+const POLL_DEFAULT: u64 = 60;
+const NOTES_DEFAULT: u64 = 50;
+const NOTES_MOST: u64 = 50;
+/// The most new notifications told at the window's foot in one round.
+const NOTIFY_MOST: usize = 5;
+
+/// What the settings ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub poll: Duration,
+    /// Only the notifications the person takes part in (not every watched repository's).
+    pub participating: bool,
+    /// Opening a notification marks it read on GitHub, as its page does.
+    pub mark_read: bool,
+    pub notes: u32,
+}
+
+impl Settings {
+    fn read(hello: &Hello) -> Self {
+        Self {
+            poll: Duration::from_secs(hello.number("poll_seconds", POLL_DEFAULT, 1, 86_400)),
+            participating: hello.flag("participating", false),
+            mark_read: hello.flag("mark_read", true),
+            notes: u32::try_from(hello.number("notifications", NOTES_DEFAULT, 1, NOTES_MOST))
+                .unwrap_or(50),
+        }
+    }
+}
+
+/// What was read from GitHub, kept in the plugin's folder so the lists show at once next time.
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Kept {
+    #[serde(default)]
+    pub notes: Vec<Note>,
+    #[serde(default)]
+    pub prs: Vec<Pr>,
+    #[serde(default)]
+    pub login: Option<String>,
+    /// A round has ended in this run (what is shown is not only what was kept).
+    #[serde(skip)]
+    pub synced: bool,
+}
+
+/// The inbox's filters, in the order the manifest gives their names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Filter {
+    All,
+    Unread,
+    Review,
+    Mentioned,
+    Assigned,
+}
+
+impl Filter {
+    fn named(name: Option<&str>, words: &Words) -> Self {
+        match words.filters.iter().position(|word| Some(*word) == name) {
+            Some(1) => Self::Unread,
+            Some(2) => Self::Review,
+            Some(3) => Self::Mentioned,
+            Some(4) => Self::Assigned,
+            _ => Self::All,
+        }
+    }
+
+    fn takes(self, note: &Note) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unread => note.unread,
+            Self::Review => note.reason == "review_requested",
+            Self::Mentioned => matches!(note.reason.as_str(), "mention" | "team_mention"),
+            Self::Assigned => note.reason == "assign",
+        }
+    }
+}
+
+pub struct GitHub {
+    pub peer: Peer,
+    /// gh, or why there is none.
+    pub gh: std::result::Result<Gh, String>,
+    pub words: &'static Words,
+    pub settings: Settings,
+    kept: Mutex<Kept>,
+    kept_at: Option<PathBuf>,
+    /// Asks the sync for a round now.
+    wake: Mutex<Option<Sender<()>>>,
+    action_within: Duration,
+}
+
+impl GitHub {
+    fn greeted(hello: &Hello, peer: Peer) -> Self {
+        let gh = Program::from_setting(hello.settings.get("gh"), "gh", "gh")
+            .map(|program| Gh::new(program, hello.proxy.as_deref()))
+            .map_err(|error| format!("{error:#}"));
+        let kept_at = hello.data_dir.as_ref().map(|dir| dir.join("state.json"));
+        let kept = kept_at
+            .as_deref()
+            .map(ut_plugin_kit::state::load::<Kept>)
+            .unwrap_or_default();
+        Self {
+            peer,
+            gh,
+            words: Words::of(hello.chinese()),
+            settings: Settings::read(hello),
+            kept: Mutex::new(kept),
+            kept_at,
+            wake: Mutex::new(None),
+            action_within: hello.action_within(),
+        }
+    }
+
+    pub fn gh(&self) -> Result<&Gh> {
+        self.gh.as_ref().map_err(|why| anyhow::anyhow!("{why}"))
+    }
+
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn manifest_of(&self) -> Value {
+        let words = self.words;
+        json!({
+            "protocol": rpc::PROTOCOL,
+            "name": "github",
+            "title": words.title,
+            "version": env!("CARGO_PKG_VERSION"),
+            "icon": "GH",
+            "accent": "magenta",
+            "views": [
+                {"id": INBOX, "kind": "inbox", "title": words.inbox, "filters": words.filters,
+                 "place": "side", "keys": ["ctrl-alt-g"]},
+                {"id": PRS, "kind": "inbox", "title": words.prs, "place": "side"}
+            ],
+            "actions": [
+                {"id": "comment", "title": words.comment, "key": "c", "on": "thread", "sends": true,
+                 "confirm": words.comment_confirm, "input": "compose"},
+                {"id": "approve", "title": words.approve, "key": "a", "on": "thread", "sends": true,
+                 "confirm": words.approve_confirm},
+                {"id": "rerun", "title": words.rerun, "key": "r", "on": "item", "sends": true,
+                 "confirm": words.rerun_confirm},
+                {"id": "open", "title": words.open, "key": "o", "on": "item"},
+                {"id": "refresh", "title": words.refresh, "key": "R", "on": "view"}
+            ],
+            "tools": tools::offered(),
+        })
+    }
+
+    fn items(&self, params: &Value) -> Value {
+        let query = params
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::to_lowercase)
+            .filter(|query| !query.trim().is_empty());
+        let found = |texts: &[&str]| {
+            query.as_ref().is_none_or(|query| {
+                texts
+                    .iter()
+                    .any(|text| text.to_lowercase().contains(query.trim()))
+            })
+        };
+        let kept = self.kept();
+        let items: Vec<Value> = if params.get("view").and_then(Value::as_str) == Some(PRS) {
+            kept.prs
+                .iter()
+                .filter(|pr| found(&[&pr.title, &pr.target.0]))
+                .map(|pr| self.pr_item(pr))
+                .collect()
+        } else {
+            let filter = Filter::named(params.get("filter").and_then(Value::as_str), self.words);
+            kept.notes
+                .iter()
+                .filter(|note| filter.takes(note) && found(&[&note.title, &note.repo]))
+                .map(|note| self.note_item(note))
+                .collect()
+        };
+        json!({"items": items})
+    }
+
+    fn note_item(&self, note: &Note) -> Value {
+        let words = self.words;
+        let kind = match note.kind.as_str() {
+            "PullRequest" => "PR",
+            "CheckSuite" => "CI",
+            other => other,
+        };
+        let mut tags = vec![json!(kind)];
+        let reason = match note.reason.as_str() {
+            "review_requested" => Some((words.review_asked, "yellow")),
+            "mention" | "team_mention" => Some((words.mentioned, "magenta")),
+            "assign" => Some((words.assigned, "cyan")),
+            _ => None,
+        };
+        if let Some((text, color)) = reason {
+            tags.push(json!({"text": text, "color": color}));
+        }
+        json!({
+            "id": note.id,
+            "title": one_line(&note.title),
+            "subtitle": one_line(&note.repo),
+            "time": note.updated,
+            "unread": note.unread,
+            "tags": tags,
+        })
+    }
+
+    fn pr_item(&self, pr: &Pr) -> Value {
+        let words = self.words;
+        let mut tags = Vec::new();
+        match pr.ci {
+            Some(Ci::Passing) => tags.push(json!({"text": words.passing, "color": "green"})),
+            Some(Ci::Failing) => tags.push(json!({"text": words.failing, "color": "red"})),
+            Some(Ci::Pending) => tags.push(json!({"text": words.pending, "color": "yellow"})),
+            None => {}
+        }
+        match pr.review.as_deref() {
+            Some("APPROVED") => tags.push(json!({"text": words.approved_tag, "color": "green"})),
+            Some("CHANGES_REQUESTED") => {
+                tags.push(json!({"text": words.changes_asked, "color": "red"}));
+            }
+            _ => {}
+        }
+        if pr.draft {
+            tags.push(json!(words.draft));
+        }
+        json!({
+            "id": pr.target().id(),
+            "title": format!("#{} {}", pr.target.1, one_line(&pr.title)),
+            "subtitle": one_line(&pr.target.0),
+            "time": pr.updated,
+            "tags": tags,
+        })
+    }
+
+    /// The pull request or issue an item of `view` is about.
+    fn target_of(&self, view: &str, item: &str) -> Result<Target> {
+        if view == PRS {
+            return Target::named(item, true).with_context(|| format!("no pull request {item:?}"));
+        }
+        let kept = self.kept();
+        let note = kept
+            .notes
+            .iter()
+            .find(|note| note.id == item)
+            .with_context(|| format!("no notification {item:?}"))?;
+        note.target().context(self.words.not_shown)
+    }
+
+    /// An item's thread, read from GitHub now. Opening an unread notification marks it read.
+    fn thread(&self, params: &Value) -> Result<Value> {
+        let id = rpc::text(params, "id")?;
+        let view = params.get("view").and_then(Value::as_str).unwrap_or(INBOX);
+        let note = (view == INBOX)
+            .then(|| self.kept().notes.iter().find(|note| note.id == id).cloned())
+            .flatten();
+        if view == INBOX && note.is_none() {
+            bail!("no notification {id:?}");
+        }
+        if let Some(note) = note.as_ref().filter(|note| note.unread) {
+            self.marked_read(note);
+        }
+        let target = match &note {
+            Some(note) => note.target(),
+            None => Target::named(id, true),
+        };
+        let Some(target) = target else {
+            // A release, a discussion, a check suite: its title, and where to read it.
+            let note = note.context("no item")?;
+            return Ok(json!({
+                "id": id,
+                "title": note.title,
+                "people": [],
+                "messages": [{"id": "note", "author": note.repo, "time": note.updated,
+                              "text": format!("{}\n{}\n\n{}", note.title, note.page(), self.words.not_shown)}],
+            }));
+        };
+        let data = self.gh()?.view(&target, ASKED_WITHIN)?;
+        let login = self.kept().login.clone();
+        Ok(show::thread(
+            id,
+            &data,
+            &target,
+            login.as_deref(),
+            self.words,
+        ))
+    }
+
+    /// Marks `note` read here at once, and on GitHub in the background.
+    fn marked_read(&self, note: &Note) {
+        {
+            let mut kept = self.kept();
+            if let Some(kept_note) = kept.notes.iter_mut().find(|kept| kept.id == note.id) {
+                kept_note.unread = false;
+            }
+            self.badge(&kept);
+        }
+        self.peer
+            .changed(INBOX, Some(std::slice::from_ref(&note.id)));
+        if !self.settings.mark_read {
+            return;
+        }
+        if let Ok(gh) = self.gh() {
+            let gh = gh.clone();
+            let id = note.id.clone();
+            std::thread::spawn(move || {
+                if let Err(error) = gh.mark_read(&id, SYNC_WITHIN) {
+                    eprintln!("github: marking {id} read: {error:#}");
+                }
+            });
+        }
+    }
+
+    /// Tells the count of unread notifications (with what is kept held, so counts go in order).
+    fn badge(&self, kept: &Kept) {
+        let count = kept.notes.iter().filter(|note| note.unread).count();
+        self.peer.notify(
+            "badge",
+            &json!({"view": INBOX, "count": u32::try_from(count).unwrap_or(u32::MAX)}),
+        );
+    }
+
+    fn action(&self, params: &Value) -> Result<Value> {
+        let view = params.get("view").and_then(Value::as_str).unwrap_or(INBOX);
+        let words = self.words;
+        match rpc::text(params, "action")? {
+            "refresh" => {
+                self.wake();
+                Ok(json!({"note": words.refreshing}))
+            }
+            "open" => {
+                let item = rpc::text(params, "item")?;
+                let page = if view == PRS {
+                    Target::named(item, true)
+                        .with_context(|| format!("no pull request {item:?}"))?
+                        .page()
+                } else {
+                    self.kept()
+                        .notes
+                        .iter()
+                        .find(|note| note.id == item)
+                        .with_context(|| format!("no notification {item:?}"))?
+                        .page()
+                };
+                self.peer.open(&page, ASKED_WITHIN)?;
+                Ok(json!({"note": words.opened}))
+            }
+            "comment" => {
+                let target = self.target_of(view, rpc::text(params, "item")?)?;
+                let body = params
+                    .pointer("/compose/body")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if body.trim().is_empty() {
+                    bail!("nothing to post");
+                }
+                self.gh()?.comment(&target, body, self.action_within)?;
+                self.peer
+                    .changed(view, Some(&[rpc::text(params, "item")?.to_owned()]));
+                Ok(json!({"note": words.commented}))
+            }
+            "approve" => {
+                let target = self.target_of(view, rpc::text(params, "item")?)?;
+                if !target.pr {
+                    bail!("{}", words.not_a_pr);
+                }
+                self.gh()?.approve(&target, self.action_within)?;
+                self.peer
+                    .changed(view, Some(&[rpc::text(params, "item")?.to_owned()]));
+                self.wake();
+                Ok(json!({"note": words.approved}))
+            }
+            "rerun" => {
+                let target = self.target_of(view, rpc::text(params, "item")?)?;
+                if !target.pr {
+                    bail!("{}", words.not_a_pr);
+                }
+                let count = self.gh()?.rerun_failed(&target, self.action_within)?;
+                self.wake();
+                let note = if count == 0 {
+                    words.rerun_none.to_owned()
+                } else {
+                    format!("{} ({count})", words.rerun_started)
+                };
+                Ok(json!({"note": note}))
+            }
+            other => bail!("no action {other:?}"),
+        }
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = self
+            .wake
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            let _ = wake.send(());
+        }
+    }
+
+    /// Reads GitHub every `poll`, or when woken, until the process ends.
+    fn sync(&self, woken: &Receiver<()>) {
+        if self.kept().notes.is_empty() {
+            self.peer.status(self.words.reading, "waiting");
+        }
+        loop {
+            self.round();
+            match woken.recv_timeout(self.settings.poll) {
+                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            while woken.try_recv().is_ok() {}
+        }
+    }
+
+    /// One round: the notifications and the pull requests, each kept when read.
+    fn round(&self) {
+        let gh = match self.gh() {
+            Ok(gh) => gh.clone(),
+            Err(error) => {
+                self.peer.status(&format!("{error:#}"), "wrong");
+                return;
+            }
+        };
+        // Both at once: each takes seconds.
+        let reading = {
+            let gh = gh.clone();
+            std::thread::spawn(move || gh.my_prs(SYNC_WITHIN))
+        };
+        let notes = gh.notifications(
+            self.settings.participating,
+            self.settings.notes,
+            SYNC_WITHIN,
+        );
+        let prs = reading
+            .join()
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("reading the pull requests stopped")));
+        let mut failed: Option<anyhow::Error> = None;
+        let mut new: Vec<Note> = Vec::new();
+        {
+            let mut kept = self.kept();
+            match notes {
+                Ok(notes) => {
+                    if kept.synced {
+                        let before: HashSet<(&str, i64)> = kept
+                            .notes
+                            .iter()
+                            .filter(|note| note.unread)
+                            .map(|note| (note.id.as_str(), note.updated))
+                            .collect();
+                        new = notes
+                            .iter()
+                            .filter(|note| {
+                                note.unread && !before.contains(&(note.id.as_str(), note.updated))
+                            })
+                            .take(NOTIFY_MOST)
+                            .cloned()
+                            .collect();
+                    }
+                    kept.notes = notes;
+                }
+                Err(error) => failed = Some(error),
+            }
+            match prs {
+                Ok((login, prs)) => {
+                    kept.prs = prs;
+                    if login.is_some() {
+                        kept.login = login;
+                    }
+                }
+                Err(error) => {
+                    failed.get_or_insert(error);
+                }
+            }
+            kept.synced = true;
+            if let Some(path) = &self.kept_at
+                && let Err(error) = ut_plugin_kit::state::save(path, &*kept)
+            {
+                eprintln!("github: keeping what was read: {error:#}");
+            }
+            self.badge(&kept);
+        }
+        self.peer.changed(INBOX, None);
+        self.peer.changed(PRS, None);
+        for note in new {
+            self.peer.notify(
+                "notify",
+                &json!({"view": INBOX, "item": note.id, "title": one_line(&note.title),
+                        "body": one_line(&note.repo)}),
+            );
+        }
+        match failed {
+            Some(error) if error.downcast_ref::<SignedOut>().is_some() => {
+                self.peer.status(self.words.sign_in, "wrong");
+            }
+            Some(error) => self.peer.status(&format!("{error:#}"), "wrong"),
+            None => {
+                let now = chrono::Local::now().format("%H:%M");
+                self.peer
+                    .status(&format!("{} {now}", self.words.synced), "fine");
+            }
+        }
+    }
+}
+
+impl rpc::Plugin for GitHub {
+    fn manifest(&self) -> Value {
+        self.manifest_of()
+    }
+
+    fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
+        match method {
+            "items/list" => Ok(self.items(params)),
+            "thread/get" => Ok(self.thread(params)?),
+            "action/run" => Ok(self.action(params)?),
+            "tool/call" => Ok(tools::call(self, params)),
+            "file/get" => Err(Refusal::new(rpc::FAILED, "this version shows no files")),
+            other => Err(Refusal::no_method(other)),
+        }
+    }
+
+    fn start(self: Arc<Self>) {
+        let (wake, woken) = std::sync::mpsc::channel();
+        *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        {
+            let kept = self.kept();
+            if !kept.notes.is_empty() {
+                self.badge(&kept);
+            }
+        }
+        std::thread::spawn(move || self.sync(&woken));
+    }
+}
+
+fn main() {
+    rpc::serve("github", GitHub::greeted);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_have_defaults_and_bounds() {
+        let read = |settings: Value| Settings::read(&Hello::read(&json!({"settings": settings})));
+        assert_eq!(
+            read(json!({})),
+            Settings {
+                poll: Duration::from_secs(60),
+                participating: false,
+                mark_read: true,
+                notes: 50
+            }
+        );
+        let odd = read(json!({"poll_seconds": 0, "notifications": 500, "mark_read": "no"}));
+        assert_eq!(
+            (odd.poll.as_secs(), odd.notes, odd.mark_read),
+            (1, 50, true)
+        );
+    }
+
+    #[test]
+    fn the_filters_take_the_notifications_they_name() {
+        let words = Words::of(true);
+        let note = |reason: &str, unread: bool| Note {
+            id: "1".into(),
+            unread,
+            reason: reason.into(),
+            updated: 0,
+            title: String::new(),
+            kind: "PullRequest".into(),
+            repo: "o/r".into(),
+            api_url: None,
+        };
+        assert_eq!(Filter::named(Some("等我审"), words), Filter::Review);
+        assert_eq!(
+            Filter::named(Some("Review"), words),
+            Filter::All,
+            "not this language's"
+        );
+        assert_eq!(Filter::named(None, words), Filter::All);
+        assert!(Filter::Review.takes(&note("review_requested", false)));
+        assert!(!Filter::Review.takes(&note("mention", true)));
+        assert!(Filter::Mentioned.takes(&note("team_mention", false)));
+        assert!(Filter::Assigned.takes(&note("assign", false)));
+        assert!(Filter::Unread.takes(&note("subscribed", true)));
+        assert!(!Filter::Unread.takes(&note("subscribed", false)));
+    }
+}

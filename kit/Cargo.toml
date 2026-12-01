@@ -1,0 +1,25 @@
+[package]
+name = "ut-plugin-kit"
+description = "What this repository's UnifyTerm plugins share: the protocol's loop, running a program with a time limit, fetching a web address, keeping state."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# Fetching web addresses (RSS, ICS); the plugins that run a program only leave it out.
+http = ["dep:ureq"]
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls", "gzip", "socks-proxy"] }
+
+[dev-dependencies]
+tempfile = "3"
