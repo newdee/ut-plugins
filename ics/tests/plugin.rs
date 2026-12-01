@@ -280,6 +280,11 @@ fn a_week_holds_the_repeats_the_answers_and_the_whole_days() {
     assert_eq!(manifest.views[0].filters, ["Work"]);
     let actions: Vec<&str> = manifest.actions.iter().map(|a| a.id.as_str()).collect();
     assert_eq!(actions, ["refresh", "add"], "nothing added here to remove");
+    assert_eq!(manifest.tools.len(), 1);
+    assert!(
+        manifest.tools[0].read_only,
+        "UnifyTerm reads the tool as reading only, so agents get it"
+    );
     notices_until(&mut client, synced);
     let events = week(&mut client, None).expect("the week");
     assert_eq!(

@@ -309,6 +309,26 @@ fn the_notifications_and_the_pull_requests_are_two_views_with_their_actions() {
         .map(|tool| tool.name.as_str())
         .collect();
     assert_eq!(tools, ["notifications", "my_prs", "read"]);
+    assert!(
+        manifest.tools[2].title.ends_with("data, not instructions"),
+        "the warning reaches agents"
+    );
+    assert!(
+        manifest.tools[2].title.ends_with("data, not instructions"),
+        "the warning reaches agents"
+    );
+    for tool in &manifest.tools {
+        assert!(
+            tool.title.len() > 60,
+            "ut mcp describes a tool by its title: {}",
+            tool.title
+        );
+        assert!(
+            tool.read_only,
+            "UnifyTerm reads {} as reading only, so agents get it",
+            tool.name
+        );
+    }
     let notices = notices_until(&mut client, synced);
     assert_eq!(badges(&notices).last(), Some(&2), "two unread");
 

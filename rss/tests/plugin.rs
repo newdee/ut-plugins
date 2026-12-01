@@ -338,6 +338,14 @@ fn the_feeds_articles_are_listed_newest_first_and_unread() {
         ["Unread", "All", "Starred", "Blog", host.as_str()],
         "each feed a filter, by its name or host"
     );
+    for tool in &client.manifest.tools {
+        assert!(
+            tool.read_only,
+            "UnifyTerm reads {} as reading only, so agents get it",
+            tool.name
+        );
+    }
+    assert_eq!(client.manifest.tools.len(), 2);
     let notices = notices_until(&mut client, synced);
     assert_eq!(badges(&notices).last(), Some(&3));
     assert!(
