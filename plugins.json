@@ -5,27 +5,27 @@
       "name": "feishu",
       "title": "Feishu",
       "description": "Feishu (Lark) chats and calendar in UnifyTerm, through lark-cli",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/feishu",
       "needs": [
         "lark-cli"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.0/unifyterm-feishu-0.3.0-x86_64-unknown-linux-musl",
-          "sha256": "a4a96fac93a4c0e56ca957549eca923432f23c24fce6514cbe8d311fa074dd23"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.1/unifyterm-feishu-0.3.1-x86_64-unknown-linux-musl",
+          "sha256": "c773984a33a98af6a74c8afe96a3f049661178fb33a3b9913b3fc11cec7bfa38"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.0/unifyterm-feishu-0.3.0-aarch64-apple-darwin",
-          "sha256": "9f0302709222bdb7caeb6f8ccb316a2141e401c7c3998d0569eb54b00927cb7f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.1/unifyterm-feishu-0.3.1-aarch64-apple-darwin",
+          "sha256": "e74493f9011df3955f7a753b4f9dcb66b309c3d2181752949a4f1587bd45a72a"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.0/unifyterm-feishu-0.3.0-x86_64-apple-darwin",
-          "sha256": "50879152a5a17c5f0847bd400c9eaa4dc7ef89bcdc6938c0cc6ba30d64cb97ee"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.1/unifyterm-feishu-0.3.1-x86_64-apple-darwin",
+          "sha256": "19afc0a30cf755959173400f6a734e478fb5551efaa05e6447dfc21b9d3b65f8"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.0/unifyterm-feishu-0.3.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "52e3e135cfc421104bd1236b23be598ef548c2f9d51a90dd2e820ed6f5a1bbf0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.3.1/unifyterm-feishu-0.3.1-x86_64-pc-windows-msvc.exe",
+          "sha256": "49f9c84e8607cbd232fb3244857bab5ed91a6b283950a2f8e4d6736c99957506"
         }
       }
     },
