@@ -612,3 +612,32 @@ fn a_calendar_removed_while_it_is_read_is_not_kept_again() {
     assert_eq!(files, 2, "only Work's file and its marks in the folder");
     client.shutdown();
 }
+
+#[test]
+fn the_same_calendars_give_the_same_answers_byte_for_byte() {
+    let mut runs = Vec::new();
+    for _ in 0..3 {
+        let fixture = Fixture::new();
+        let settings = json!({"calendars": [
+            {"name": "Work", "url": fixture.server.url("/work.ics"), "color": "blue"},
+            {"name": "Home", "url": fixture.server.url("/home.ics"), "color": "green"}
+        ], "email": "me@example.com", "poll_seconds": 60});
+        let (mut client, _) = fixture.start_with(&settings, StartedFor::Window);
+        notices_until(&mut client, synced);
+        let mut said = String::new();
+        for filter in [None, Some("Work"), Some("Home")] {
+            said.push_str(
+                &serde_json::to_string(&week(&mut client, filter).expect("listed")).expect("json"),
+            );
+        }
+        client.shutdown();
+        runs.push(said);
+    }
+    assert!(
+        runs[0].len() > 1000,
+        "enough said to compare: {}",
+        runs[0].len()
+    );
+    assert_eq!(runs[0], runs[1]);
+    assert_eq!(runs[1], runs[2]);
+}

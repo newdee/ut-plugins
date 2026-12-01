@@ -656,3 +656,103 @@ fn live_feed() {
     );
     client.shutdown();
 }
+
+#[test]
+fn big_empty_doubled_and_broken_feeds_and_folders() {
+    let fixture = Fixture::new();
+    let many: Vec<String> = (0..3000)
+        .map(|i| {
+            item(
+                &format!("m{i}"),
+                &format!("M{i}"),
+                &format!("Tue, 01 Dec 2026 {:02}:{:02}:00 GMT", i / 60 % 24, i % 60),
+                "x",
+            )
+        })
+        .collect();
+    fixture.server.set("/blog", 200, &rss("Big", &many), None);
+    let doubled = [
+        item("d", "Twice", "Mon, 30 Nov 2026 08:00:00 GMT", "a"),
+        item("d", "Twice", "Mon, 30 Nov 2026 08:00:00 GMT", "b"),
+    ];
+    fixture
+        .server
+        .set("/news", 200, &rss("News", &doubled), None);
+    let data = fixture.folder.path().join("data");
+    std::fs::create_dir_all(&data).expect("its folder");
+    std::fs::write(data.join("feeds.json"), b"[1,2").expect("broken");
+    std::fs::write(data.join("marks.json"), b"\xff\xfe").expect("broken");
+    let mut client = fixture.start_with(
+        &json!({"feeds": fixture.feeds(), "poll_seconds": 60, "keep": 50}),
+        StartedFor::Window,
+        None,
+    );
+    notices_until(&mut client, synced);
+    let began = Instant::now();
+    let all = list(&mut client, Some("All"));
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "listed in {:?}",
+        began.elapsed()
+    );
+    assert_eq!(
+        all.len(),
+        51,
+        "the newest 50 of 3000, and the one article given twice once"
+    );
+    client.shutdown();
+
+    let fixture = Fixture::new();
+    fixture.server.set("/blog", 200, &rss("Empty", &[]), None);
+    fixture
+        .server
+        .set("/news", 200, &"x".repeat(9 * 1024 * 1024), None);
+    let mut client = fixture.start();
+    let notices = notices_until(&mut client, |n| !statuses(n, Tone::Wrong).is_empty());
+    let said = &statuses(&notices, Tone::Wrong)[0];
+    assert!(
+        said.starts_with("1 feed(s) could not be read") && said.contains("/news"),
+        "more than 8 MiB refused: {said}"
+    );
+    assert!(
+        list(&mut client, Some("All")).is_empty(),
+        "an empty feed lists nothing, and is no error"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn the_same_feeds_give_the_same_answers_byte_for_byte() {
+    // One server (the same addresses, so the same ids), a fresh folder for each run.
+    let fixture = Fixture::new();
+    let data = fixture.folder.path().join("data");
+    let mut runs = Vec::new();
+    for _ in 0..3 {
+        let _ = std::fs::remove_dir_all(&data);
+        let mut client = fixture.start_with(
+            &json!({"feeds": fixture.feeds(), "poll_seconds": 60}),
+            StartedFor::Window,
+            None,
+        );
+        notices_until(&mut client, synced);
+        let mut said = serde_json::to_string(&client.manifest.views).expect("json");
+        for filter in [None, Some("All"), Some("Blog")] {
+            said.push_str(&serde_json::to_string(&list(&mut client, filter)).expect("json"));
+        }
+        for item in list(&mut client, Some("All")) {
+            said.push_str(
+                &serde_json::to_string(&open(&mut client, &item.id).expect("opened"))
+                    .expect("json"),
+            );
+        }
+        client.shutdown();
+        runs.push(said);
+    }
+    assert!(
+        runs[0].len() > 1000,
+        "enough said to compare: {}",
+        runs[0].len()
+    );
+    assert_eq!(runs[0], runs[1]);
+    assert_eq!(runs[1], runs[2]);
+}

@@ -38,6 +38,10 @@ fn main() {
         eprintln!("To get started with GitHub CLI, please run:  gh auth login");
         std::process::exit(4);
     }
+    if dir.join("garbage").exists() {
+        println!("<html>a proxy's page</html>");
+        return;
+    }
     let mut world = read_world(&dir);
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
@@ -51,6 +55,10 @@ fn main() {
             write_world(&dir, &world);
         }
         ["api", "graphql", "-f", _] => {
+            if let Some(errors) = world.get("graphql_errors") {
+                print(&json!({"data": null, "errors": errors}));
+                return;
+            }
             let me = world["me"].clone();
             print(
                 &json!({"data": {"viewer": {"login": me, "pullRequests": {"nodes": world["prs"]}}}}),

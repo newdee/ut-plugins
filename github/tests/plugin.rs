@@ -825,3 +825,79 @@ fn what_came_while_the_window_was_closed_is_not_news() {
     );
     client.shutdown();
 }
+
+#[test]
+fn broken_answers_and_a_broken_folder_are_said_and_passed_over() {
+    let fixture = Fixture::new(&world());
+    let data = fixture.folder.path().join("data");
+    std::fs::create_dir_all(&data).expect("its folder");
+    std::fs::write(data.join("state.json"), b"{\"notes\": [half").expect("broken");
+    std::fs::write(fixture.gh().join("garbage"), "").expect("garbage");
+    let mut client = fixture.start();
+    assert!(
+        list(&mut client, "inbox", None, None).is_empty(),
+        "a broken file is nothing kept"
+    );
+    let notices = notices_until(&mut client, |n| status_is(n, Tone::Wrong));
+    let said: Vec<String> = notices
+        .iter()
+        .filter_map(|n| match n {
+            Notice::Status(status) if status.tone == Tone::Wrong => Some(status.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(said[0].contains("printed no JSON"), "{said:?}");
+    std::fs::remove_file(fixture.gh().join("garbage")).expect("good again");
+    let mut world = world();
+    world["graphql_errors"] = json!([{"message": "Something went wrong"}]);
+    fixture.set_world(&world);
+    let notices = notices_until(&mut client, |n| {
+        n.iter().any(|n| matches!(n, Notice::Status(s) if s.text.contains("GitHub said: Something went wrong")))
+    });
+    assert_ne!(notices, [] as [unifyterm_plugin::wire::Notice; 0]);
+    assert_eq!(
+        list(&mut client, "inbox", None, None).len(),
+        4,
+        "the notifications read all the same"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn the_same_world_gives_the_same_answers_byte_for_byte() {
+    let mut runs = Vec::new();
+    for _ in 0..3 {
+        let fixture = Fixture::new(&world());
+        let mut client = fixture.start_with(&json!({"mark_read": false}), StartedFor::Window, None);
+        notices_until(&mut client, synced);
+        let mut said = String::new();
+        for filter in [None, Some("Unread"), Some("Review")] {
+            said.push_str(
+                &serde_json::to_string(&list(&mut client, "inbox", filter, None)).expect("json"),
+            );
+        }
+        said.push_str(&serde_json::to_string(&list(&mut client, "prs", None, None)).expect("json"));
+        for (view, id) in [
+            ("inbox", "101"),
+            ("inbox", "103"),
+            ("inbox", "104"),
+            ("prs", "acme/app#130"),
+        ] {
+            said.push_str(
+                &serde_json::to_string(&open(&mut client, view, id).expect("opened"))
+                    .expect("json"),
+            );
+        }
+        let (text, _) = tool(&mut client, "read", json!({"item": "acme/app#128"}));
+        said.push_str(&text);
+        client.shutdown();
+        runs.push(said);
+    }
+    assert!(
+        runs[0].len() > 2000,
+        "enough said to compare: {}",
+        runs[0].len()
+    );
+    assert_eq!(runs[0], runs[1]);
+    assert_eq!(runs[1], runs[2]);
+}

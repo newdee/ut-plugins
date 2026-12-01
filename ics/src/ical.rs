@@ -694,4 +694,66 @@ END:VCALENDAR\r\n";
         assert_eq!(offset("0800"), None);
         assert_eq!(unescaped(r"a\;b\\c\Nd"), "a;b\\c\nd");
     }
+
+    #[test]
+    fn odd_files_read_as_far_as_they_go() {
+        let empty = parse("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n");
+        assert!(empty.events.is_empty() && empty.problems.is_empty());
+        assert_eq!(parse("").events.len(), 0);
+        let backwards = parse(
+            "BEGIN:VEVENT\nUID:b\nDTSTART:20261201T100000Z\nDTEND:20261201T090000Z\nEND:VEVENT\n",
+        );
+        assert_eq!(
+            backwards.events[0].length,
+            Duration::zero(),
+            "an end before the start: no length"
+        );
+        let unreadable = parse(
+            "BEGIN:VEVENT\nUID:u\nDTSTART:tomorrow\nEND:VEVENT\nBEGIN:VEVENT\nUID:open\nDTSTART:20261201T100000Z\n",
+        );
+        assert_eq!(
+            unreadable.events.len(),
+            0,
+            "an event never ended is not one"
+        );
+        assert_eq!(unreadable.problems.len(), 1);
+        let lossy = String::from_utf8_lossy(
+            b"BEGIN:VEVENT\nUID:x\nSUMMARY:caf\xe9\nDTSTART:20261201T100000Z\nEND:VEVENT\n",
+        )
+        .into_owned();
+        assert_eq!(parse(&lossy).events[0].title, "caf\u{fffd}");
+    }
+
+    #[test]
+    fn five_thousand_repeating_events_give_a_week_quickly() {
+        let mut text = String::from("BEGIN:VCALENDAR\r\n");
+        for i in 0..5000 {
+            let month = i % 12 + 1;
+            text.push_str("BEGIN:VEVENT\r\nUID:e");
+            text.push_str(&i.to_string());
+            text.push_str("\r\nSUMMARY:E\r\nDTSTART;TZID=Asia/Shanghai:2020");
+            text.push_str(if month < 10 { "0" } else { "" });
+            text.push_str(&month.to_string());
+            text.push_str(
+                "01T090000\r\nDURATION:PT30M\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\n",
+            );
+        }
+        text.push_str("END:VCALENDAR\r\n");
+        let began = std::time::Instant::now();
+        let calendar = parse(&text);
+        let parsed = began.elapsed();
+        let began = std::time::Instant::now();
+        let (found, problems) = calendar.between(
+            utc("2026-11-30T00:00:00+08:00"),
+            utc("2026-12-07T00:00:00+08:00"),
+        );
+        let expanded = began.elapsed();
+        assert_eq!(problems, [] as [std::string::String; 0]);
+        assert_eq!(found.len(), 5000, "each once that Monday");
+        eprintln!("parsed in {parsed:?}, a week in {expanded:?}");
+        assert!(
+            expanded < std::time::Duration::from_secs(5),
+            "a week in {expanded:?}"
+        );
+    }
 }
