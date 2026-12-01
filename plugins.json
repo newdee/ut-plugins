@@ -141,25 +141,25 @@
       "name": "rss",
       "title": "RSS",
       "description": "RSS, Atom and JSON feeds in UnifyTerm: articles as text, unread first",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/rss",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.0/unifyterm-rss-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "106c4237125fcf177167bf16d36ef131584dd5709813307df7c713983b2c0725"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.1/unifyterm-rss-0.1.1-x86_64-unknown-linux-musl",
+          "sha256": "b910b1bde0a5348066357ad5d901a9686bcd17ec468a993ab81ceb86a73aa107"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.0/unifyterm-rss-0.1.0-aarch64-apple-darwin",
-          "sha256": "b2fde95a39d264e239460fd385a571c4e6350c32ec01c25507cb274439bd22e4"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.1/unifyterm-rss-0.1.1-aarch64-apple-darwin",
+          "sha256": "ce6a8fc3b4f1ef797520b760ff27dddc3f4c52114ffe678e26b587da2925c5f3"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.0/unifyterm-rss-0.1.0-x86_64-apple-darwin",
-          "sha256": "2282371face9af32ee9d47779ce8f9a5e28a69f37fc8fdd0b550e9e9a195a6d3"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.1/unifyterm-rss-0.1.1-x86_64-apple-darwin",
+          "sha256": "6b237115b258444b646a1838abf1039b0b5e114bb96e1e83c8c70126890dae54"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.0/unifyterm-rss-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "601d3894e09da813c722202c3c6df890b9e6fbdb2a922d285f1ddf4a28fee847"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.1.1/unifyterm-rss-0.1.1-x86_64-pc-windows-msvc.exe",
+          "sha256": "65824f0a51d4ff1d6fa895be0dcc41de36a3d7d899088dc1df750ca5b1faa591"
         }
       }
     }
