@@ -1,5 +1,5 @@
 //! The plugin as UnifyTerm 0.15 and 0.16 run it: started and spoken to by UnifyTerm's own client
-//! (`unifyterm-plugin` v0.16.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
+//! (`unifyterm-plugin` v0.19.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -440,8 +440,12 @@ fn unifyterm_0_16_charts_each_container_s_cpu_and_memory_with_its_changes_marked
     let fixture = Fixture::new(&first);
     let mut client = fixture.start_as(StartedFor::Window, "0.16.0");
     let manifest = client.manifest.clone();
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     assert_eq!(
-        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        clashes,
         Vec::<String>::new(),
         "every action's key reaches it"
     );

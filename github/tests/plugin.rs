@@ -259,6 +259,7 @@ fn act(
                     ..Compose::default()
                 }),
                 form: None,
+                items: None,
             },
             Duration::from_mins(1),
         )
@@ -286,8 +287,12 @@ fn the_notifications_and_the_pull_requests_are_two_views_with_their_actions() {
     let fixture = Fixture::new(&world());
     let mut client = fixture.start();
     let manifest = client.manifest.clone();
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     assert_eq!(
-        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        clashes,
         Vec::<String>::new(),
         "every action's key reaches it"
     );
@@ -308,6 +313,12 @@ fn the_notifications_and_the_pull_requests_are_two_views_with_their_actions() {
         .map(|a| a.id.as_str())
         .collect();
     assert_eq!(sends, ["comment", "approve", "rerun"]);
+    let keys: Vec<Option<&str>> = manifest.actions.iter().map(|a| a.key.as_deref()).collect();
+    assert_eq!(
+        keys,
+        [Some("C"), Some("a"), Some("r"), Some("o"), Some("R")],
+        "c is UnifyTerm's in an inbox: the comment is on C"
+    );
     let tools: Vec<&str> = manifest
         .tools
         .iter()

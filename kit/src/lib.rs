@@ -2,8 +2,9 @@
 //!
 //! - [`rpc`]: UnifyTerm's plugin protocol 1 (JSON-RPC 2.0, one message a line on standard input
 //!   and output; `docs/plan-plugins.md` in UnifyTerm): the hello, the requests in order, the
-//!   notices, and the plugin's own asks of UnifyTerm (`secret/*`, `host/open`); the keys
-//!   UnifyTerm takes before an action's.
+//!   notices, and the plugin's own asks of UnifyTerm (`secret/*`, `host/open`). The keys
+//!   UnifyTerm takes before an action's are its own list: `unifyterm_plugin::keys` (0.19), which
+//!   each plugin's tests ask.
 //! - [`command`]: a program (gh) run with a time limit.
 //! - [`http`] (feature `http`): a web address fetched with a time limit, through the proxy given.
 //! - [`series`]: a chart's points kept over time, what each chart was told, and a series'

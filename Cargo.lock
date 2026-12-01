@@ -2327,7 +2327,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "unifyterm-plugin 0.17.0",
+ "unifyterm-plugin",
  "ut-plugin-kit",
 ]
 
@@ -2340,49 +2340,27 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "unifyterm-plugin 0.14.0",
+ "unifyterm-plugin",
  "ut-plugin-kit",
 ]
 
 [[package]]
 name = "unifyterm-github"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
  "serde",
  "serde_json",
  "tempfile",
- "unifyterm-plugin 0.14.0",
+ "unifyterm-plugin",
  "ut-plugin-kit",
 ]
 
 [[package]]
 name = "unifyterm-history"
-version = "0.14.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.14.0#1c6ba283d6f16ff6bc4467da9b6e5a949b5aaa25"
-dependencies = [
- "anyhow",
- "dirs",
- "regex",
- "rusqlite",
-]
-
-[[package]]
-name = "unifyterm-history"
-version = "0.16.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.16.0#7c1b77e4cc6833cfdf76f55664b9d0d5a005eba7"
-dependencies = [
- "anyhow",
- "dirs",
- "regex",
- "rusqlite",
-]
-
-[[package]]
-name = "unifyterm-history"
-version = "0.17.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.17.0#6515754b781004ba7bf7dc63a89ea31ec4d3abb8"
+version = "0.19.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.19.0#80b8372d2129a86ded84b52b2c7dcf14c8fd38db"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2401,76 +2379,30 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "unifyterm-plugin 0.14.0",
- "unifyterm-secrets 0.14.0",
+ "unifyterm-plugin",
+ "unifyterm-secrets",
  "ut-plugin-kit",
 ]
 
 [[package]]
 name = "unifyterm-plugin"
-version = "0.14.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.14.0#1c6ba283d6f16ff6bc4467da9b6e5a949b5aaa25"
+version = "0.19.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.19.0#80b8372d2129a86ded84b52b2c7dcf14c8fd38db"
 dependencies = [
  "anyhow",
  "serde",
  "serde_json",
  "sha2",
  "sys-locale",
- "unifyterm-process 0.14.0",
- "unifyterm-secrets 0.14.0",
- "ureq",
-]
-
-[[package]]
-name = "unifyterm-plugin"
-version = "0.16.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.16.0#7c1b77e4cc6833cfdf76f55664b9d0d5a005eba7"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "sha2",
- "sys-locale",
- "unifyterm-process 0.16.0",
- "unifyterm-secrets 0.16.0",
- "ureq",
-]
-
-[[package]]
-name = "unifyterm-plugin"
-version = "0.17.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.17.0#6515754b781004ba7bf7dc63a89ea31ec4d3abb8"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "sha2",
- "sys-locale",
- "unifyterm-process 0.17.0",
- "unifyterm-secrets 0.17.0",
+ "unifyterm-process",
+ "unifyterm-secrets",
  "ureq",
 ]
 
 [[package]]
 name = "unifyterm-process"
-version = "0.14.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.14.0#1c6ba283d6f16ff6bc4467da9b6e5a949b5aaa25"
-dependencies = [
- "log",
-]
-
-[[package]]
-name = "unifyterm-process"
-version = "0.16.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.16.0#7c1b77e4cc6833cfdf76f55664b9d0d5a005eba7"
-dependencies = [
- "log",
-]
-
-[[package]]
-name = "unifyterm-process"
-version = "0.17.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.17.0#6515754b781004ba7bf7dc63a89ea31ec4d3abb8"
+version = "0.19.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.19.0#80b8372d2129a86ded84b52b2c7dcf14c8fd38db"
 dependencies = [
  "log",
 ]
@@ -2484,7 +2416,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tempfile",
- "unifyterm-plugin 0.16.0",
+ "unifyterm-plugin",
  "ut-plugin-kit",
 ]
 
@@ -2499,14 +2431,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "unifyterm-plugin 0.14.0",
+ "unifyterm-plugin",
  "ut-plugin-kit",
 ]
 
 [[package]]
 name = "unifyterm-secrets"
-version = "0.14.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.14.0#1c6ba283d6f16ff6bc4467da9b6e5a949b5aaa25"
+version = "0.19.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.19.0#80b8372d2129a86ded84b52b2c7dcf14c8fd38db"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2515,40 +2447,8 @@ dependencies = [
  "getrandom 0.4.3",
  "keyring",
  "rusqlite",
- "unifyterm-history 0.14.0",
- "unifyterm-process 0.14.0",
-]
-
-[[package]]
-name = "unifyterm-secrets"
-version = "0.16.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.16.0#7c1b77e4cc6833cfdf76f55664b9d0d5a005eba7"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "blake3",
- "chacha20poly1305",
- "getrandom 0.4.3",
- "keyring",
- "rusqlite",
- "unifyterm-history 0.16.0",
- "unifyterm-process 0.16.0",
-]
-
-[[package]]
-name = "unifyterm-secrets"
-version = "0.17.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.17.0#6515754b781004ba7bf7dc63a89ea31ec4d3abb8"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "blake3",
- "chacha20poly1305",
- "getrandom 0.4.3",
- "keyring",
- "rusqlite",
- "unifyterm-history 0.17.0",
- "unifyterm-process 0.17.0",
+ "unifyterm-history",
+ "unifyterm-process",
 ]
 
 [[package]]

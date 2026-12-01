@@ -188,8 +188,10 @@ impl GitHub {
                  "place": "side", "keys": ["ctrl-alt-g"]},
                 {"id": PRS, "kind": "inbox", "title": words.prs, "place": "side"}
             ],
+            // UnifyTerm's inbox takes c itself (something new) in every part of the view, so the
+            // comment is on C (unifyterm_plugin::keys says which keys are free; the tests ask it).
             "actions": [
-                {"id": "comment", "title": words.comment, "key": "c", "on": "thread", "sends": true,
+                {"id": "comment", "title": words.comment, "key": "C", "on": "thread", "sends": true,
                  "confirm": words.comment_confirm, "input": "compose"},
                 {"id": "approve", "title": words.approve, "key": "a", "on": "thread", "sends": true,
                  "confirm": words.approve_confirm},

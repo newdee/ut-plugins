@@ -212,8 +212,12 @@ fn the_host_takes_it_whole_in_either_language() {
     let fixture = Fixture::new(&world());
     let client = fixture.start("zh-CN");
     let manifest = &client.manifest;
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     assert_eq!(
-        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        clashes,
         Vec::<String>::new(),
         "every action's key reaches it"
     );
@@ -587,6 +591,7 @@ fn refresh_in_the_calendar_reads_it_again() {
             item: None,
             message: None,
             form: None,
+            items: None,
             compose: None,
         })
         .expect("done");
@@ -807,6 +812,7 @@ fn the_demo_world_shows_its_chats_of_today_and_keeps_a_reply() {
             item: Some("oc_demo_wang".into()),
             message: None,
             form: None,
+            items: None,
             compose: Some(Compose {
                 body: "可以，10 点半见".into(),
                 ..Compose::default()
@@ -837,6 +843,7 @@ fn a_reply_goes_on_standard_input_word_for_word() {
             item: Some("oc_lin".into()),
             message: None,
             form: None,
+            items: None,
             compose: Some(Compose {
                 body: body.into(),
                 ..Compose::default()
@@ -872,6 +879,7 @@ fn a_reply_goes_on_standard_input_word_for_word() {
         item: Some("oc_lin".into()),
         message: None,
         form: None,
+        items: None,
         compose: Some(Compose {
             body: "  \n".into(),
             ..Compose::default()
@@ -1049,6 +1057,7 @@ fn reply(client: &mut Client, body: &str) -> Result<String, String> {
             item: Some("oc_lin".into()),
             message: None,
             form: None,
+            items: None,
             compose: Some(Compose {
                 body: body.into(),
                 ..Compose::default()

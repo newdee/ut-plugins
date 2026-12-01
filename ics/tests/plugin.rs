@@ -278,8 +278,12 @@ fn a_week_holds_the_repeats_the_answers_and_the_whole_days() {
     let mut client = fixture.start();
     let manifest = client.manifest.clone();
     assert_eq!(manifest.views[0].filters, ["Work"]);
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     assert_eq!(
-        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        clashes,
         Vec::<String>::new(),
         "every action's key reaches it"
     );
@@ -374,6 +378,15 @@ fn a_calendar_added_keeps_its_link_sealed_and_can_be_removed() {
         .map(|a| a.id.clone())
         .collect();
     assert_eq!(actions, ["refresh", "add", "remove"]);
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        clashes,
+        Vec::<String>::new(),
+        "remove is offered only now: its key reaches it too"
+    );
     assert!(
         titles(&week(&mut client, None).expect("listed")).contains(&"Dinner"),
         "shown at once from what was kept"

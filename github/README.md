@@ -60,7 +60,7 @@ UnifyTerm's `[plugins.github] proxy` reaches gh as `HTTPS_PROXY`.
 | Notifications (`inbox`) | Your notifications, newest first, read and unread. Filters: All, Unread, Review (a review asked of you), Mentioned, Assigned. Search looks in titles and repositories. It also stands in the side column. |
 | Open a notification | A pull request: its description (the template's comments left out), branches and size, comments and reviews in time order, and its checks. An issue: its description and comments. A release, a discussion or a check suite: its title and its page. Opening an unread one marks it read here and on GitHub (`mark_read = false`: only here). |
 | My PRs (`prs`) | Your open pull requests, lately changed first, each with its checks (pass, fail, running), where its reviews stand (changes asked by any reviewer, else approved by any; not GitHub's own decision, which also weighs the branch's rules) and whether it is a draft. It stands in the side column too. |
-| `c` Comment | Posts what you wrote on the pull request or issue, as you, after you confirm. |
+| `C` Comment | Posts what you wrote on the pull request or issue, as you, after you confirm. |
 | `a` Approve | Approves the pull request, as you, after you confirm. |
 | `r` Rerun failed checks | Reruns the failed, timed-out and cancelled workflow runs of the pull request's newest commit, after you confirm. |
 | `o` Open | Opens the item's page in your browser. |
@@ -106,4 +106,4 @@ line of the tool's own; what the text says is still the writer's.
 ## Tests
 
 `cargo test -p unifyterm-github` runs the plugin as UnifyTerm 0.14 runs it (UnifyTerm's own client,
-`unifyterm-plugin` at the tag `v0.14.0`), with a pretend gh (`examples/fake_gh.rs`).
+`unifyterm-plugin` at the tag `v0.19.0`), with a pretend gh (`examples/fake_gh.rs`).

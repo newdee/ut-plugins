@@ -150,8 +150,12 @@ fn unifyterm_0_16_charts_the_machine_and_a_process_beside_it() {
     let busy = Spin::start("busy", "ut-procs-test-chart");
     let mut client = start_as(StartedFor::Window, "0.16.0");
     let manifest = client.manifest.clone();
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     assert_eq!(
-        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&manifest).expect("as JSON")),
+        clashes,
         Vec::<String>::new(),
         "every action's key reaches it"
     );
@@ -317,8 +321,12 @@ fn the_processes_are_a_table_the_busiest_first() {
     let mut client = start(StartedFor::Window);
     let manifest = client.manifest.clone();
     let view = &manifest.views[0];
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     assert_eq!(
-        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        clashes,
         Vec::<String>::new(),
         "every action's key reaches it"
     );
