@@ -5,27 +5,27 @@
       "name": "docker",
       "title": "Docker",
       "description": "Docker containers as a table, their logs, a shell in a tab, in UnifyTerm 0.15, through the docker command",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/docker",
       "needs": [
         "docker"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "056a374cc7bab84bd1da347cd88014c7d17c106cf984b2be15742dde815c98e0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.1/unifyterm-docker-0.1.1-x86_64-unknown-linux-musl",
+          "sha256": "03c50635002f63c31730787db708ae746f33104367397d38a6d7b7db74c6b848"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-aarch64-apple-darwin",
-          "sha256": "396c9781dab1441051fc138d02e0f45575dd2d2efd76838bda8ed7347a005e2b"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.1/unifyterm-docker-0.1.1-aarch64-apple-darwin",
+          "sha256": "77233a2c89ddecbd86f655647e53a68f71bd626ee62f088453d9137a541a6f46"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-x86_64-apple-darwin",
-          "sha256": "cf0970119fce2383ebf60e88482e3f81120f743e6dd76358a68cf01179fdde4e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.1/unifyterm-docker-0.1.1-x86_64-apple-darwin",
+          "sha256": "1b036f2b00844730f7aa750137e48d4ac7a9bec056a2e7878f88b10790d5c9a4"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "bb1c6eedf2f8be96e1754a70c3faf60d456f4c61e246d64bceba2be4a73ea794"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.1/unifyterm-docker-0.1.1-x86_64-pc-windows-msvc.exe",
+          "sha256": "80902a3b576777075c789836a7a980c8818d1b94c5755fe127aaabca094557a0"
         }
       }
     },
