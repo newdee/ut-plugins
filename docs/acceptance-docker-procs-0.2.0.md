@@ -93,3 +93,6 @@ UnifyTerm 0.17.0 added a view's `opened`: `"from-item"` views are opened only fr
 |---|---|---|---|
 | 1 | Code and documents | None. The change is the field, its comments and the README's Logs row; the log's title (the container's name) is what 0.17 shows as "Logs · <name>"; the test of a log opened with no container stays, for 0.15 and 0.16. Full tests pass: kit 17, docker 12 + 14, procs 6 + 6, feishu 31 + 33, github 12 + 14, ics 10 + 9, rss 6 + 12, xtask 9 | Yes (1) |
 | 2 | Mechanisms alive | None. 2 mutations, 2 caught: the field left out (the test asserts Logs is `from-item` and not listed), and a way 0.17 does not know (its manifest check says so, and every test asserts it says nothing) | Yes (2) |
+| 3 | Other systems | None. CI on 60a152e (Rust 1.100.1): fmt, clippy with `-D warnings` and the full tests pass on Windows (195 s), macOS (150 s) and Ubuntu (102 s) at the first try | Yes (3) |
+
+Rounds 1, 2 and 3 found nothing, one after another: docker 0.2.1 accepted. The unifyterm pane agreed the fallback stays (its message #48).
