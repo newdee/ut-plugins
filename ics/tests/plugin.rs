@@ -641,3 +641,42 @@ fn the_same_calendars_give_the_same_answers_byte_for_byte() {
     assert_eq!(runs[0], runs[1]);
     assert_eq!(runs[1], runs[2]);
 }
+
+#[test]
+fn a_run_for_tools_reads_the_calendars_again_after_a_round() {
+    let fixture = Fixture::new();
+    let mut settings = fixture.settings();
+    settings["poll_seconds"] = json!(1);
+    let (mut client, _) = fixture.start_with(&settings, StartedFor::Tools);
+    let tool = |client: &mut Client| {
+        let done = client
+            .call::<CallTool>(&ToolCallParams {
+                name: "calendar_events".into(),
+                arguments: json!({"from": monday().format("%Y-%m-%d").to_string(), "days": 7}),
+            })
+            .expect("answered");
+        done.content
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect::<String>()
+    };
+    assert!(!tool(&mut client).contains("Planning"));
+    assert!(!tool(&mut client).contains("Planning"));
+    assert_eq!(
+        fixture.server.hits("/work.ics"),
+        1,
+        "within a round: not fetched again"
+    );
+    let day = stamp(monday() + chrono::Duration::days(4));
+    let changed = work().replace(
+        "END:VCALENDAR",
+        &format!("BEGIN:VEVENT\r\nUID:plan\r\nSUMMARY:Planning\r\nDTSTART:{day}T100000\r\nDTEND:{day}T110000\r\nEND:VEVENT\r\nEND:VCALENDAR"),
+    );
+    fixture.server.set("/work.ics", 200, &changed);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(
+        tool(&mut client).contains("Planning"),
+        "read again after a round"
+    );
+    client.shutdown();
+}

@@ -46,7 +46,8 @@ pub struct State {
     pub version: Option<String>,
     pub cores: u32,
     pub failed: Option<String>,
-    pub read: bool,
+    /// When it was last read (a failure too).
+    pub read_at: Option<Instant>,
 }
 
 /// A log being followed: what ends it (its lines are read by its own thread).
@@ -68,6 +69,8 @@ pub struct Plugin {
     streams_made: AtomicU64,
     action_within: Duration,
     wake: Mutex<Option<Sender<()>>>,
+    /// The rounds run (a window's run): what is kept is kept fresh by them.
+    watching: AtomicBool,
 }
 
 impl Plugin {
@@ -95,6 +98,7 @@ impl Plugin {
             streams_made: AtomicU64::new(0),
             action_within: hello.action_within(),
             wake: Mutex::new(None),
+            watching: AtomicBool::new(false),
         }
     }
 
@@ -169,9 +173,13 @@ impl Plugin {
         }
     }
 
-    /// What is kept, read now when nothing is (a run for tools, or before the first round).
+    /// What is kept, read now when nothing is, or when it is older than a round and no round
+    /// comes by itself (a run for tools has none: what it read once would stay as it was).
     pub fn fresh(&self) -> Result<()> {
-        if self.state().read {
+        let read_at = self.state().read_at;
+        let fresh = read_at
+            .is_some_and(|at| self.watching.load(Ordering::Relaxed) || at.elapsed() < READ_EVERY);
+        if fresh {
             return Ok(());
         }
         self.read_now(ASKED_WITHIN)
@@ -199,14 +207,21 @@ impl Plugin {
                     state.version = Some(version);
                     state.cores = cores;
                 }
+                // The usage of containers no longer there is let go (a machine that makes and
+                // removes containers all day would keep them all).
+                let present: std::collections::HashSet<String> = found
+                    .iter()
+                    .map(|container| container.short_id().to_owned())
+                    .collect();
+                state.usage.retain(|id, _| present.contains(id));
                 state.containers = found;
                 state.failed = None;
-                state.read = true;
+                state.read_at = Some(Instant::now());
                 Ok(())
             }
             Err(error) => {
                 state.failed = Some(format!("{error:#}"));
-                state.read = true;
+                state.read_at = Some(Instant::now());
                 Err(error)
             }
         }
@@ -279,7 +294,13 @@ impl Plugin {
         self.state()
             .containers
             .iter()
-            .find(|container| container.id == id || container.name == id)
+            // By its id, its short id (12 or more of its first characters, as the tools give
+            // it), or its name.
+            .find(|container| {
+                container.id == id
+                    || container.name == id
+                    || (id.len() >= 12 && container.id.starts_with(id))
+            })
             .cloned()
             .with_context(|| format!("{}: {id}", self.words.no_container))
     }
@@ -668,6 +689,7 @@ impl rpc::Plugin for Shared {
     fn start(self: Arc<Self>) {
         let (wake, woken) = std::sync::mpsc::channel();
         *self.0.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        self.0.watching.store(true, Ordering::Relaxed);
         let plugin = Arc::clone(&self.0);
         std::thread::spawn(move || plugin.watch(&woken));
     }

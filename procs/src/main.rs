@@ -10,9 +10,10 @@ mod sample;
 mod tools;
 mod words;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use chrono::{Local, TimeZone as _};
@@ -39,8 +40,11 @@ pub struct Plugin {
     refresh: u64,
     /// The sampler, or why the system cannot be read.
     pub sampler: std::result::Result<Mutex<Sampler>, String>,
-    pub last: Mutex<Option<Sample>>,
+    /// The newest sample, and when it was taken.
+    pub last: Mutex<Option<(Instant, Sample)>>,
     wake: Mutex<Option<Sender<()>>>,
+    /// Samples are taken by themselves (a window's run): the newest is always fresh enough.
+    watching: AtomicBool,
 }
 
 impl Plugin {
@@ -52,6 +56,7 @@ impl Plugin {
             sampler: Sampler::new().map(Mutex::new),
             last: Mutex::new(None),
             wake: Mutex::new(None),
+            watching: AtomicBool::new(false),
         }
     }
 
@@ -64,19 +69,30 @@ impl Plugin {
     }
 
     /// The newest sample; one taken now (in two looks) when none is kept.
+    /// Where no samples are taken by themselves (a run for tools), one older than `refresh` is
+    /// taken again: what was read once would stay as it was.
     pub fn sample(&self) -> Result<Sample> {
-        if let Some(sample) = self
+        let every = Duration::from_secs(self.refresh);
+        let kept = self
             .last
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+            .clone();
+        if let Some((at, sample)) = &kept
+            && (self.watching.load(Ordering::Relaxed) || at.elapsed() < every)
         {
-            return Ok(sample);
+            return Ok(sample.clone());
         }
-        self.sampler()?.sample();
-        std::thread::sleep(SECOND_LOOK);
-        let sample = self.sampler()?.sample();
-        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(sample.clone());
+        let mut sampler = self.sampler()?;
+        // A process's CPU needs two looks: the run's first sample is taken twice.
+        if kept.is_none() {
+            sampler.sample();
+            std::thread::sleep(SECOND_LOOK);
+        }
+        let sample = sampler.sample();
+        drop(sampler);
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((Instant::now(), sample.clone()));
         Ok(sample)
     }
 
@@ -310,7 +326,8 @@ impl Plugin {
                 ),
                 "fine",
             );
-            *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(sample);
+            *self.last.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some((Instant::now(), sample));
             match woken.recv_timeout(every) {
                 Ok(()) => std::thread::sleep(SECOND_LOOK),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -354,6 +371,7 @@ impl rpc::Plugin for Plugin {
     fn start(self: Arc<Self>) {
         let (wake, woken) = std::sync::mpsc::channel();
         *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        self.watching.store(true, Ordering::Relaxed);
         std::thread::spawn(move || self.watch(&woken));
     }
 }

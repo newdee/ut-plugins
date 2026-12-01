@@ -83,6 +83,8 @@ pub struct Rss {
     /// The same, for what is fetched while UnifyTerm waits (a tool's call).
     quick: std::result::Result<Fetcher, String>,
     wake: Mutex<Option<Sender<()>>>,
+    /// When a run for tools last read the feeds itself.
+    pub fetched_at: Mutex<Option<std::time::Instant>>,
 }
 
 /// What one feed's fetch gave: its title, articles and marks, or nothing new (304).
@@ -116,6 +118,7 @@ impl Rss {
             quick: Fetcher::new(QUICK_WITHIN, FEED_MOST, USER_AGENT, hello.proxy.as_deref())
                 .map_err(|error| format!("{error:#}")),
             wake: Mutex::new(None),
+            fetched_at: Mutex::new(None),
         }
     }
 

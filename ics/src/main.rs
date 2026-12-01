@@ -498,7 +498,9 @@ impl Ics {
                 continue;
             };
             match got {
-                Ok(Got::Same) => {}
+                // Nothing new: the copy kept is as fresh as a read now (its marks written again,
+                // so a run for tools knows).
+                Ok(Got::Same) => self.keep_marks(&name),
                 Ok(Got::New { body, marks }) => {
                     let text = String::from_utf8_lossy(&body).into_owned();
                     if !text.contains("BEGIN:VCALENDAR") {
@@ -530,6 +532,40 @@ impl Ics {
             }
         }
         (failed, first)
+    }
+
+    /// The marks of the copy kept of a calendar, written again: the copy is as new as now.
+    fn keep_marks(&self, name: &str) {
+        let Some(dir) = &self.folder else { return };
+        let marks = self.loaded().get(name).map(|kept| kept.marks.clone());
+        if let Some(marks) = marks {
+            let base = dir.join("cache").join(cache_name(name));
+            let _ = ut_plugin_kit::state::save(&base.with_extension("json"), &CacheMarks { marks });
+        }
+    }
+
+    /// How long ago the oldest copy kept of a calendar was read (none: one has no copy).
+    pub fn kept_age(&self) -> Option<Duration> {
+        let dir = self.folder.as_ref()?;
+        let names: Vec<String> = self.cals().iter().map(|cal| cal.name.clone()).collect();
+        let mut oldest = Duration::ZERO;
+        for name in names {
+            let marks = dir
+                .join("cache")
+                .join(cache_name(&name))
+                .with_extension("json");
+            let age = std::fs::metadata(marks)
+                .and_then(|meta| meta.modified())
+                .ok()?
+                .elapsed()
+                .ok()?;
+            oldest = oldest.max(age);
+        }
+        Some(oldest)
+    }
+
+    pub fn poll(&self) -> Duration {
+        self.poll
     }
 
     fn keep_file(&self, name: &str, text: &str, marks: &Marks) {

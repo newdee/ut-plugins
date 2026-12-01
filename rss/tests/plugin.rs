@@ -756,3 +756,54 @@ fn the_same_feeds_give_the_same_answers_byte_for_byte() {
     assert_eq!(runs[0], runs[1]);
     assert_eq!(runs[1], runs[2]);
 }
+
+#[test]
+fn a_run_for_tools_reads_the_feeds_again_after_a_round() {
+    let fixture = Fixture::new();
+    let mut client = fixture.start_with(
+        &json!({"feeds": fixture.feeds(), "poll_seconds": 1}),
+        StartedFor::Tools,
+        None,
+    );
+    let tool = |client: &mut Client| {
+        let done = client
+            .call::<CallTool>(&ToolCallParams {
+                name: "articles".into(),
+                arguments: json!({}),
+            })
+            .expect("answered");
+        done.content
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect::<String>()
+    };
+    assert!(!tool(&mut client).contains("Brand new"));
+    let hits = fixture.server.asked_for("/news").len();
+    assert!(
+        !tool(&mut client).contains("Brand new"),
+        "within a round: kept"
+    );
+    assert_eq!(
+        fixture.server.asked_for("/news").len(),
+        hits,
+        "within a round: not fetched again"
+    );
+    fixture.server.set(
+        "/news",
+        200,
+        &rss(
+            "News",
+            &[
+                item("n9", "Brand new", "Tue, 01 Dec 2026 12:00:00 GMT", "x"),
+                item("n1", "Release out", "Mon, 30 Nov 2026 08:00:00 GMT", "y"),
+            ],
+        ),
+        None,
+    );
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(
+        tool(&mut client).contains("Brand new"),
+        "read again after a round"
+    );
+    client.shutdown();
+}

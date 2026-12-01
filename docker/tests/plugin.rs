@@ -676,3 +676,51 @@ fn the_same_containers_give_the_same_rows_and_details_byte_for_byte() {
     assert_eq!(runs[0], runs[1]);
     assert_eq!(runs[1], runs[2]);
 }
+
+#[test]
+fn a_run_for_tools_reads_again_and_takes_the_short_ids_it_gives() {
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start_with(StartedFor::Tools);
+    let tool = |client: &mut Client, name: &str, arguments: Value| {
+        let done = client
+            .call::<CallTool>(&ToolCallParams {
+                name: name.into(),
+                arguments,
+            })
+            .expect("answered");
+        (
+            done.content
+                .iter()
+                .map(|piece| piece.text.as_str())
+                .collect::<String>(),
+            done.is_error,
+        )
+    };
+    let (logs, failed) = tool(&mut client, "logs", json!({"container": "a1a1a1a1a1a1"}));
+    assert!(
+        !failed && logs.contains("ERROR connect"),
+        "the short id the list gives: {logs}"
+    );
+    let (first, _) = tool(&mut client, "containers", json!({"all": true}));
+    assert_eq!(first.lines().count(), 4);
+    let mut world = fixture.world();
+    world["containers"]
+        .as_array_mut()
+        .expect("rows")
+        .push(container(
+            "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+            "new-one",
+            "busybox",
+            "running",
+            None,
+            None,
+        ));
+    fixture.set_world(&world);
+    std::thread::sleep(Duration::from_millis(3200));
+    let (later, _) = tool(&mut client, "containers", json!({"all": true}));
+    assert!(
+        later.contains("new-one"),
+        "read again, not kept as it was: {later}"
+    );
+    client.shutdown();
+}

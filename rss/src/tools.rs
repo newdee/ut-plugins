@@ -55,15 +55,33 @@ fn fresh(plugin: &Rss) -> anyhow::Result<()> {
     if plugin.sources.is_empty() {
         anyhow::bail!("{}", plugin.words.no_feeds);
     }
+    let poll = plugin.settings.poll;
     if let Some(dir) = plugin.folder() {
-        let feeds: Feeds = ut_plugin_kit::state::load(&dir.join("feeds.json"));
+        let file = dir.join("feeds.json");
+        let feeds: Feeds = ut_plugin_kit::state::load(&file);
         let read: Read = ut_plugin_kit::state::load(&dir.join("marks.json"));
+        // Written by the window's run within a round: as fresh as that run keeps it.
+        let written_lately = std::fs::metadata(&file)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age < poll);
         if !feeds.is_empty() {
             *plugin.feeds() = feeds;
             *plugin.read() = read;
+            if written_lately {
+                return Ok(());
+            }
         }
     }
-    if plugin.feeds().is_empty() {
+    // No window's run keeps them: read now, once a round at most (what was read once would stay
+    // as it was).
+    let lately = plugin
+        .fetched_at
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some_and(|at| at.elapsed() < poll);
+    if !lately || plugin.feeds().is_empty() {
         // Within UnifyTerm's wait: each feed has the time a question has, all at once.
         let fetched = plugin.fetch_all(true);
         let mut kept = plugin.feeds();
@@ -73,6 +91,10 @@ fn fresh(plugin: &Rss) -> anyhow::Result<()> {
                 feeds::merge(feed, title, articles, plugin.settings.keep);
             }
         }
+        *plugin
+            .fetched_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
     }
     Ok(())
 }

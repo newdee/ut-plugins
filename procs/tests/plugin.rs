@@ -338,3 +338,40 @@ impl Spin {
         false
     }
 }
+
+#[test]
+fn a_run_for_tools_samples_again() {
+    let mut client = start(StartedFor::Tools);
+    let call = |client: &mut Client| {
+        let done = client
+            .call::<CallTool>(&ToolCallParams {
+                name: "top".into(),
+                arguments: json!({"limit": 50, "by": "cpu"}),
+            })
+            .expect("answered");
+        done.content
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect::<String>()
+    };
+    let before = call(&mut client);
+    let spin = Spin::start("busy", "ut-procs-later");
+    std::thread::sleep(Duration::from_millis(2600));
+    let until = Instant::now() + WAIT;
+    loop {
+        let after = call(&mut client);
+        let found = after
+            .lines()
+            .any(|line| line.starts_with(&format!("{}  ", spin.pid())));
+        if found {
+            assert!(!before.contains(&format!("{}  ", spin.pid())));
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "the later process never shown: {after}"
+        );
+        std::thread::sleep(Duration::from_millis(1000));
+    }
+    client.shutdown();
+}
