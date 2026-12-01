@@ -45,6 +45,6 @@ ut plugin check -- /path/to/unifyterm-feishu-0.3.0-<target>
 ut plugin add feishu -- /path/to/unifyterm-feishu-0.3.0-<target>
 ```
 
-Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own reading of the protocol and a pretend lark-cli. Against the real Feishu: a week read before it is asked shows in under a millisecond, one not read before in 3.3 seconds; `ut plugin check` (UnifyTerm 0.13) shows both views and the tool. Not yet tested with real events: the calendar used for the test had none, so the events' shape follows lark-cli's source and Feishu's API schema.
+Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own reading of the protocol and a pretend lark-cli. Against the real Feishu: a week read before it is asked shows in under a millisecond, one not read before in 2.4 to 3.3 seconds (3 runs); `ut plugin check` (UnifyTerm 0.13) shows both views and the tool. Not yet tested with real events: the calendar used for the test had none, so the events' shape follows lark-cli's source and Feishu's API schema.
 
 Acceptance record: [`feishu/docs/acceptance-0.3.0.md`](https://github.com/newdee/ut-plugins/blob/feishu-v0.3.0/feishu/docs/acceptance-0.3.0.md).
