@@ -1,4 +1,4 @@
-//! The plugin as UnifyTerm 0.15 runs it, against this machine's real processes: the tests start
+//! The plugin as UnifyTerm 0.15 and 0.16 run it, against this machine's real processes: the tests start
 //! processes of their own (`examples/spin.rs`), find them in the table, and end them.
 
 use std::path::{Path, PathBuf};
@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
 use unifyterm_plugin::host::Host;
-use unifyterm_plugin::manifest::{ColumnKind, Place, ViewKind};
+use unifyterm_plugin::manifest::{ChartKind, ColumnKind, Place, ViewKind, YKind};
 use unifyterm_plugin::types::{
-    ActionRunParams, HostInfo, InitializeParams, ItemsListParams, Row, RowGetParams, StartedFor,
-    Tone, ToolCallParams,
+    ActionRunParams, HostInfo, InitializeParams, ItemsListParams, Row, RowGetParams, SeriesList,
+    SeriesListParams, StartedFor, Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, GetRow, ListRows, Notice, RunAction};
+use unifyterm_plugin::wire::{CallTool, GetRow, ListRows, ListSeries, Notice, RunAction};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -63,12 +63,17 @@ impl Drop for Spin {
 }
 
 fn start(started_for: StartedFor) -> Client {
+    start_as(started_for, "0.15.0")
+}
+
+/// Started by UnifyTerm `version` (0.16 draws charts).
+fn start_as(started_for: StartedFor, version: &str) -> Client {
     let folder = tempfile::tempdir().expect("a folder");
     let params = InitializeParams {
         protocol: unifyterm_plugin::PROTOCOL,
         host: HostInfo {
             name: "UnifyTerm".into(),
-            version: "0.15.0".into(),
+            version: version.into(),
             os: std::env::consts::OS.into(),
         },
         data_dir: folder.path().join("data"),
@@ -129,6 +134,181 @@ fn act(client: &mut Client, action: &str, items: &[String]) -> anyhow::Result<Op
         .map(|done| done.note)
 }
 
+fn series(client: &mut Client, view: &str, item: Option<&str>) -> SeriesList {
+    client
+        .call::<ListSeries>(&SeriesListParams {
+            view: view.into(),
+            item: item.map(str::to_owned),
+            ..SeriesListParams::default()
+        })
+        .expect("listed")
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_16_charts_the_machine_and_a_process_beside_it() {
+    let busy = Spin::start("busy", "ut-procs-test-chart");
+    let mut client = start_as(StartedFor::Window, "0.16.0");
+    let manifest = client.manifest.clone();
+    assert_eq!(
+        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&manifest).expect("as JSON")),
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
+    let cpu = manifest
+        .views
+        .iter()
+        .find(|view| view.id == "cpu")
+        .expect("a CPU chart");
+    let chart = cpu.chart.as_ref().expect("what it draws");
+    assert_eq!(
+        (cpu.kind, cpu.place),
+        (ViewKind::Chart, Place::Side),
+        "in the side column"
+    );
+    assert_eq!(
+        (chart.kind, chart.y.kind, chart.y.max),
+        (ChartKind::Line, YKind::Share, Some(1.0))
+    );
+    assert_eq!(chart.ranges, ["15m", "1h", "6h"]);
+    let memory = manifest
+        .views
+        .iter()
+        .find(|view| view.id == "memory")
+        .expect("a memory chart");
+    assert_eq!(memory.place, Place::Main);
+    assert_eq!(
+        memory.chart.as_ref().map(|chart| chart.y.kind),
+        Some(YKind::Bytes)
+    );
+    let keys: Vec<(&str, Option<&str>)> = manifest
+        .actions
+        .iter()
+        .map(|action| (action.id.as_str(), action.key.as_deref()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("end", Some("x")),
+            ("force", Some("X")),
+            ("cpu_chart", Some("c")),
+            ("memory_chart", Some("m"))
+        ]
+    );
+    for action in &manifest.actions {
+        assert_eq!(
+            action.views,
+            ["processes"],
+            "{}: only on the table, not the charts",
+            action.id
+        );
+    }
+
+    // The machine's CPU, a point a sample (every 2 s here).
+    let until = Instant::now() + WAIT;
+    let machine = loop {
+        let list = series(&mut client, "cpu", None);
+        if list
+            .series
+            .first()
+            .is_some_and(|series| series.points.len() >= 2)
+        {
+            break list;
+        }
+        assert!(Instant::now() < until, "too few points in time: {list:?}");
+        client.notices(Duration::from_millis(300));
+    };
+    assert_eq!(machine.series.len(), 1, "the machine's only");
+    assert_eq!(
+        (
+            machine.series[0].id.as_str(),
+            machine.series[0].title.as_str()
+        ),
+        ("machine", "This machine")
+    );
+    let points = &machine.series[0].points;
+    assert!(
+        points
+            .windows(2)
+            .all(|pair| pair[1][0] - pair[0][0] >= 1000.0),
+        "a sample apart: {points:?}"
+    );
+    assert!(points.iter().all(|point| (0.0..=1.0).contains(&point[1])));
+
+    // A process's chart from its row: its series before the machine's.
+    let row = row_of(&mut client, busy.pid());
+    let opened = client
+        .call::<RunAction>(&ActionRunParams {
+            action: "cpu_chart".into(),
+            view: "processes".into(),
+            item: Some(row.id.clone()),
+            ..ActionRunParams::default()
+        })
+        .expect("opened");
+    assert_eq!(
+        opened.open.map(|open| (open.view, open.item)),
+        Some(("cpu".into(), row.id.clone()))
+    );
+    let until = Instant::now() + WAIT;
+    let own = loop {
+        let own = series(&mut client, "cpu", Some(&row.id));
+        if own
+            .series
+            .first()
+            .is_some_and(|series| series.points.iter().any(|point| point[1] > 0.0))
+        {
+            break own;
+        }
+        assert!(Instant::now() < until, "no CPU seen: {own:?}");
+        client.notices(Duration::from_millis(300));
+    };
+    assert_eq!(own.series.len(), 2);
+    assert_eq!(own.series[0].id, row.id);
+    assert_eq!(
+        own.series[0].title,
+        format!(
+            "{} ({})",
+            row.cells["name"].as_str().expect("a name"),
+            busy.pid()
+        )
+    );
+    assert_eq!(own.series[1].id, "machine");
+    assert_ne!(own.series[0].color, own.series[1].color);
+    // What was told before that read's answer is kept by the client: not after it.
+    client.notices(Duration::ZERO);
+    let last = own.series[0].points.last().expect("a point")[0];
+    let memory = series(&mut client, "memory", Some(&row.id));
+    assert!(
+        memory.series[0].points.iter().all(|point| point[1] > 0.0),
+        "it uses memory"
+    );
+
+    // Opened, its new points are told with the machine's, each once.
+    let until = Instant::now() + WAIT;
+    let mut told: Vec<f64> = Vec::new();
+    while told.len() < 2 {
+        for notice in client.notices(Duration::from_millis(300)) {
+            if let Notice::ChartPoints(points) = notice
+                && points.view == "cpu"
+            {
+                assert_eq!(points.series[0].id, "machine");
+                if let Some(its) = points.series.iter().find(|series| series.id == row.id) {
+                    told.extend(its.points.iter().map(|point| point[0]));
+                }
+            }
+        }
+        assert!(Instant::now() < until, "not told in time: {told:?}");
+    }
+    assert!(
+        told.iter().all(|time| *time > last),
+        "none it had: {told:?} after {last}"
+    );
+    assert!(
+        told.windows(2).all(|pair| pair[1] > pair[0]),
+        "each once, in order: {told:?}"
+    );
+    client.shutdown();
+}
 #[test]
 #[allow(clippy::too_many_lines)]
 fn the_processes_are_a_table_the_busiest_first() {
@@ -138,8 +318,27 @@ fn the_processes_are_a_table_the_busiest_first() {
     let manifest = client.manifest.clone();
     let view = &manifest.views[0];
     assert_eq!(
+        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
+    assert_eq!(
         (view.kind, view.place, view.refresh, view.details),
         (ViewKind::Table, Place::Side, Some(2), true)
+    );
+    assert_eq!(
+        manifest.views.len(),
+        1,
+        "UnifyTerm 0.15 is offered no chart"
+    );
+    assert!(
+        client
+            .call::<ListSeries>(&SeriesListParams {
+                view: "cpu".into(),
+                ..SeriesListParams::default()
+            })
+            .is_err(),
+        "nor answers a chart's read"
     );
     let kinds: Vec<ColumnKind> = view.columns.iter().map(|column| column.kind).collect();
     assert_eq!(
@@ -369,7 +568,12 @@ fn a_run_for_tools_samples_again() {
             .lines()
             .any(|line| line.starts_with(&format!("{}  ", spin.pid())));
         if found {
-            assert!(!before.contains(&format!("{}  ", spin.pid())));
+            // By the line's start, as found: a pid is also part of a longer one.
+            assert!(
+                !before
+                    .lines()
+                    .any(|line| line.starts_with(&format!("{}  ", spin.pid())))
+            );
             break;
         }
         assert!(

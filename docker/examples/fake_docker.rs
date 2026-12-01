@@ -50,7 +50,12 @@ fn main() {
             );
         }
         ["ps", "-aq", "--no-trunc"] => {
-            for container in containers(&read_world(&dir)) {
+            // `"Unlisted": true`: not listed yet, though `stats` gives it (as docker may, between
+            // a container's start and the next list).
+            for container in containers(&read_world(&dir))
+                .into_iter()
+                .filter(|container| container["Unlisted"] != true)
+            {
                 println!("{}", container["Id"].as_str().unwrap_or_default());
             }
         }

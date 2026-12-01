@@ -278,6 +278,11 @@ fn a_week_holds_the_repeats_the_answers_and_the_whole_days() {
     let mut client = fixture.start();
     let manifest = client.manifest.clone();
     assert_eq!(manifest.views[0].filters, ["Work"]);
+    assert_eq!(
+        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
     let actions: Vec<&str> = manifest.actions.iter().map(|a| a.id.as_str()).collect();
     assert_eq!(actions, ["refresh", "add"], "nothing added here to remove");
     assert_eq!(manifest.tools.len(), 1);

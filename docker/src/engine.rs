@@ -243,8 +243,10 @@ pub fn usage_line(line: &str) -> Option<(String, Usage)> {
         .and_then(Value::as_str)?
         .trim()
         .trim_end_matches('%')
-        .parse()
-        .ok()?;
+        .parse::<f64>()
+        .ok()
+        // Rust reads `"NaN`" and `"inf`" as numbers: they are no reading.
+        .filter(|percent| percent.is_finite())?;
     let memory = json
         .get("MemUsage")
         .and_then(Value::as_str)?
@@ -492,6 +494,12 @@ mod tests {
         assert!((usage.cpu_percent - 152.5).abs() < 1e-9);
         assert_eq!(usage.memory, 412 * 1024 * 1024);
         assert_eq!(usage_line("--"), None);
+        for odd in ["NaN%", "inf%", "-inf%", "--"] {
+            let line = format!(
+                "{{\"ID\":\"3f9a2c71e0b4\",\"CPUPerc\":\"{odd}\",\"MemUsage\":\"1MiB / 2GiB\"}}"
+            );
+            assert_eq!(usage_line(&line), None, "{odd}: no reading");
+        }
     }
 
     #[test]

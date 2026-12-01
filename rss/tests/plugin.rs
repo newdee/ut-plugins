@@ -332,6 +332,11 @@ fn the_feeds_articles_are_listed_newest_first_and_unread() {
     let fixture = Fixture::new();
     let mut client = fixture.start();
     let filters = client.manifest.views[0].filters.clone();
+    assert_eq!(
+        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
     let host = format!("127.0.0.1:{}", fixture.server.port);
     assert_eq!(
         filters,

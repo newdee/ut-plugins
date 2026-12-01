@@ -116,15 +116,26 @@ impl Hello {
     /// waits 10 seconds for everything (and an unreadable version is taken as the older).
     #[must_use]
     pub fn action_within(&self) -> Duration {
+        if self.host_at_least(0, 11) {
+            ACTION_WITHIN
+        } else {
+            ASKED_WITHIN
+        }
+    }
+
+    /// UnifyTerm is `major.minor` or later (an unreadable version is taken as older): what a
+    /// later version draws (UnifyTerm 0.16's charts) is offered only to it.
+    #[must_use]
+    pub fn host_at_least(&self, major: u64, minor: u64) -> bool {
         let mut parts = self
             .host_version
             .trim()
             .split(['.', '-', '+'])
             .map(|part| part.parse::<u64>().ok());
-        match (parts.next().flatten(), parts.next().flatten()) {
-            (Some(major), Some(minor)) if (major, minor) >= (0, 11) => ACTION_WITHIN,
-            _ => ASKED_WITHIN,
-        }
+        matches!(
+            (parts.next().flatten(), parts.next().flatten()),
+            (Some(has_major), Some(has_minor)) if (has_major, has_minor) >= (major, minor)
+        )
     }
 
     /// A whole number from the settings, between `least` and `most`; `default` when absent or not
@@ -428,9 +439,84 @@ pub fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
         .with_context(|| format!("no {key}"))
 }
 
+/// The actions of `manifest` whose key never reaches them in a view they are for, each as
+/// "action key in view": UnifyTerm takes the key first there. UnifyTerm only says so in its list of
+/// keys, so a plugin's tests hold its manifest to this (none).
+#[must_use]
+pub fn keys_taken(manifest: &Value) -> Vec<String> {
+    let none = Vec::new();
+    let list = |key: &str| manifest.get(key).and_then(Value::as_array).unwrap_or(&none);
+    let mut taken = Vec::new();
+    for action in list("actions") {
+        let Some(key) = action.get("key").and_then(Value::as_str) else {
+            continue;
+        };
+        let only: Vec<&str> = action
+            .get("views")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        for view in list("views") {
+            let id = view.get("id").and_then(Value::as_str).unwrap_or_default();
+            let kind = view.get("kind").and_then(Value::as_str).unwrap_or_default();
+            if (only.is_empty() || only.contains(&id)) && key_taken(kind, key) {
+                let action = action.get("id").and_then(Value::as_str).unwrap_or_default();
+                taken.push(format!("{action} {key} in {id}"));
+            }
+        }
+    }
+    taken
+}
+
+/// Whether the key `key` of an action never reaches it in a view of `kind` (`table`, `log`,
+/// `chart`, `inbox`, `agenda`): UnifyTerm 0.16 takes it first, everywhere or in that kind of view
+/// (its `host_takes` and `key_taken`).
+fn key_taken(kind: &str, key: &str) -> bool {
+    let mut chars = key.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    let own: &[char] = match kind {
+        "table" => &['j', 'k', 'g', 'G', 's', 'S', ' '],
+        "log" => &[
+            ' ', 'G', 'g', 'n', 'N', 'f', 'v', 't', 'w', 'y', 'o', 'j', 'k',
+        ],
+        "chart" => &[
+            'h', 'l', 'H', 'L', 'g', 'G', 't', 'y', '-', '+', '=', '1', '2', '3', '4', '5', '6',
+            '7', '8', '9',
+        ],
+        _ => &[],
+    };
+    matches!(c, 'q' | '/' | '?' | 'f' | 'F' | 'h' | '1'..='4') || own.contains(&c)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unifyterm_s_own_keys_are_taken() {
+        assert!(key_taken("table", "k") && key_taken("table", "s") && key_taken("log", "n"));
+        assert!(key_taken("inbox", "q") && key_taken("agenda", "/") && key_taken("chart", "9"));
+        assert!(!key_taken("table", "x") && !key_taken("table", "l") && !key_taken("inbox", "s"));
+        assert!(
+            !key_taken("table", "rr"),
+            "not one key: UnifyTerm refuses it otherwise"
+        );
+        let manifest = json!({
+            "views": [{"id": "rows", "kind": "table"}, {"id": "cpu", "kind": "chart"}],
+            "actions": [{"id": "end", "key": "k"}, {"id": "up", "key": "l", "views": ["rows"]},
+                        {"id": "none"}, {"id": "zoom", "key": "l"}]
+        });
+        assert_eq!(
+            keys_taken(&manifest),
+            ["end k in rows", "zoom l in cpu"],
+            "no views: every view"
+        );
+        assert_eq!(keys_taken(&json!({})), Vec::<String>::new());
+    }
 
     #[test]
     fn the_hello_is_read_with_defaults() {
@@ -480,6 +566,13 @@ mod tests {
             Hello::read(&json!({"host": {"version": "0.10.2"}, "settings": {"locale": "zh"}}));
         assert_eq!(older.action_within(), ASKED_WITHIN);
         assert!(older.chinese(), "the settings' locale");
+        let at = |version: &str| Hello::read(&json!({"host": {"version": version}}));
+        assert!(at("0.16.0").host_at_least(0, 16));
+        assert!(at("1.2.3").host_at_least(0, 16), "a later major");
+        assert!(at("0.16.0-rc1").host_at_least(0, 16));
+        assert!(!at("0.15.9").host_at_least(0, 16));
+        assert!(!bare.host_at_least(0, 16), "unknown: older");
+        assert!(!at("x.y").host_at_least(0, 1));
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The plugin as UnifyTerm 0.15 runs it: started and spoken to by UnifyTerm's own client
-//! (`unifyterm-plugin` v0.15.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
+//! The plugin as UnifyTerm 0.15 and 0.16 run it: started and spoken to by UnifyTerm's own client
+//! (`unifyterm-plugin` v0.16.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -7,13 +7,15 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
 use unifyterm_plugin::host::Host;
-use unifyterm_plugin::manifest::{ColumnKind, ViewKind};
+use unifyterm_plugin::manifest::{ChartKind, ColumnKind, Place, ViewKind, YKind};
 use unifyterm_plugin::types::{
-    ActionDone, ActionRunParams, HostInfo, InitializeParams, ItemsListParams, Level,
-    LogCloseParams, LogLine, LogOpenParams, Row, RowGetParams, RowTone, StartedFor, Tone,
-    ToolCallParams,
+    ActionDone, ActionRunParams, Color, HostInfo, InitializeParams, ItemsListParams, Level,
+    LogCloseParams, LogLine, LogOpenParams, Row, RowGetParams, RowTone, SeriesList,
+    SeriesListParams, StartedFor, Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, CloseLog, GetRow, ListRows, Notice, OpenLog, RunAction};
+use unifyterm_plugin::wire::{
+    CallTool, CloseLog, GetRow, ListRows, ListSeries, Notice, OpenLog, RunAction,
+};
 
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -103,11 +105,16 @@ impl Fixture {
     }
 
     fn start_with(&self, started_for: StartedFor) -> Client {
+        self.start_as(started_for, "0.15.0")
+    }
+
+    /// Started by UnifyTerm ersion (0.16 draws charts).
+    fn start_as(&self, started_for: StartedFor, version: &str) -> Client {
         let params = InitializeParams {
             protocol: unifyterm_plugin::PROTOCOL,
             host: HostInfo {
                 name: "UnifyTerm".into(),
-                version: "0.15.0".into(),
+                version: version.into(),
                 os: std::env::consts::OS.into(),
             },
             data_dir: self.folder.path().join("data"),
@@ -277,12 +284,29 @@ fn open_log(
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn the_containers_are_a_table_with_their_usage_state_and_projects() {
     let fixture = Fixture::new(&world());
     let mut client = fixture.start();
     let manifest = client.manifest.clone();
     assert_eq!(manifest.views[0].kind, ViewKind::Table);
     assert_eq!(manifest.views[1].kind, ViewKind::Log);
+    assert_eq!(
+        manifest.views.len(),
+        2,
+        "UnifyTerm 0.15 is offered no chart"
+    );
+    assert!(
+        !manifest
+            .actions
+            .iter()
+            .any(|action| action.id.ends_with("_chart")),
+        "nor a key that opens one"
+    );
+    assert!(
+        series(&mut client, "cpu", None).is_err(),
+        "nor answers a chart's read"
+    );
     let kinds: Vec<ColumnKind> = manifest.views[0]
         .columns
         .iter()
@@ -367,6 +391,298 @@ fn the_containers_are_a_table_with_their_usage_state_and_projects() {
     assert_eq!(
         client.manifest.views[0].filters,
         ["Running", "All", "Stopped", "shop"]
+    );
+    client.shutdown();
+}
+
+fn series(client: &mut Client, view: &str, item: Option<&str>) -> anyhow::Result<SeriesList> {
+    client.call::<ListSeries>(&SeriesListParams {
+        view: view.into(),
+        item: item.map(str::to_owned),
+        ..SeriesListParams::default()
+    })
+}
+
+/// The chart once each of `ids` (short ids) has `least` points.
+fn series_with(client: &mut Client, view: &str, ids: &[&str], least: usize) -> SeriesList {
+    let until = Instant::now() + WAIT;
+    loop {
+        let list = series(client, view, None).expect("listed");
+        let full = ids.iter().all(|id| {
+            list.series
+                .iter()
+                .any(|series| series.id == *id && series.points.len() >= least)
+        });
+        if full {
+            // What was told before this read's answer is kept by the client: not after it.
+            client.notices(Duration::ZERO);
+            return list;
+        }
+        assert!(Instant::now() < until, "too few points in time: {list:?}");
+        client.notices(Duration::from_millis(200));
+    }
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss
+)]
+fn unifyterm_0_16_charts_each_container_s_cpu_and_memory_with_its_changes_marked() {
+    // Started 10 minutes ago (the world's own time may be later than now).
+    let mut first = world();
+    first["containers"][3]["State"]["StartedAt"] =
+        json!((chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339());
+    let fixture = Fixture::new(&first);
+    let mut client = fixture.start_as(StartedFor::Window, "0.16.0");
+    let manifest = client.manifest.clone();
+    assert_eq!(
+        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
+    let cpu = manifest
+        .views
+        .iter()
+        .find(|view| view.id == "cpu")
+        .expect("a CPU chart");
+    assert_eq!(cpu.kind, ViewKind::Chart);
+    assert_eq!(cpu.place, Place::Side, "in the side column");
+    let chart = cpu.chart.as_ref().expect("what it draws");
+    assert_eq!(
+        (chart.kind, chart.y.kind, chart.y.max),
+        (ChartKind::Line, YKind::Share, Some(1.0))
+    );
+    assert_eq!(chart.ranges, ["15m", "1h", "6h"]);
+    let memory = manifest
+        .views
+        .iter()
+        .find(|view| view.id == "memory")
+        .expect("a memory chart");
+    let chart = memory.chart.as_ref().expect("what it draws");
+    assert_eq!(memory.place, Place::Main, "not in the side column");
+    assert_eq!(
+        (chart.kind, chart.y.kind, chart.stacked),
+        (ChartKind::Area, YKind::Bytes, true)
+    );
+    let keys: Vec<(&str, Option<&str>)> = manifest
+        .actions
+        .iter()
+        .filter(|action| action.id.ends_with("_chart"))
+        .map(|action| (action.id.as_str(), action.key.as_deref()))
+        .collect();
+    assert_eq!(
+        keys,
+        [("cpu_chart", Some("c")), ("memory_chart", Some("m"))]
+    );
+    notices_until(&mut client, |n| !statuses(n, Tone::Fine).is_empty());
+
+    // Every running container a series, a point at most every 2 s, in time's order.
+    let running = ["a1a1a1a1a1a1", "d2d2d2d2d2d2", "f4f4f4f4f4f4"];
+    let list = series_with(&mut client, "cpu", &running, 2);
+    let titles: Vec<&str> = list
+        .series
+        .iter()
+        .map(|series| series.title.as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        ["grafana", "shop-api-1", "shop-db-1"],
+        "by name; none for a stopped one"
+    );
+    let api = &list.series[1];
+    assert!(
+        api.color.is_some(),
+        "a color of its own, the same in each chart"
+    );
+    for pair in api.points.windows(2) {
+        assert!(
+            pair[1][0] - pair[0][0] >= 2000.0,
+            "2 s apart at least: {:?}",
+            api.points
+        );
+    }
+    assert!(
+        api.points
+            .iter()
+            .all(|point| (point[1] - 0.38).abs() < 1e-9),
+        "152% of one core of 4"
+    );
+    let memory = series(&mut client, "memory", None).expect("listed");
+    let api_memory = memory
+        .series
+        .iter()
+        .find(|series| series.id == "a1a1a1a1a1a1")
+        .expect("its memory");
+    assert_eq!(api_memory.points[0][1], 412.0 * 1024.0 * 1024.0);
+    assert_eq!(api_memory.color, api.color, "one container, one color");
+
+    // One container's, by its whole id (as a row gives it): its series only, from a time.
+    let newest = api.points.last().expect("a point")[0];
+    let own = client
+        .call::<ListSeries>(&SeriesListParams {
+            view: "cpu".into(),
+            item: Some(API.into()),
+            from: Some(newest as i64),
+            ..SeriesListParams::default()
+        })
+        .expect("listed");
+    assert_eq!(own.series.len(), 1);
+    assert_eq!(own.series[0].id, "a1a1a1a1a1a1");
+    assert!(
+        own.series[0].points.iter().all(|point| point[0] >= newest),
+        "from the time asked"
+    );
+
+    // Read once, each container's new points are told as they come (docker stats gives them in
+    // the same millisecond: each is told, not the first for all), each once.
+    let told_of = |notices: &[Notice], id: &str| -> Vec<f64> {
+        notices
+            .iter()
+            .filter_map(|notice| match notice {
+                Notice::ChartPoints(points) if points.view == "cpu" => Some(points.series.clone()),
+                _ => None,
+            })
+            .flatten()
+            .filter(|series| series.id == id)
+            .flat_map(|series| series.points.into_iter().map(|point| point[0]))
+            .collect()
+    };
+    let told = notices_until(&mut client, |notices| {
+        running.iter().all(|id| told_of(notices, id).len() >= 2)
+    });
+    for id in running {
+        let times = told_of(&told, id);
+        assert!(
+            times.windows(2).all(|pair| pair[1] > pair[0]),
+            "{id}: each once, in order: {times:?}"
+        );
+    }
+    assert!(
+        told_of(&told, "a1a1a1a1a1a1")
+            .iter()
+            .all(|time| *time > newest),
+        "none its read gave"
+    );
+    assert!(
+        told.iter().all(|notice| !matches!(notice, Notice::ChartPoints(points) if points.view != "cpu" && points.view != "memory")),
+        "only its charts"
+    );
+
+    // The key on a row opens that container's chart.
+    let opened = act(&mut client, "memory_chart", API, None).expect("opened");
+    assert_eq!(
+        opened.open.map(|open| (open.view, open.item)),
+        Some(("memory".into(), API.into()))
+    );
+
+    // A stop and a restart seen are marked where they were.
+    let restarted = chrono::Utc::now() - chrono::Duration::seconds(30);
+    let mut changed = first.clone();
+    changed["containers"][0]["State"]["Status"] = json!("exited");
+    changed["containers"][3]["State"]["StartedAt"] = json!(restarted.to_rfc3339());
+    // And one made and started: its series is new to the charts read, so they are read again.
+    let cache = "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5";
+    let mut made = container(
+        cache,
+        "shop-cache-1",
+        "redis:7",
+        "running",
+        None,
+        Some("shop"),
+    );
+    made["State"]["StartedAt"] = json!(restarted.to_rfc3339());
+    changed["containers"]
+        .as_array_mut()
+        .expect("a list")
+        .push(made);
+    changed["stats"]["c5c5c5c5c5c5"] = json!({"cpu": "8.00%", "mem": "24MiB / 7.6GiB"});
+    // docker stats gives it before a list does: its series comes first by its id.
+    changed["containers"][4]["Unlisted"] = json!(true);
+    fixture.set_world(&changed);
+    act(&mut client, "refresh", API, None).expect("refreshed");
+    let until = Instant::now() + WAIT;
+    loop {
+        notices_until(&mut client, |notices| {
+            notices.iter().any(
+                |notice| matches!(notice, Notice::ViewChanged(changed) if changed.view == "cpu"),
+            )
+        });
+        let list = series(&mut client, "cpu", None).expect("listed");
+        if let Some(found) = list
+            .series
+            .iter()
+            .find(|series| series.id == "c5c5c5c5c5c5")
+        {
+            assert_eq!(found.title, "c5c5c5c5c5c5", "not listed yet: no name");
+            break;
+        }
+        assert!(Instant::now() < until, "not read again with it");
+    }
+    // Listed: its name comes with the next read, and the charts are read again.
+    changed["containers"][4]
+        .as_object_mut()
+        .expect("a container")
+        .remove("Unlisted");
+    fixture.set_world(&changed);
+    act(&mut client, "refresh", API, None).expect("refreshed");
+    // As UnifyTerm: read again at each change said, until the new one is there by its name.
+    let until = Instant::now() + WAIT;
+    let cache_series = loop {
+        notices_until(&mut client, |notices| {
+            notices.iter().any(
+                |notice| matches!(notice, Notice::ViewChanged(changed) if changed.view == "cpu"),
+            )
+        });
+        let list = series(&mut client, "cpu", None).expect("listed");
+        if let Some(found) = list
+            .series
+            .into_iter()
+            .find(|series| series.id == "c5c5c5c5c5c5")
+            && found.title == "shop-cache-1"
+        {
+            break found;
+        }
+        assert!(Instant::now() < until, "not read again with it by name");
+    };
+    assert_eq!(cache_series.title, "shop-cache-1");
+    assert!(
+        (cache_series.points[0][1] - 0.02).abs() < 1e-9,
+        "8% of one core of 4"
+    );
+    let until = Instant::now() + WAIT;
+    let marks = loop {
+        let marks = series(&mut client, "cpu", None).expect("listed").marks;
+        if marks.len() >= 3 {
+            break marks;
+        }
+        assert!(Instant::now() < until, "not marked in time: {marks:?}");
+        client.notices(Duration::from_millis(200));
+    };
+    let texts: Vec<&str> = marks.iter().map(|mark| mark.text.as_str()).collect();
+    assert!(
+        texts.contains(&"grafana stopped")
+            && texts.contains(&"shop-api-1 restarted")
+            && texts.contains(&"shop-cache-1 started"),
+        "{texts:?}"
+    );
+    let restart = marks
+        .iter()
+        .find(|mark| mark.text == "shop-api-1 restarted")
+        .expect("marked");
+    assert_eq!(
+        restart.x,
+        restarted.timestamp_millis() as f64,
+        "at the time it started again"
+    );
+    assert_eq!(restart.color, Some(Color::Yellow));
+    let own = series(&mut client, "cpu", Some(API)).expect("listed");
+    assert_eq!(own.marks.len(), 1, "a container's chart, its own marks");
+
+    assert!(
+        series(&mut client, "nothing", None).is_err(),
+        "no such chart"
     );
     client.shutdown();
 }
@@ -846,7 +1162,7 @@ fn live_read_only() {
         protocol: unifyterm_plugin::PROTOCOL,
         host: HostInfo {
             name: "UnifyTerm".into(),
-            version: "0.15.0".into(),
+            version: "0.16.0".into(),
             os: std::env::consts::OS.into(),
         },
         data_dir: folder.path().join("data"),
@@ -871,6 +1187,20 @@ fn live_read_only() {
     assert_ne!(statuses(&notices, Tone::Fine).len(), 0, "a status said");
     let all = rows(&mut client, Some("All"), None).expect("listed");
     eprintln!("{} containers", all.len());
+    for view in ["cpu", "memory"] {
+        let began = Instant::now();
+        let list = series(&mut client, view, None).expect("a chart read");
+        eprintln!(
+            "chart {view} in {:?}: {} series, {} points, {} marks",
+            began.elapsed(),
+            list.series.len(),
+            list.series
+                .iter()
+                .map(|series| series.points.len())
+                .sum::<usize>(),
+            list.marks.len()
+        );
+    }
     for row in &all {
         let cells: Vec<String> = ["state", "cpu", "memory", "ports", "started"]
             .iter()

@@ -213,6 +213,11 @@ fn the_host_takes_it_whole_in_either_language() {
     let client = fixture.start("zh-CN");
     let manifest = &client.manifest;
     assert_eq!(
+        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
+    assert_eq!(
         (
             manifest.name.as_str(),
             manifest.title.as_str(),

@@ -1,11 +1,13 @@
 //! UnifyTerm's process plugin: the machine's processes as a table (CPU, memory, user, when they
 //! started), the busiest first, each one's details beside it, and ending the processes marked
 //! (asked first). The table can stand in the side column, where the busiest show. It needs
-//! UnifyTerm 0.15 (tables) and nothing else: sysinfo reads Windows, macOS and Linux.
+//! UnifyTerm 0.15 (tables) and nothing else: sysinfo reads Windows, macOS and Linux. With
+//! UnifyTerm 0.16 the machine's CPU and memory are charts too, and each process's.
 //!
 //! The CPU column is a share of the whole machine (as Windows's Task Manager shows it); the
 //! details give it of one core too (as `top`).
 
+mod charts;
 mod sample;
 mod tools;
 mod words;
@@ -13,7 +15,7 @@ mod words;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use chrono::{Local, TimeZone as _};
@@ -21,6 +23,7 @@ use serde_json::{Value, json};
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::text::one_line;
 
+use crate::charts::Charts;
 use crate::sample::{End, Proc, Sample, Sampler};
 use crate::words::Words;
 
@@ -45,6 +48,9 @@ pub struct Plugin {
     wake: Mutex<Option<Sender<()>>>,
     /// Samples are taken by themselves (a window's run): the newest is always fresh enough.
     watching: AtomicBool,
+    /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
+    charted: bool,
+    charts: Mutex<Charts>,
 }
 
 impl Plugin {
@@ -57,7 +63,13 @@ impl Plugin {
             last: Mutex::new(None),
             wake: Mutex::new(None),
             watching: AtomicBool::new(false),
+            charted: hello.host_at_least(0, 16),
+            charts: Mutex::new(Charts::new(Words::of(hello.chinese()))),
         }
+    }
+
+    fn charts(&self) -> MutexGuard<'_, Charts> {
+        self.charts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn sampler(&self) -> Result<MutexGuard<'_, Sampler>> {
@@ -98,7 +110,7 @@ impl Plugin {
 
     fn manifest_of(&self) -> Value {
         let words = self.words;
-        json!({
+        let mut manifest = json!({
             "protocol": rpc::PROTOCOL,
             "name": "procs",
             "title": words.title,
@@ -118,21 +130,49 @@ impl Plugin {
                      {"id": "load", "title": words.load, "kind": "tag"}
                  ]}
             ],
+            // `k` is the table's own (up): `x` ends, as Docker's stops.
             "actions": [
-                {"id": "end", "title": words.end, "key": "k", "on": "item", "many": true,
-                 "confirm": words.end_confirm},
-                {"id": "force", "title": words.force, "key": "K", "on": "item", "many": true,
-                 "confirm": words.force_confirm}
+                {"id": "end", "title": words.end, "key": "x", "on": "item", "many": true,
+                 "views": [VIEW], "confirm": words.end_confirm},
+                {"id": "force", "title": words.force, "key": "X", "on": "item", "many": true,
+                 "views": [VIEW], "confirm": words.force_confirm}
             ],
             "tools": tools::offered(),
-        })
+        });
+        if self.charted {
+            if let Some(views) = manifest["views"].as_array_mut() {
+                views.extend(charts::views(words));
+            }
+            if let Some(actions) = manifest["actions"].as_array_mut() {
+                actions.extend([
+                    json!({"id": "cpu_chart", "title": words.cpu_curve, "key": "c", "on": "item",
+                           "views": [VIEW]}),
+                    json!({"id": "memory_chart", "title": words.memory_curve, "key": "m",
+                           "on": "item", "views": [VIEW]}),
+                ]);
+            }
+        }
+        manifest
     }
 
     /// A process's share of the whole machine's CPU.
     pub fn share(proc: &Proc, cores: usize) -> f64 {
-        #[allow(clippy::cast_precision_loss)]
-        let cores = cores.max(1) as f64;
-        (f64::from(proc.cpu_percent) / 100.0 / cores).clamp(0.0, 1.0)
+        share_of(proc.cpu_percent, cores)
+    }
+
+    /// `series/list`: the machine's series, and the process named beside it.
+    fn series(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if !self.charted || (view != charts::CPU && view != charts::MEMORY) {
+            bail!("no chart {view:?}");
+        }
+        let item = params
+            .get("item")
+            .and_then(Value::as_str)
+            .filter(|item| !item.is_empty());
+        let from = params.get("from").and_then(Value::as_i64);
+        let to = params.get("to").and_then(Value::as_i64);
+        Ok(self.charts().series(view, item, from, to))
     }
 
     fn rows(&self, params: &Value) -> Result<Value> {
@@ -286,6 +326,15 @@ impl Plugin {
         match rpc::text(params, "action")? {
             "end" => self.end(params, false),
             "force" => self.end(params, true),
+            chart @ ("cpu_chart" | "memory_chart") if self.charted => {
+                let (proc, _) = self.find(rpc::text(params, "item")?)?;
+                let view = if chart == "cpu_chart" {
+                    charts::CPU
+                } else {
+                    charts::MEMORY
+                };
+                Ok(json!({"open": {"view": view, "item": proc.id()}}))
+            }
             other => bail!("no action {other:?}"),
         }
     }
@@ -326,6 +375,16 @@ impl Plugin {
                 ),
                 "fine",
             );
+            if self.charted {
+                let told = {
+                    let mut charts = self.charts();
+                    charts.record(&sample, now_millis(), |cpu| share_of(cpu, sample.cores));
+                    charts.take_pending()
+                };
+                for points in told {
+                    self.peer.notify("chart/points", &points);
+                }
+            }
             *self.last.lock().unwrap_or_else(PoisonError::into_inner) =
                 Some((Instant::now(), sample));
             match woken.recv_timeout(every) {
@@ -336,6 +395,22 @@ impl Plugin {
             while woken.try_recv().is_ok() {}
         }
     }
+}
+
+/// A share of the whole machine's CPU, from a percentage of one core.
+fn share_of(cpu_percent: f32, cores: usize) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    let cores = cores.max(1) as f64;
+    (f64::from(cpu_percent) / 100.0 / cores).clamp(0.0, 1.0)
+}
+
+/// Milliseconds since 1970, as charts give time.
+fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 /// A size for reading.
@@ -363,6 +438,7 @@ impl rpc::Plugin for Plugin {
             "rows/list" => Ok(self.rows(params)?),
             "row/get" => Ok(self.row(params)?),
             "action/run" => Ok(self.action(params)?),
+            "series/list" => Ok(self.series(params)?),
             "tool/call" => Ok(tools::call(self, params)),
             other => Err(Refusal::no_method(other)),
         }

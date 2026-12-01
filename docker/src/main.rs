@@ -1,12 +1,14 @@
 //! UnifyTerm's Docker plugin: the containers as a table (state, CPU, memory, ports, when they
 //! started) with each one's details beside it, a container's output as a log that keeps coming,
 //! a shell in a container in a tab of its own, and restart, stop and start of the containers
-//! marked (each asked first). It needs UnifyTerm 0.15 (tables, logs, tabs).
+//! marked (each asked first). It needs UnifyTerm 0.15 (tables, logs, tabs); with UnifyTerm 0.16
+//! the containers' CPU and memory are charts too.
 //!
 //! It does all its work through the docker command, in its own context. The containers are read
 //! every few seconds in the background; their CPU and memory come from `docker stats` left
 //! running, so a table read never waits for a sample.
 
+mod charts;
 mod engine;
 mod tools;
 mod words;
@@ -16,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
@@ -24,6 +26,7 @@ use ut_plugin_kit::command::{Following, Printed, Program, Stopper};
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
 use ut_plugin_kit::text::one_line;
 
+use crate::charts::Charts;
 use crate::engine::{Container, Docker, Usage};
 use crate::words::Words;
 
@@ -73,6 +76,9 @@ pub struct Plugin {
     watching: AtomicBool,
     /// What ends `docker stats`, left running by the rounds.
     usage_feed: Mutex<Option<Stopper>>,
+    /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
+    charted: bool,
+    charts: Mutex<Charts>,
 }
 
 impl Plugin {
@@ -102,7 +108,13 @@ impl Plugin {
             wake: Mutex::new(None),
             watching: AtomicBool::new(false),
             usage_feed: Mutex::new(None),
+            charted: hello.host_at_least(0, 16),
+            charts: Mutex::new(Charts::default()),
         }
+    }
+
+    fn charts(&self) -> MutexGuard<'_, Charts> {
+        self.charts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn docker(&self) -> Result<&Docker> {
@@ -117,7 +129,7 @@ impl Plugin {
         let words = self.words;
         let mut filters: Vec<String> = words.filters.iter().map(|&word| word.to_owned()).collect();
         filters.extend(self.projects.iter().cloned());
-        json!({
+        let mut manifest = json!({
             "protocol": rpc::PROTOCOL,
             "name": "docker",
             "title": words.title,
@@ -150,7 +162,21 @@ impl Plugin {
                 {"id": "refresh", "title": words.refresh, "key": "R", "on": "view", "views": [CONTAINERS]}
             ],
             "tools": tools::offered(),
-        })
+        });
+        if self.charted {
+            if let Some(views) = manifest["views"].as_array_mut() {
+                views.extend(charts::views(words));
+            }
+            if let Some(actions) = manifest["actions"].as_array_mut() {
+                actions.extend([
+                    json!({"id": "cpu_chart", "title": words.cpu_curve, "key": "c", "on": "item",
+                           "views": [CONTAINERS]}),
+                    json!({"id": "memory_chart", "title": words.memory_curve, "key": "m",
+                           "on": "item", "views": [CONTAINERS]}),
+                ]);
+            }
+        }
+        manifest
     }
 
     /// The state word of a container, its tag color, and its row's tone.
@@ -210,10 +236,20 @@ impl Plugin {
                     state.version = Some(version);
                     state.cores = cores;
                 }
+                let renamed = self.charted && {
+                    let mut charts = self.charts();
+                    charts.notice(&state.containers, &found, now_millis(), self.words);
+                    charts.name(&found)
+                };
                 keep_usage_of(&mut state.usage, &found);
                 state.containers = found;
                 state.failed = None;
                 state.read_at = Some(Instant::now());
+                drop(state);
+                if renamed {
+                    self.peer.changed(charts::CPU, None);
+                    self.peer.changed(charts::MEMORY, None);
+                }
                 Ok(())
             }
             Err(error) => {
@@ -270,7 +306,7 @@ impl Plugin {
                     "ports": one_line(&container.ports.join(", ")),
                 });
                 if let Some(usage) = usage {
-                    cells["cpu"] = json!((usage.cpu_percent / 100.0 / cores).clamp(0.0, 1.0));
+                    cells["cpu"] = json!(share(usage.cpu_percent, cores));
                     cells["memory"] = json!(usage.memory);
                 }
                 if container.started > 0 {
@@ -345,6 +381,15 @@ impl Plugin {
             "logs" => {
                 let container = self.container(rpc::text(params, "item")?)?;
                 Ok(json!({"open": {"view": LOGS, "item": container.id}}))
+            }
+            chart @ ("cpu_chart" | "memory_chart") if self.charted => {
+                let container = self.container(rpc::text(params, "item")?)?;
+                let view = if chart == "cpu_chart" {
+                    charts::CPU
+                } else {
+                    charts::MEMORY
+                };
+                Ok(json!({"open": {"view": view, "item": container.id}}))
             }
             "exec" => {
                 let container = self.container(rpc::text(params, "item")?)?;
@@ -621,6 +666,9 @@ impl Plugin {
                 }
             }
             self.peer.changed(CONTAINERS, None);
+            if self.charted {
+                self.charts().forget_old(now_millis());
+            }
             match woken.recv_timeout(READ_EVERY) {
                 Ok(()) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -635,7 +683,42 @@ impl Plugin {
             match following.lines.recv() {
                 Ok(Printed::Out(line)) => {
                     if let Some((id, usage)) = engine::usage_line(&line) {
-                        self.state().usage.insert(id, usage);
+                        // Its container as last read, to name a new series at once.
+                        let (cores, known) = {
+                            let mut state = self.state();
+                            state.usage.insert(id.clone(), usage);
+                            let known: Vec<Container> = state
+                                .containers
+                                .iter()
+                                .filter(|container| container.short_id() == id)
+                                .cloned()
+                                .collect();
+                            (f64::from(state.cores.max(1)), known)
+                        };
+                        if self.charted {
+                            // Recorded and told at once: a chart read between the two would be
+                            // told again what its read gave.
+                            let (new, told) = {
+                                let mut charts = self.charts();
+                                let new = charts.record(
+                                    &id,
+                                    now_millis(),
+                                    share(usage.cpu_percent, cores),
+                                    usage.memory,
+                                );
+                                if new {
+                                    charts.name(&known);
+                                }
+                                (new, charts.take_pending())
+                            };
+                            for points in told {
+                                self.peer.notify("chart/points", &points);
+                            }
+                            if new {
+                                self.peer.changed(charts::CPU, None);
+                                self.peer.changed(charts::MEMORY, None);
+                            }
+                        }
                     }
                 }
                 Ok(Printed::Err(_)) => {}
@@ -666,6 +749,37 @@ impl Plugin {
     }
 }
 
+impl Plugin {
+    /// `series/list`: a chart's series, of every container or of the one named.
+    fn series(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if !self.charted || (view != charts::CPU && view != charts::MEMORY) {
+            bail!("no chart {view:?}");
+        }
+        let item = params
+            .get("item")
+            .and_then(Value::as_str)
+            .filter(|item| !item.is_empty());
+        let from = params.get("from").and_then(Value::as_i64);
+        let to = params.get("to").and_then(Value::as_i64);
+        Ok(self.charts().series(view, item, from, to))
+    }
+}
+
+/// Milliseconds since 1970, as charts give time.
+fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// A container's CPU as a share of the engine's: `docker stats` gives a percentage of one core.
+fn share(cpu_percent: f64, cores: f64) -> f64 {
+    (cpu_percent / 100.0 / cores).clamp(0.0, 1.0)
+}
+
 /// Lets go of the usage of containers no longer there (a machine that makes and removes
 /// containers all day would keep them all).
 fn keep_usage_of(usage: &mut HashMap<String, Usage>, present: &[Container]) {
@@ -689,6 +803,7 @@ impl rpc::Plugin for Shared {
             "action/run" => Ok(plugin.action(params)?),
             "log/open" => Ok(plugin.open_log(params)?),
             "log/close" => Ok(plugin.close_log(params)?),
+            "series/list" => Ok(plugin.series(params)?),
             "tool/call" => Ok(tools::call(plugin, params)),
             other => Err(Refusal::no_method(other)),
         }

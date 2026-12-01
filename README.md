@@ -14,11 +14,11 @@ tags (`feishu-v0.1.0`).
 | [github](github/) | GitHub notifications, pull requests and issues, and your pull requests' checks, through gh |
 | [rss](rss/) | RSS, Atom and JSON feeds, read as text |
 | [ics](ics/) | Calendars published as ICS links (Google, Outlook, iCloud) |
-| [docker](docker/) | Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15) |
-| [procs](procs/) | The machine's processes as a table, the busiest first (UnifyTerm 0.15) |
+| [docker](docker/) | Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15); their CPU and memory as charts (0.16) |
+| [procs](procs/) | The machine's processes as a table, the busiest first (UnifyTerm 0.15); the CPU and memory as charts (0.16) |
 
 [`kit/`](kit/) is what the plugins share (the protocol's loop, running a program, fetching a web
-address); it is not a plugin.
+address, a chart's points over time); it is not a plugin.
 
 The protocol is in UnifyTerm: [`docs/plan-plugins.md`](https://github.com/newdee/unifyterm/blob/main/docs/plan-plugins.md),
 and its crate `crates/plugin` for the exact fields.

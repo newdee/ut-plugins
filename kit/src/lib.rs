@@ -2,9 +2,12 @@
 //!
 //! - [`rpc`]: UnifyTerm's plugin protocol 1 (JSON-RPC 2.0, one message a line on standard input
 //!   and output; `docs/plan-plugins.md` in UnifyTerm): the hello, the requests in order, the
-//!   notices, and the plugin's own asks of UnifyTerm (`secret/*`, `host/open`).
+//!   notices, and the plugin's own asks of UnifyTerm (`secret/*`, `host/open`); the keys
+//!   UnifyTerm takes before an action's.
 //! - [`command`]: a program (gh) run with a time limit.
 //! - [`http`] (feature `http`): a web address fetched with a time limit, through the proxy given.
+//! - [`series`]: a chart's points kept over time, what each chart was told, and a series'
+//!   steady color.
 //! - [`state`]: a JSON file the plugin keeps in its folder.
 //! - [`text`]: what text from others is made into before it is shown or given to agents.
 
@@ -12,5 +15,6 @@ pub mod command;
 #[cfg(feature = "http")]
 pub mod http;
 pub mod rpc;
+pub mod series;
 pub mod state;
 pub mod text;

@@ -4,6 +4,7 @@ Docker in [UnifyTerm](https://github.com/newdee/unifyterm): the containers as a 
 memory, ports, when they started) with each one's details beside it, a container's output as a log
 that keeps coming, a shell in a container in a tab of its own, and restart, stop and start of the
 containers you mark. Each of those three asks first; a shell shows its command and asks first.
+With UnifyTerm 0.16, each container's CPU and memory over time are charts too.
 
 The plugin does all its work through the `docker` command, in its current context (`docker
 context`, `DOCKER_HOST`), so it works with Docker Desktop, a remote engine, Colima, Podman's docker
@@ -11,7 +12,7 @@ command and the like.
 
 ## Needs
 
-- UnifyTerm 0.15.0 or later (tables, logs, tabs). `ut plugin install` needs 0.13.0.
+- UnifyTerm 0.15.0 or later (tables, logs, tabs); 0.16.0 or later for the charts. `ut plugin install` needs 0.13.0.
 - The `docker` command, and an engine it reaches (`docker info` answers).
 
 ## Install
@@ -50,11 +51,22 @@ locale = "zh-CN"             # over UnifyTerm's language
 | `e` Shell | A tab running `docker exec -it <id> sh -c "command -v bash >/dev/null 2>&1 && exec bash \|\| exec sh"` (bash when the container has it). UnifyTerm shows the command and asks first. A stopped container is refused. |
 | `r` Restart, `x` Stop, `u` Start | On every container marked (or the one at the cursor), each at once, after you confirm. One that fails is named with why; the others go on. |
 | `R` Refresh | Reads Docker now. |
+| `c` CPU chart, `m` Memory chart | Opens that container's chart (UnifyTerm 0.16). |
+| CPU (chart) | A line for each running container: its share of the engine's CPU, over 15 minutes, 1 hour or 6 hours. A mark where a container was seen to start (green), restart (yellow) or stop (red). It also stands in the side column. |
+| Memory (chart) | Each running container's memory, stacked: the top is what they use together. The same marks. |
 | Logs | A container's output as it comes (`docker logs -f --timestamps`), its level from a word near the start of each line (`ERROR`, `warn:`, `level=info`, `"level":"debug"`), drawn in the theme's colors. Filters: Both, Output, Errors (standard error). Opened again, it goes on from the last line shown, nothing twice; opened afresh, it gives the last 1000 lines. Opened with no container, the newest started running one. When the container stops, the log says it ended. |
 | The status line | `Docker 29.9.2 · 7 containers · 5 running`, or why Docker cannot be reached. |
 
 The CPU column is a share of all the engine's cores (152% of one core on a 4-core engine shows as
 38%); the details give it of one core, as `docker stats` does.
+
+## Charts
+
+A point every 2 seconds at most for each running container, from the `docker stats` already
+running: the charts ask Docker nothing more. The history begins when the plugin starts (Docker
+keeps none), goes back 6 hours, and is kept in memory only: it starts again with UnifyTerm. A
+container keeps its color in every chart. With UnifyTerm 0.15 the charts and their keys are not
+offered; the table and the logs are the same.
 
 ## How it reads Docker
 
@@ -79,9 +91,8 @@ instructions written to mislead it. The tool puts each line after a `| ` on a li
 
 - Removing containers, images, volumes and networks.
 - A Compose project's containers merged in one log.
-- CPU and memory over time (UnifyTerm's chart view is planned for 0.16).
 
 ## Tests
 
-`cargo test -p unifyterm-docker` runs the plugin as UnifyTerm 0.15 runs it (UnifyTerm's own
-client, `unifyterm-plugin` at the tag `v0.15.0`), with a pretend docker (`examples/fake_docker.rs`).
+`cargo test -p unifyterm-docker` runs the plugin as UnifyTerm 0.15 and 0.16 run it (UnifyTerm's
+own client, `unifyterm-plugin` at the tag `v0.16.0`), with a pretend docker (`examples/fake_docker.rs`).

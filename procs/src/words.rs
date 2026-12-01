@@ -32,6 +32,11 @@ pub struct Words {
     pub disk: &'static str,
     pub cpu_cores: &'static str,
     pub command_line: &'static str,
+    // Charts.
+    pub machine: &'static str,
+    pub memory_used: &'static str,
+    pub cpu_curve: &'static str,
+    pub memory_curve: &'static str,
 }
 
 const ZH: Words = Words {
@@ -63,6 +68,10 @@ const ZH: Words = Words {
     disk: "读 / 写",
     cpu_cores: "CPU（以单核计）",
     command_line: "命令行",
+    machine: "整台机器",
+    memory_used: "已用内存",
+    cpu_curve: "CPU 曲线",
+    memory_curve: "内存曲线",
 };
 
 const EN: Words = Words {
@@ -94,6 +103,10 @@ const EN: Words = Words {
     disk: "Read / written",
     cpu_cores: "CPU (of one core)",
     command_line: "Command line",
+    machine: "This machine",
+    memory_used: "Memory used",
+    cpu_curve: "CPU over time",
+    memory_curve: "Memory over time",
 };
 
 impl Words {

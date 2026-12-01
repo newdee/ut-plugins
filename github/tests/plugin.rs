@@ -286,6 +286,11 @@ fn the_notifications_and_the_pull_requests_are_two_views_with_their_actions() {
     let fixture = Fixture::new(&world());
     let mut client = fixture.start();
     let manifest = client.manifest.clone();
+    assert_eq!(
+        ut_plugin_kit::rpc::keys_taken(&serde_json::to_value(&client.manifest).expect("as JSON")),
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
     let views: Vec<&str> = manifest.views.iter().map(|view| view.id.as_str()).collect();
     assert_eq!(views, ["inbox", "prs"]);
     assert_eq!(manifest.views[0].keys, ["ctrl-alt-g"]);
