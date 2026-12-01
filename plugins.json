@@ -112,6 +112,32 @@
       }
     },
     {
+      "name": "procs",
+      "title": "Processes",
+      "description": "The machine's processes as a table, the busiest first, in UnifyTerm 0.15",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/procs",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.1.0/unifyterm-procs-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "d52f634ed6eb1192f32f42e875a7172bfd6ca4891eb4c3a6693d3cb2b90715c9"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.1.0/unifyterm-procs-0.1.0-aarch64-apple-darwin",
+          "sha256": "d4503a77fb3601b2d56dce04dd989053280f7072862cb262c2e0aebe9af185fa"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.1.0/unifyterm-procs-0.1.0-x86_64-apple-darwin",
+          "sha256": "9f7240b2e88010a8c59074f32ea812dcb6fa383724a3329c7e6ccefa99baf5e7"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.1.0/unifyterm-procs-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "cac038ec31f89a66e09cc401153fb9d8214c436278d96b6d37c48b37715dfff9"
+        }
+      }
+    },
+    {
       "name": "rss",
       "title": "RSS",
       "description": "RSS, Atom and JSON feeds in UnifyTerm: articles as text, unread first",
