@@ -148,7 +148,10 @@ impl Plugin {
                      {"id": "ports", "title": words.ports, "kind": "text"},
                      {"id": "started", "title": words.started, "kind": "time"}
                  ]},
-                {"id": LOGS, "kind": "log", "title": words.logs, "filters": words.streams}
+                // One container's (UnifyTerm 0.17): opened from its row only, not listed. Older
+                // versions list it, and open it with no container: see `open_log`.
+                {"id": LOGS, "kind": "log", "title": words.logs, "filters": words.streams,
+                 "opened": "from-item"}
             ],
             "actions": [
                 {"id": "logs", "title": words.open_logs, "key": "l", "on": "item", "views": [CONTAINERS]},
@@ -467,8 +470,9 @@ impl Plugin {
         }
     }
 
-    /// `log/open`: follows a container's output (the newest started running one when none is
-    /// named); its lines are told as `log/lines`, its end as `log/ended`.
+    /// `log/open`: follows a container's output; its lines are told as `log/lines`, its end as
+    /// `log/ended`. None named, the newest started running one: UnifyTerm 0.16 and earlier list the
+    /// view and open it so (0.17 opens it only from a container's row).
     fn open_log(self: &Arc<Self>, params: &Value) -> Result<Value> {
         let words = self.words;
         let container = if let Some(id) = params

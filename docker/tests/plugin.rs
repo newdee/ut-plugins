@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
 use unifyterm_plugin::host::Host;
-use unifyterm_plugin::manifest::{ChartKind, ColumnKind, Place, ViewKind, YKind};
+use unifyterm_plugin::manifest::{ChartKind, ColumnKind, Opened, Place, ViewKind, YKind};
 use unifyterm_plugin::types::{
     ActionDone, ActionRunParams, Color, HostInfo, InitializeParams, ItemsListParams, Level,
     LogCloseParams, LogLine, LogOpenParams, Row, RowGetParams, RowTone, SeriesList,
@@ -291,6 +291,9 @@ fn the_containers_are_a_table_with_their_usage_state_and_projects() {
     let manifest = client.manifest.clone();
     assert_eq!(manifest.views[0].kind, ViewKind::Table);
     assert_eq!(manifest.views[1].kind, ViewKind::Log);
+    // One container's log: opened from its row only (UnifyTerm 0.17), not listed.
+    assert_eq!(manifest.views[1].opened, Opened::FromItem);
+    assert!(manifest.views[0].listed() && !manifest.views[1].listed());
     assert_eq!(
         manifest.views.len(),
         2,
@@ -448,6 +451,7 @@ fn unifyterm_0_16_charts_each_container_s_cpu_and_memory_with_its_changes_marked
         .find(|view| view.id == "cpu")
         .expect("a CPU chart");
     assert_eq!(cpu.kind, ViewKind::Chart);
+    assert!(cpu.listed(), "the overview: opened directly too");
     assert_eq!(cpu.place, Place::Side, "in the side column");
     let chart = cpu.chart.as_ref().expect("what it draws");
     assert_eq!(

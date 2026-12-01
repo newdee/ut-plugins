@@ -84,3 +84,12 @@ Rounds 5, 6 and 7 found nothing, one after another: accepted.
 - docker: a 6-hour read of many containers is large (about 30 bytes a point, 10 800 points a container); within the protocol's limit of 100 000 points a series.
 - procs: a process's chart follows at most the 8 processes opened last; an older one opened again is read again.
 - The keys UnifyTerm takes are copied into `kit::rpc::keys_taken` from UnifyTerm 0.16; UnifyTerm's manifest check could say so itself.
+
+## docker 0.2.1
+
+UnifyTerm 0.17.0 added a view's `opened`: `"from-item"` views are opened only from a row (an action's `open`), not listed, with no keys and not at the side (the unifyterm pane's message, 2026-12-01). docker's Logs view is one container's: it is now `from-item`. Its fallback (a log opened with no container is the newest started running one) stays: UnifyTerm 0.15 and 0.16 do not know the field, list the view, and open it with no container; the pane suggested removing the fallback, which would break those. Common or one: of the 13 views of the six plugins, only this one means one item; docker's and procs's charts are overviews that also show one item. UnifyTerm's own keys were compared too: `host_takes` and `key_taken` are the same in 0.16.0 and 0.17.0, so `kit::rpc::keys_taken` holds.
+
+| Round | Side | Found | Counts |
+|---|---|---|---|
+| 1 | Code and documents | None. The change is the field, its comments and the README's Logs row; the log's title (the container's name) is what 0.17 shows as "Logs · <name>"; the test of a log opened with no container stays, for 0.15 and 0.16. Full tests pass: kit 17, docker 12 + 14, procs 6 + 6, feishu 31 + 33, github 12 + 14, ics 10 + 9, rss 6 + 12, xtask 9 | Yes (1) |
+| 2 | Mechanisms alive | None. 2 mutations, 2 caught: the field left out (the test asserts Logs is `from-item` and not listed), and a way 0.17 does not know (its manifest check says so, and every test asserts it says nothing) | Yes (2) |
