@@ -2,6 +2,34 @@
   "format": 1,
   "plugins": [
     {
+      "name": "docker",
+      "title": "Docker",
+      "description": "Docker containers as a table, their logs, a shell in a tab, in UnifyTerm 0.15, through the docker command",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/docker",
+      "needs": [
+        "docker"
+      ],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "056a374cc7bab84bd1da347cd88014c7d17c106cf984b2be15742dde815c98e0"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-aarch64-apple-darwin",
+          "sha256": "396c9781dab1441051fc138d02e0f45575dd2d2efd76838bda8ed7347a005e2b"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-x86_64-apple-darwin",
+          "sha256": "cf0970119fce2383ebf60e88482e3f81120f743e6dd76358a68cf01179fdde4e"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.1.0/unifyterm-docker-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "bb1c6eedf2f8be96e1754a70c3faf60d456f4c61e246d64bceba2be4a73ea794"
+        }
+      }
+    },
+    {
       "name": "feishu",
       "title": "Feishu",
       "description": "Feishu (Lark) chats and calendar in UnifyTerm, through lark-cli",
