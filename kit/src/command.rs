@@ -11,6 +11,8 @@ use serde_json::Value;
 
 /// How often a running child is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(20);
+/// How long a followed program's last lines are waited for after it ended.
+const LAST_LINES_WITHIN: Duration = Duration::from_millis(500);
 
 /// A program to run, and the arguments before each call's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +27,78 @@ pub struct Output {
     pub out: String,
     pub err: String,
     pub succeeded: bool,
+}
+
+/// What a program that is followed says, a line at a time: on its standard output, on its
+/// standard error, and at last that it ended (with its exit code, when it has one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Printed {
+    Out(String),
+    Err(String),
+    Ended(Option<i32>),
+}
+
+/// A program running for as long as it is followed (`docker logs -f`, `docker stats`): its lines
+/// come on `lines`; [`Following::stop`], or dropping it, ends it.
+#[derive(Debug)]
+pub struct Following {
+    child: std::sync::Arc<std::sync::Mutex<std::process::Child>>,
+    pub lines: std::sync::mpsc::Receiver<Printed>,
+}
+
+impl Following {
+    /// Ends the program (its lines then end with [`Printed::Ended`]).
+    pub fn stop(&self) {
+        self.stopper().stop();
+    }
+
+    /// What ends the program, to keep where its lines are not read (another thread reads them).
+    pub fn stopper(&self) -> Stopper {
+        Stopper(std::sync::Arc::clone(&self.child))
+    }
+}
+
+/// Ends a followed program; it may be copied and given to any thread.
+#[derive(Debug, Clone)]
+pub struct Stopper(std::sync::Arc<std::sync::Mutex<std::process::Child>>);
+
+impl Stopper {
+    pub fn stop(&self) {
+        let mut child = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = child.kill();
+    }
+}
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Sends each line of `pipe` as `make` gives it, until the pipe closes.
+fn send_lines(
+    pipe: impl std::io::Read,
+    make: fn(String) -> Printed,
+    to: &std::sync::mpsc::Sender<Printed>,
+) {
+    use std::io::BufRead as _;
+    let mut reader = std::io::BufReader::new(pipe);
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        match reader.read_until(b'\n', &mut bytes) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let line = String::from_utf8_lossy(&bytes);
+        let line = line.trim_end_matches(['\n', '\r']).to_owned();
+        if to.send(make(line)).is_err() {
+            return;
+        }
+    }
 }
 
 impl Program {
@@ -65,6 +139,61 @@ impl Program {
             Some(Value::String(_)) => bail!("{key} is empty"),
             Some(other) => bail!("{key} is neither a path nor a list of words: {other}"),
         }
+    }
+
+    /// Starts the program with `args` and `env`, and follows it: each line it prints comes on the
+    /// answer's `lines` as it is printed, and at last [`Printed::Ended`].
+    pub fn follow(&self, args: &[&str], env: &[(&str, &str)]) -> Result<Following> {
+        let mut command = Command::new(&self.program);
+        command
+            .args(&self.before)
+            .args(args)
+            .envs(env.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        no_window(&mut command);
+        let mut child = command
+            .spawn()
+            .with_context(|| format!("starting {}", self.program.display()))?;
+        let (send, lines) = std::sync::mpsc::channel();
+        let readers: Vec<std::thread::JoinHandle<()>> = [
+            child.stdout.take().map(|pipe| {
+                let send = send.clone();
+                std::thread::spawn(move || send_lines(pipe, Printed::Out, &send))
+            }),
+            child.stderr.take().map(|pipe| {
+                let send = send.clone();
+                std::thread::spawn(move || send_lines(pipe, Printed::Err, &send))
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+        let waited = std::sync::Arc::clone(&child);
+        std::thread::spawn(move || {
+            // Looked at with the lock let go between looks, so `stop` is never kept waiting.
+            let code = loop {
+                let looked = waited
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .try_wait();
+                match looked {
+                    Ok(Some(status)) => break status.code(),
+                    Ok(None) => std::thread::sleep(LOOK_EVERY),
+                    Err(_) => break None,
+                }
+            };
+            // Its last lines are given first. A program it started may hold its output open
+            // after it ended: the end is told all the same, a moment later.
+            let until = Instant::now() + LAST_LINES_WITHIN;
+            while readers.iter().any(|reader| !reader.is_finished()) && Instant::now() < until {
+                std::thread::sleep(LOOK_EVERY);
+            }
+            let _ = send.send(Printed::Ended(code));
+        });
+        Ok(Following { child, lines })
     }
 
     /// Runs the program with `args`, `input` on its standard input and `env` added to its
@@ -202,6 +331,74 @@ mod tests {
         let none = Program::from_setting(None, "gh", "surely-no-such-program-here")
             .expect_err("not on PATH");
         assert!(format!("{none}").contains("set gh in the settings"));
+    }
+
+    fn shell(script: &str) -> (Program, Vec<String>) {
+        if cfg!(windows) {
+            (
+                Program {
+                    program: PathBuf::from("cmd"),
+                    before: vec!["/c".into()],
+                },
+                vec![script.to_owned()],
+            )
+        } else {
+            (
+                Program {
+                    program: PathBuf::from("sh"),
+                    before: vec!["-c".into()],
+                },
+                vec![script.to_owned()],
+            )
+        }
+    }
+
+    fn all_until_ended(following: &Following) -> Vec<Printed> {
+        let mut got = Vec::new();
+        while let Ok(printed) = following.lines.recv_timeout(Duration::from_secs(20)) {
+            let ended = matches!(printed, Printed::Ended(_));
+            got.push(printed);
+            if ended {
+                break;
+            }
+        }
+        got
+    }
+
+    #[test]
+    fn a_followed_program_gives_its_lines_as_they_come_and_its_end() {
+        let (program, args) = shell("echo one& (echo two)1>&2& exit 3");
+        let (program, args) = if cfg!(windows) {
+            (program, args)
+        } else {
+            shell("echo one; echo two 1>&2; exit 3")
+        };
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let following = program.follow(&args, &[]).expect("started");
+        let got = all_until_ended(&following);
+        assert!(got.contains(&Printed::Out("one".into())), "{got:?}");
+        assert!(got.contains(&Printed::Err("two".into())), "{got:?}");
+        assert_eq!(got.last(), Some(&Printed::Ended(Some(3))));
+    }
+
+    #[test]
+    fn a_followed_program_is_ended_when_stopped() {
+        let (program, args) = if cfg!(windows) {
+            shell("ping -n 30 127.0.0.1 >nul")
+        } else {
+            shell("sleep 30")
+        };
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let began = Instant::now();
+        let following = program.follow(&args, &[]).expect("started");
+        std::thread::sleep(Duration::from_millis(300));
+        following.stop();
+        let got = all_until_ended(&following);
+        assert!(matches!(got.last(), Some(Printed::Ended(_))), "{got:?}");
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "ended by stop, not by itself"
+        );
     }
 
     #[test]

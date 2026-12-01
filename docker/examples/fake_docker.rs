@@ -1,0 +1,239 @@
+//! A pretend docker for the tests: `fake_docker --fake-dir DIR <docker's arguments>`.
+//!
+//! DIR/world.json holds `version`, `cores`, `containers` (as `docker inspect` gives them),
+//! `stats` (by short id: `{"cpu": "38.5%", "mem": "412MiB / 7.6GiB"}`), `logs` (by full id: rows
+//! `{"t": RFC 3339, "text", "err": bool}`) and `refuse` (ids whose actions fail). Each call is
+//! added to DIR/calls.jsonl, one write a line. DIR/down makes every call say the daemon is not
+//! there. A world is changed by writing it whole beside and putting it in place; a read that finds
+//! it unreadable tries again.
+
+#![allow(clippy::too_many_lines)]
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+const TRIES: u32 = 50;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (dir, args) = match args.split_first() {
+        Some((flag, rest)) if flag == "--fake-dir" && !rest.is_empty() => {
+            (PathBuf::from(&rest[0]), rest[1..].to_vec())
+        }
+        _ => {
+            eprintln!("usage: fake_docker --fake-dir DIR ARGS…");
+            std::process::exit(2);
+        }
+    };
+    log(&dir, &args);
+    if dir.join("down").exists() {
+        eprintln!(
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+        );
+        std::process::exit(1);
+    }
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["info", "--format", _] => {
+            let world = read_world(&dir);
+            println!(
+                "{} {}",
+                world["version"].as_str().unwrap_or("29.0.0"),
+                world["cores"].as_u64().unwrap_or(4)
+            );
+        }
+        ["ps", "-aq", "--no-trunc"] => {
+            for container in containers(&read_world(&dir)) {
+                println!("{}", container["Id"].as_str().unwrap_or_default());
+            }
+        }
+        ["inspect", ids @ ..] => {
+            let world = read_world(&dir);
+            let found: Vec<Value> = ids
+                .iter()
+                .filter_map(|id| containers(&world).into_iter().find(|c| c["Id"] == *id))
+                .collect();
+            println!("{}", Value::Array(found.clone()));
+            if found.len() < ids.len() {
+                eprintln!("Error: No such object");
+                std::process::exit(1);
+            }
+        }
+        [verb @ ("restart" | "stop" | "start"), id] => {
+            let mut world = read_world(&dir);
+            if world["refuse"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|r| r == *id))
+            {
+                eprintln!("Error response from daemon: cannot {verb} container {id}: refused");
+                std::process::exit(1);
+            }
+            let state = if *verb == "stop" { "exited" } else { "running" };
+            if let Some(rows) = world["containers"].as_array_mut() {
+                for row in rows.iter_mut().filter(|row| row["Id"] == *id) {
+                    row["State"]["Status"] = json!(state);
+                }
+            }
+            write_world(&dir, &world);
+            println!("{id}");
+        }
+        ["stats", "--format", _] => loop {
+            // Each round: the screen cleared, then a line a running container.
+            let world = read_world(&dir);
+            let mut out = String::from("\u{1b}[2J\u{1b}[H");
+            for container in containers(&world) {
+                if container["State"]["Status"] != "running" {
+                    continue;
+                }
+                let id = container["Id"].as_str().unwrap_or_default();
+                let short = id.get(..12).unwrap_or(id);
+                let stats = &world["stats"][short];
+                out.push_str(
+                    &json!({"ID": short, "Name": container["Name"], "CPUPerc": stats["cpu"].as_str().unwrap_or("0.00%"),
+                            "MemUsage": stats["mem"].as_str().unwrap_or("0B / 1GiB")})
+                    .to_string(),
+                );
+                out.push('\n');
+            }
+            let mut stdout = std::io::stdout().lock();
+            if stdout
+                .write_all(out.as_bytes())
+                .and_then(|()| stdout.flush())
+                .is_err()
+            {
+                return;
+            }
+            drop(stdout);
+            std::thread::sleep(Duration::from_millis(200));
+        },
+        ["logs", rest @ ..] => {
+            let follow = rest.contains(&"-f");
+            let id = rest.last().copied().unwrap_or_default();
+            let since: Option<f64> = rest
+                .iter()
+                .position(|word| *word == "--since")
+                .and_then(|at| rest.get(at + 1))
+                .and_then(|value| value.parse().ok());
+            let tail: Option<usize> = rest
+                .iter()
+                .position(|word| *word == "--tail")
+                .and_then(|at| rest.get(at + 1))
+                .and_then(|value| value.parse().ok());
+            let world = read_world(&dir);
+            if !containers(&world).iter().any(|c| c["Id"] == id) {
+                eprintln!("Error response from daemon: No such container: {id}");
+                std::process::exit(1);
+            }
+            let rows = |world: &Value| -> Vec<Value> {
+                world["logs"][id].as_array().cloned().unwrap_or_default()
+            };
+            let all = rows(&world);
+            let mut shown = 0;
+            let first: Vec<&Value> = all
+                .iter()
+                .filter(|row| {
+                    since.is_none_or(|since| {
+                        let time = chrono::DateTime::parse_from_rfc3339(
+                            row["t"].as_str().unwrap_or_default(),
+                        )
+                        .map_or(0, |t| t.timestamp_millis());
+                        // docker's --since takes the moment itself too.
+                        #[allow(clippy::cast_precision_loss)]
+                        let at = time as f64 / 1000.0;
+                        at >= since - 1e-6
+                    })
+                })
+                .collect();
+            let skip = tail.map_or(0, |tail| first.len().saturating_sub(tail));
+            for row in first.iter().skip(skip) {
+                print_row(row);
+            }
+            shown += all.len();
+            if !follow {
+                return;
+            }
+            loop {
+                std::thread::sleep(Duration::from_millis(150));
+                let world = read_world(&dir);
+                let now = rows(&world);
+                for row in now.iter().skip(shown) {
+                    print_row(row);
+                }
+                shown = shown.max(now.len());
+                let running = containers(&world)
+                    .iter()
+                    .any(|c| c["Id"] == id && c["State"]["Status"] == "running");
+                if !running {
+                    return;
+                }
+            }
+        }
+        other => {
+            eprintln!("fake_docker does not know {other:?}");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn print_row(row: &Value) {
+    let line = format!(
+        "{} {}\n",
+        row["t"].as_str().unwrap_or_default(),
+        row["text"].as_str().unwrap_or_default()
+    );
+    if row["err"] == true {
+        let mut err = std::io::stderr().lock();
+        let _ = err.write_all(line.as_bytes());
+        let _ = err.flush();
+    } else {
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(line.as_bytes());
+        let _ = out.flush();
+    }
+}
+
+fn containers(world: &Value) -> Vec<Value> {
+    world["containers"].as_array().cloned().unwrap_or_default()
+}
+
+fn read_world(dir: &Path) -> Value {
+    for _ in 0..TRIES {
+        let read = std::fs::read_to_string(dir.join("world.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok());
+        if let Some(world) = read {
+            return world;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    json!({})
+}
+
+fn write_world(dir: &Path, world: &Value) {
+    let beside = dir.join(format!("world.json.{}", std::process::id()));
+    if std::fs::write(&beside, world.to_string()).is_err() {
+        return;
+    }
+    for _ in 0..TRIES {
+        if std::fs::rename(&beside, dir.join("world.json")).is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_file(&beside);
+}
+
+fn log(dir: &Path, args: &[String]) {
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("calls.jsonl"))
+    {
+        let mut line = json!({"args": args, "pid": std::process::id()}).to_string();
+        line.push('\n');
+        let _ = file.write_all(line.as_bytes());
+    }
+}

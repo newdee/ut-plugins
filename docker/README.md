@@ -1,0 +1,87 @@
+# unifyterm-docker
+
+Docker in [UnifyTerm](https://github.com/newdee/unifyterm): the containers as a table (state, CPU,
+memory, ports, when they started) with each one's details beside it, a container's output as a log
+that keeps coming, a shell in a container in a tab of its own, and restart, stop and start of the
+containers you mark. Each of those three asks first; a shell shows its command and asks first.
+
+The plugin does all its work through the `docker` command, in its current context (`docker
+context`, `DOCKER_HOST`), so it works with Docker Desktop, a remote engine, Colima, Podman's docker
+command and the like.
+
+## Needs
+
+- UnifyTerm 0.15.0 or later (tables, logs, tabs). `ut plugin install` needs 0.13.0.
+- The `docker` command, and an engine it reaches (`docker info` answers).
+
+## Install
+
+With UnifyTerm 0.15.0 or later: `ut plugin install docker`.
+
+By hand: download the program for your system from the
+[releases](https://github.com/newdee/ut-plugins/releases) and check it against `SHA256SUMS.txt`,
+or build it (`cargo build --release -p unifyterm-docker`); on macOS and Linux `chmod +x` it, and on
+macOS remove the quarantine mark (`xattr -d com.apple.quarantine unifyterm-docker-*`). Then:
+
+```
+ut plugin check -- /path/to/unifyterm-docker
+ut plugin add docker -- /path/to/unifyterm-docker
+```
+
+The settings, all optional:
+
+```toml
+[plugins.docker]
+command = ["/path/to/unifyterm-docker"]
+
+[plugins.docker.settings]
+refresh_seconds = 5          # how often the table is read again while it shows (2 to 600, default 5)
+locale = "zh-CN"             # over UnifyTerm's language
+# docker = ["docker", "--context", "remote"]   # the docker command and words before each call
+```
+
+## What it does
+
+| In UnifyTerm | What the plugin does |
+|---|---|
+| Containers (Ctrl-Alt-D) | A table: name, image, state (a colored tag), CPU, memory, ports, started. Running first, by name. Filters: Running (first), All, Stopped, and each Compose project seen. An unhealthy or dead container's name is red; a stopped one is faint. UnifyTerm sorts (`s`), searches (`/`) and marks (`Space`). It also stands in the side column. |
+| Details | ID, image, command, status, ports, mounts, networks, restart policy, health, and CPU of one core. The environment's variables are listed by **name only**: their values are often passwords and keys, and the details show in screenshots. |
+| `l` Logs | Opens the log view on that container. |
+| `e` Shell | A tab running `docker exec -it <id> sh -c "command -v bash >/dev/null 2>&1 && exec bash \|\| exec sh"` (bash when the container has it). UnifyTerm shows the command and asks first. A stopped container is refused. |
+| `r` Restart, `x` Stop, `u` Start | On every container marked (or the one at the cursor), each at once, after you confirm. One that fails is named with why; the others go on. |
+| `R` Refresh | Reads Docker now. |
+| Logs | A container's output as it comes (`docker logs -f --timestamps`), its level from a word near the start of each line (`ERROR`, `warn:`, `level=info`, `"level":"debug"`), drawn in the theme's colors. Filters: Both, Output, Errors (standard error). Opened again, it goes on from the last line shown, nothing twice; opened afresh, it gives the last 1000 lines. Opened with no container, the newest started running one. When the container stops, the log says it ended. |
+| The status line | `Docker 29.9.2 · 7 containers · 5 running`, or why Docker cannot be reached. |
+
+The CPU column is a share of all the engine's cores (152% of one core on a 4-core engine shows as
+38%); the details give it of one core, as `docker stats` does.
+
+## How it reads Docker
+
+Every 3 seconds, in the background: `docker ps -aq` and one `docker inspect` of them all.
+`docker stats` runs all the while and gives each running container's CPU and memory each second,
+so a table read never waits for a sample. A log is followed only while it is open: UnifyTerm says
+when it is closed, and the `docker logs` behind it is ended.
+
+## Tools for agents
+
+`ut mcp` offers these to agents (as `docker_<name>`). Each only reads.
+
+| Tool | What it gives |
+|---|---|
+| `containers {all?}` | The containers: short id, name, image, state, ports, and the running ones' CPU and memory. |
+| `logs {container, lines?}` | A container's last lines (100 by default, at most 500), with their times. |
+
+Warning: a container's output is written by whatever runs in it. An agent that reads it may meet
+instructions written to mislead it. The tool puts each line after a `| ` on a line of its own.
+
+## Not yet
+
+- Removing containers, images, volumes and networks.
+- A Compose project's containers merged in one log.
+- CPU and memory over time (UnifyTerm's chart view is planned for 0.16).
+
+## Tests
+
+`cargo test -p unifyterm-docker` runs the plugin as UnifyTerm 0.15 runs it (UnifyTerm's own
+client, `unifyterm-plugin` at the tag `v0.15.0`), with a pretend docker (`examples/fake_docker.rs`).

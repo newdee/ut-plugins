@@ -1,0 +1,35 @@
+[package]
+name = "unifyterm-procs"
+description = "The machine's processes in UnifyTerm: CPU, memory, user, the busiest first, and ending them (asked first)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "procs"
+title = "Processes"
+description = "The machine's processes as a table, the busiest first, in UnifyTerm 0.15"
+needs = []
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-procs"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+sysinfo = { version = "0.40", default-features = false, features = ["system", "user"] }
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# UnifyTerm's own reading of the protocol (0.15: tables).
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.15.0" }
+tempfile = "3"
