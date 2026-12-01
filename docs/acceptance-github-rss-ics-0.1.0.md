@@ -47,3 +47,19 @@ Measured before the rounds, against the real services (ignored tests `live_*`):
 | 10 | Real services, again | 1 in the docs, refuted by the runs: the github README said opening an item takes "about 2 seconds" and a gh call "about 2 seconds"; measured, opening took 3.0 to 5.0 seconds (4 runs) and a gh call 1.8 to 5.2. The README and the three release notes now give the runs measured, not a figure a new run can leave. The runs: github live, a round 2.4 s (the two reads at once; 4.4 before), 50 notifications and 4 pull requests, an item of a notification opened in 5.0 s (11 messages), a pull request in 3.6 s, the tools answering; rss live, the Rust blog's feed, 10 articles in 1.4 s; ics live, Apple's holidays, read in 1.3 s, weeks in 0.8 to 1.9 ms; `ut plugin check` (0.13.0) on the release builds: hello 38, 49, 44 ms, every tool "read only" with its sentence, nothing left out | No |
 | 11 | Static consistency, again | None. The three READMEs, the three release notes and the repository's README read again against the code after rounds 7 to 10: each setting and its bounds, each key, action and filter, `mark_read = false` (only in UnifyTerm, now across restarts too), refresh (ics: every calendar whole), remove (offered when there is one), each tool's name and what it reads; the field added in round 7 (`read_here`) is read. fmt and clippy (`-D warnings`) clean; the full tests pass: kit 8, feishu 33 + 33, github 12 + 14, rss 6 + 11, ics 10 + 8, xtask 9 | Yes (1) |
 | 12 | The same again | None in the code. The full tests three times here: the same counts each time, every test passing, the three byte-for-byte tests among them. The check's own, on CI (Ubuntu) for 14fc6e7: a github test read "no pull request 130" from the pretend gh, which has it: the pretend gh rewrote its world in place to keep a read mark the plugin sends in the background, while another pretend gh read it, half written. It now writes the world beside and puts it in place, and a read that finds it unreadable tries again; the github tests then three times, all passing. Windows and macOS passed that run, with 14fc6e7's timing test (round 8's check) among them | Yes (2) |
+| 13 | Other systems, again | None. CI on 98dc13d (Rust 1.100.1): fmt, clippy with `-D warnings`, and the full tests pass on Windows, macOS and Ubuntu, at the first try | Yes (3) |
+
+Rounds 11, 12 and 13 found nothing, one after another: accepted.
+
+## Left as they are
+
+- github: where a pull request's reviews stand is the plugin's own reckoning from each reviewer's
+  latest review, not GitHub's `reviewDecision` (which GitHub gave up on here every time); it does
+  not weigh the branch's rules. Review comments on lines of code are not shown.
+- rss: a feed that cannot be read is named in the status line by its address; a private feed's
+  address with a token in it would show there (the settings file holds it as it is anyway).
+- ics: a time zone known only from the file's own `VTIMEZONE` is taken at its standard offset
+  (summer time not followed). A calendar added in the window shows in the filters after UnifyTerm
+  starts again. Only reading: an ICS link cannot write.
+- feishu does not use `kit/` yet; it has its own copy of the protocol's loop and of running a
+  program.
