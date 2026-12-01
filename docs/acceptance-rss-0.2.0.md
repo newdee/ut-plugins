@@ -132,7 +132,10 @@ What changed:
 
 ## Round I (clean 3): CI and the last look
 
-Written in the release's commit: CI on Windows, macOS and Linux, and the last scan.
+- **Test**: CI on 9664312, Windows, macOS and Linux: 3 of 3 passed.
+- **Review**: `cargo xtask check --tag rss-v0.2.0` passed (version, notes). The scan of the diff, the notes and this record for private names, ids and addresses found 0.
+
+Accepted: rounds G, H and I clean in a row.
 
 ## Left as they are
 
