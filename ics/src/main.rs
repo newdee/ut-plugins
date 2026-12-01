@@ -388,12 +388,19 @@ impl Ics {
                 let count = self.cals().len();
                 let color = color_or(Some(&field("color")), count);
                 self.cals().push(Cal {
-                    name,
+                    name: name.clone(),
                     color,
                     url: None,
                     added: true,
                 });
-                self.save_added()?;
+                // Not kept in the folder: nothing of it is left, its link neither.
+                if let Err(error) = self.save_added() {
+                    self.cals().retain(|cal| cal.name != name);
+                    let _ = self
+                        .peer
+                        .delete_secret(&format!("url:{name}"), SECRET_WITHIN);
+                    return Err(error);
+                }
                 self.wake();
                 Ok(json!({"note": words.added}))
             }
@@ -408,12 +415,16 @@ impl Ics {
                 }
                 self.peer
                     .delete_secret(&format!("url:{name}"), SECRET_WITHIN)?;
-                self.cals().retain(|cal| cal.name != name);
-                self.loaded().remove(&name);
-                if let Some(dir) = &self.folder {
-                    let base = dir.join("cache").join(cache_name(&name));
-                    let _ = std::fs::remove_file(base.with_extension("ics"));
-                    let _ = std::fs::remove_file(base.with_extension("json"));
+                {
+                    // Held to the end, as a read that keeps a calendar holds them.
+                    let mut cals = self.cals();
+                    cals.retain(|cal| cal.name != name);
+                    self.loaded().remove(&name);
+                    if let Some(dir) = &self.folder {
+                        let base = dir.join("cache").join(cache_name(&name));
+                        let _ = std::fs::remove_file(base.with_extension("ics"));
+                        let _ = std::fs::remove_file(base.with_extension("json"));
+                    }
                 }
                 self.save_added()?;
                 self.peer.changed(VIEW, None);
@@ -492,17 +503,23 @@ impl Ics {
                 Ok(Got::Same) => {}
                 Ok(Got::New { body, marks }) => {
                     let text = String::from_utf8_lossy(&body).into_owned();
-                    let calendar = ical::parse(&text);
                     if !text.contains("BEGIN:VCALENDAR") {
                         failed += 1;
                         first.get_or_insert(format!("{name}: not an ICS file"));
                         continue;
                     }
+                    let calendar = ical::parse(&text);
                     for problem in &calendar.problems {
                         self.peer.notify(
                             "host/log",
                             &json!({"text": format!("ics: {name}: {problem}")}),
                         );
+                    }
+                    // With the calendars held, as `remove` holds them: one removed while it was
+                    // read is not kept again, in memory or in the folder.
+                    let cals = self.cals();
+                    if !cals.iter().any(|cal| cal.name == name) {
+                        continue;
                     }
                     self.keep_file(&name, &text, &marks);
                     self.loaded().insert(
@@ -513,6 +530,7 @@ impl Ics {
                             failed: None,
                         },
                     );
+                    drop(cals);
                 }
                 Err(error) => {
                     failed += 1;

@@ -289,15 +289,19 @@ impl GitHub {
         if view == INBOX && note.is_none() {
             bail!("no notification {id:?}");
         }
-        if let Some(note) = note.as_ref().filter(|note| note.unread) {
-            self.marked_read(note);
-        }
+        // Read only once it is shown: a read that fails leaves it unread, here and on GitHub.
+        let read = |note: &Option<Note>| {
+            if let Some(note) = note.as_ref().filter(|note| note.unread) {
+                self.marked_read(note);
+            }
+        };
         let target = match &note {
             Some(note) => note.target(),
             None => Target::named(id, true),
         };
         let Some(target) = target else {
             // A release, a discussion, a check suite: its title, and where to read it.
+            read(&note);
             let note = note.context("no item")?;
             return Ok(json!({
                 "id": id,
@@ -308,6 +312,7 @@ impl GitHub {
             }));
         };
         let data = self.gh()?.view(&target, ASKED_WITHIN)?;
+        read(&note);
         let login = self.kept().login.clone();
         Ok(show::thread(
             id,
@@ -491,6 +496,9 @@ impl GitHub {
                             .collect();
                     }
                     kept.notes = notes;
+                    // News is what comes after the first notifications read in this run: a
+                    // round that read none leaves what came before the window opened as it is.
+                    kept.synced = true;
                 }
                 Err(error) => failed = Some(error),
             }
@@ -505,7 +513,6 @@ impl GitHub {
                     failed.get_or_insert(error);
                 }
             }
-            kept.synced = true;
             if let Some(path) = &self.kept_at
                 && let Err(error) = ut_plugin_kit::state::save(path, &*kept)
             {

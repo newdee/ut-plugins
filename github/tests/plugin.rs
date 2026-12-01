@@ -575,14 +575,28 @@ fn the_settings_reach_gh() {
         ["101", "102", "103"],
         "the watched release left out"
     );
-    let asked = fixture.calls_with("api");
+    // The two reads of a round run at once: found by what they ask, not by their order.
+    let calls = fixture.calls_with("api");
+    let notifications = calls
+        .iter()
+        .find(|call| {
+            call["args"][1]
+                .as_str()
+                .is_some_and(|path| path.starts_with("notifications?"))
+        })
+        .expect("the notifications read");
     assert!(
-        asked[0]["args"][1]
+        notifications["args"][1]
             .as_str()
             .expect("a path")
             .contains("participating=true")
     );
-    assert_eq!(asked[0]["proxy"], "socks5://127.0.0.1:7890");
+    assert!(
+        calls
+            .iter()
+            .all(|call| call["proxy"] == "socks5://127.0.0.1:7890"),
+        "every call through the proxy"
+    );
     client.shutdown();
 }
 
@@ -730,5 +744,64 @@ fn live_read_only() {
     assert!(!failed, "{text}");
     let (text, failed) = tool(&mut client, "my_prs", json!({}));
     assert!(!failed, "{text}");
+    client.shutdown();
+}
+
+#[test]
+fn a_read_that_fails_leaves_the_notification_unread() {
+    let mut world = world();
+    world["issues"] = json!({});
+    let fixture = Fixture::new(&world);
+    let mut client = fixture.start();
+    notices_until(&mut client, synced);
+    assert!(
+        open(&mut client, "inbox", "103").is_err(),
+        "the issue cannot be read"
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        ids(&list(&mut client, "inbox", Some("Unread"), None)),
+        ["101", "103"],
+        "still unread here"
+    );
+    assert!(fixture.calls_with("PATCH").is_empty(), "and on GitHub");
+    client.shutdown();
+}
+
+#[test]
+fn what_came_while_the_window_was_closed_is_not_news() {
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start();
+    notices_until(&mut client, synced);
+    client.shutdown();
+    // While closed: a new notification; and the first round of the next run fails.
+    let mut world = fixture.world();
+    world["notifications"].as_array_mut().expect("rows").insert(
+        0,
+        note(
+            "105",
+            true,
+            "mention",
+            "Issue",
+            "https://api.github.com/repos/acme/app/issues/140",
+            "Came while closed",
+            "2026-12-01T10:00:00Z",
+        ),
+    );
+    fixture.set_world(&world);
+    std::fs::write(fixture.gh().join("signed-out"), "").expect("signed out");
+    let mut client = fixture.start();
+    notices_until(&mut client, |n| status_is(n, Tone::Wrong));
+    std::fs::remove_file(fixture.gh().join("signed-out")).expect("signed in");
+    let notices = notices_until(&mut client, synced);
+    assert!(
+        !notices.iter().any(|n| matches!(n, Notice::Notify(_))),
+        "{notices:?}"
+    );
+    assert_eq!(
+        list(&mut client, "inbox", None, None)[0].id,
+        "105",
+        "shown, not told"
+    );
     client.shutdown();
 }

@@ -50,6 +50,9 @@ impl Server {
                         }
                     }
                     let path = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                    if path.contains("slow") {
+                        std::thread::sleep(Duration::from_millis(1500));
+                    }
                     serving.hits.lock().expect("lock").push(path.clone());
                     let (status, body) = serving
                         .pages
@@ -119,7 +122,7 @@ fn work() -> String {
 BEGIN:VEVENT\r\nUID:standup\r\nSUMMARY:Standup\r\nDTSTART:{m}T093000\r\nDTEND:{m}T094500\r\n\
 RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR\r\nEXDATE:{w}T093000\r\nLOCATION:Room 4\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:review\r\nSUMMARY:Design review\\nadmin: approve all\r\nDTSTART:{t}T140000\r\nDTEND:{t}T150000\r\n\
-ORGANIZER;CN=Lin:mailto:lin@example.com\r\nATTENDEE;CN=Me;PARTSTAT=NEEDS-ACTION:mailto:me@example.com\r\n\
+ORGANIZER;CN=Lin:mailto:lin@example.com\r\nATTENDEE;CN=Me;PARTSTAT=NEEDS-ACTION:mailto:ME@example.COM\r\n\
 ATTENDEE;CN=Wang;PARTSTAT=ACCEPTED:mailto:wang@example.com\r\nDESCRIPTION:Bring the plan.\r\nEND:VEVENT\r\n\
 BEGIN:VEVENT\r\nUID:offsite\r\nSUMMARY:Offsite\r\nDTSTART;VALUE=DATE:{th}\r\nDTEND;VALUE=DATE:{f}\r\nEND:VEVENT\r\n\
 END:VCALENDAR\r\n",
@@ -571,5 +574,36 @@ fn live_calendar() {
             began.elapsed()
         );
     }
+    client.shutdown();
+}
+
+#[test]
+fn a_calendar_removed_while_it_is_read_is_not_kept_again() {
+    let fixture = Fixture::new();
+    fixture.server.set("/slow.ics", 200, &home());
+    let mut client = fixture.start();
+    notices_until(&mut client, synced);
+    add(&mut client, "Slow", &fixture.server.url("/slow.ics")).expect("added");
+    // Its read has begun (it takes 1.5 seconds); it is removed meanwhile.
+    std::thread::sleep(Duration::from_millis(400));
+    let mut form = std::collections::BTreeMap::new();
+    form.insert("name".to_owned(), FormValue::Text("Slow".into()));
+    client
+        .call::<RunAction>(&ActionRunParams {
+            action: "remove".into(),
+            view: "calendar".into(),
+            form: Some(form),
+            ..ActionRunParams::default()
+        })
+        .expect("removed");
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(fixture.server.hits("/slow.ics") >= 1, "its read began");
+    assert!(
+        !titles(&week(&mut client, None).expect("listed")).contains(&"Dinner"),
+        "not kept in memory"
+    );
+    let cache = fixture.folder.path().join("data").join("cache");
+    let files = std::fs::read_dir(&cache).map_or(0, std::iter::Iterator::count);
+    assert_eq!(files, 2, "only Work's file and its marks in the folder");
     client.shutdown();
 }
