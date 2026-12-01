@@ -751,8 +751,11 @@ END:VCALENDAR\r\n";
         assert_eq!(problems, [] as [std::string::String; 0]);
         assert_eq!(found.len(), 5000, "each once that Monday");
         eprintln!("parsed in {parsed:?}, a week in {expanded:?}");
+        // UnifyTerm runs the release build and waits 10 seconds: that is held to 2. A test build
+        // is many times slower (3.4 s here, 6.5 s on CI's runners), so it is held only to 60.
+        let most = if cfg!(debug_assertions) { 60 } else { 2 };
         assert!(
-            expanded < std::time::Duration::from_secs(5),
+            expanded < std::time::Duration::from_secs(most),
             "a week in {expanded:?}"
         );
     }
