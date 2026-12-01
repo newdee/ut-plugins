@@ -62,7 +62,6 @@ pub struct Cal {
 pub struct Loaded {
     pub calendar: Calendar,
     pub marks: Marks,
-    pub failed: Option<String>,
 }
 
 /// What a calendar's file in the folder holds besides the file itself.
@@ -227,7 +226,6 @@ impl Ics {
                 Loaded {
                     calendar: ical::parse(&text),
                     marks: marks.marks,
-                    failed: None,
                 },
             );
         }
@@ -522,23 +520,12 @@ impl Ics {
                         continue;
                     }
                     self.keep_file(&name, &text, &marks);
-                    self.loaded().insert(
-                        name,
-                        Loaded {
-                            calendar,
-                            marks,
-                            failed: None,
-                        },
-                    );
+                    self.loaded().insert(name, Loaded { calendar, marks });
                     drop(cals);
                 }
                 Err(error) => {
                     failed += 1;
-                    let reason = format!("{name}: {error:#}");
-                    if let Some(kept) = self.loaded().get_mut(&name) {
-                        kept.failed = Some(reason.clone());
-                    }
-                    first.get_or_insert(reason);
+                    first.get_or_insert(format!("{name}: {error:#}"));
                 }
             }
         }

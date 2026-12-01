@@ -103,9 +103,8 @@ pub struct Happening {
 /// A calendar file, read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Calendar {
-    pub name: String,
     pub events: Vec<Event>,
-    /// What could not be read (a repeat rule, a time), for the status line.
+    /// What could not be read (an event with no start, a time), for UnifyTerm's log.
     pub problems: Vec<String>,
 }
 
@@ -381,9 +380,6 @@ pub fn parse(text: &str) -> Calendar {
                 }
                 depth = depth.saturating_sub(1);
             }
-            "X-WR-CALNAME" if depth_in_event.is_none() => {
-                unescaped(&line.value).trim().clone_into(&mut calendar.name);
-            }
             // A VALARM inside the event is deeper: its lines are not the event's.
             _ if depth_in_event == Some(depth) => fields.push(line),
             _ => {}
@@ -608,7 +604,6 @@ END:VCALENDAR\r\n";
     #[test]
     fn a_file_is_read_with_its_escapes_folds_and_zones() {
         let calendar = parse(FILE);
-        assert_eq!(calendar.name, "Work");
         assert_eq!(calendar.events.len(), 6);
         assert_eq!(calendar.problems, ["an event with no start (broken)"]);
         let standup = &calendar.events[0];
