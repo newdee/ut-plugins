@@ -425,10 +425,43 @@ fn with_mark_read_false_github_is_not_told() {
     notices_until(&mut client, synced);
     open(&mut client, "inbox", "101").expect("opened");
     notices_until(&mut client, |n| badges(n).contains(&1));
-    std::thread::sleep(Duration::from_millis(500));
+    // Rounds go on reading it unread from GitHub; it stays read here.
+    notices_until(&mut client, |n| {
+        n.iter().filter(|n| synced(std::slice::from_ref(n))).count() >= 2
+    });
     assert!(
         fixture.calls_with("PATCH").is_empty(),
         "nothing marked on GitHub"
+    );
+    assert_eq!(
+        ids(&list(&mut client, "inbox", Some("Unread"), None)),
+        ["103"],
+        "read here, after rounds"
+    );
+    client.shutdown();
+
+    let mut client = fixture.start_with(&json!({"mark_read": false}), StartedFor::Window, None);
+    notices_until(&mut client, synced);
+    assert_eq!(
+        ids(&list(&mut client, "inbox", Some("Unread"), None)),
+        ["103"],
+        "and after a restart"
+    );
+    // Something new on it: unread again, and news.
+    let mut world = fixture.world();
+    world["notifications"][0]["updated_at"] = json!("2026-12-01T11:00:00Z");
+    fixture.set_world(&world);
+    let notices = notices_until(&mut client, |n| {
+        n.iter().any(|n| matches!(n, Notice::Notify(_)))
+    });
+    assert!(
+        notices
+            .iter()
+            .any(|n| matches!(n, Notice::Notify(t) if t.item.as_deref() == Some("101")))
+    );
+    assert_eq!(
+        ids(&list(&mut client, "inbox", Some("Unread"), None)),
+        ["101", "103"]
     );
     client.shutdown();
 }

@@ -175,10 +175,10 @@ fn log(dir: &Path, args: &[String], input: &str) {
         .open(dir.join("calls.jsonl"))
     {
         let proxy = std::env::var("HTTPS_PROXY").ok();
-        let _ = writeln!(
-            file,
-            "{}",
-            json!({"args": args, "input": input, "proxy": proxy})
-        );
+        // One write for the whole line: two calls at once (a round's two reads) append to the
+        // same file, and a line written in pieces could be cut by the other's.
+        let mut line = json!({"args": args, "input": input, "proxy": proxy}).to_string();
+        line.push('\n');
+        let _ = file.write_all(line.as_bytes());
     }
 }

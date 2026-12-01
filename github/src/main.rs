@@ -11,7 +11,7 @@ mod show;
 mod tools;
 mod words;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -71,9 +71,32 @@ pub struct Kept {
     pub prs: Vec<Pr>,
     #[serde(default)]
     pub login: Option<String>,
+    /// The notifications read here, with the time each had then: read here until GitHub says so
+    /// too (a round may read them before GitHub has the mark, and with `mark_read = false` it is
+    /// never told), or until something new happens on them.
+    #[serde(default)]
+    pub read_here: HashMap<String, i64>,
     /// A round has ended in this run (what is shown is not only what was kept).
     #[serde(skip)]
     pub synced: bool,
+}
+
+impl Kept {
+    /// What GitHub gave, with each notification read here kept read while nothing new happened
+    /// on it; a mark GitHub agrees with, or one overtaken by news, is let go.
+    fn keep_read_here(&mut self, notes: &mut [Note]) {
+        let mut still = HashMap::new();
+        for note in notes.iter_mut() {
+            if let Some(&updated) = self.read_here.get(&note.id)
+                && note.updated == updated
+                && note.unread
+            {
+                note.unread = false;
+                still.insert(note.id.clone(), updated);
+            }
+        }
+        self.read_here = still;
+    }
 }
 
 /// The inbox's filters, in the order the manifest gives their names.
@@ -330,6 +353,7 @@ impl GitHub {
             if let Some(kept_note) = kept.notes.iter_mut().find(|kept| kept.id == note.id) {
                 kept_note.unread = false;
             }
+            kept.read_here.insert(note.id.clone(), note.updated);
             self.badge(&kept);
         }
         self.peer
@@ -478,7 +502,8 @@ impl GitHub {
         {
             let mut kept = self.kept();
             match notes {
-                Ok(notes) => {
+                Ok(mut notes) => {
+                    kept.keep_read_here(&mut notes);
                     if kept.synced {
                         let before: HashSet<(&str, i64)> = kept
                             .notes
@@ -625,5 +650,38 @@ mod tests {
         assert!(Filter::Assigned.takes(&note("assign", false)));
         assert!(Filter::Unread.takes(&note("subscribed", true)));
         assert!(!Filter::Unread.takes(&note("subscribed", false)));
+    }
+
+    #[test]
+    fn a_read_here_stands_until_github_agrees_or_news_comes() {
+        let note = |id: &str, updated: i64, unread: bool| Note {
+            id: id.into(),
+            unread,
+            reason: "mention".into(),
+            updated,
+            title: String::new(),
+            kind: "Issue".into(),
+            repo: "o/r".into(),
+            api_url: None,
+        };
+        let mut kept = Kept::default();
+        kept.read_here.insert("1".into(), 10);
+        kept.read_here.insert("2".into(), 10);
+        kept.read_here.insert("3".into(), 10);
+        let mut notes = vec![
+            note("1", 10, true),
+            note("2", 11, true),
+            note("3", 10, false),
+        ];
+        kept.keep_read_here(&mut notes);
+        assert!(!notes[0].unread, "nothing new: read here");
+        assert!(notes[1].unread, "something new: unread");
+        assert!(!notes[2].unread);
+        let left: Vec<&str> = kept.read_here.keys().map(String::as_str).collect();
+        assert_eq!(
+            left,
+            ["1"],
+            "GitHub agreed on 3, news overtook 2, 4 is gone"
+        );
     }
 }
