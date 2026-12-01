@@ -400,6 +400,8 @@ impl Ics {
                     return Err(error);
                 }
                 self.wake();
+                // Its filter, and `x`, now (UnifyTerm 0.20); an older UnifyTerm passes over it.
+                self.peer.manifest_changed(&self.manifest_of());
                 Ok(json!({"note": words.added}))
             }
             "remove" => {
@@ -426,6 +428,7 @@ impl Ics {
                 }
                 self.save_added()?;
                 self.peer.changed(VIEW, None);
+                self.peer.manifest_changed(&self.manifest_of());
                 Ok(json!({"note": words.removed}))
             }
             other => bail!("no action {other:?}"),

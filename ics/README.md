@@ -54,7 +54,7 @@ Colors: blue, green, magenta, cyan, yellow, red. UnifyTerm's `[plugins.ics] prox
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| The agenda | The events of every calendar by day or week, each tagged with its calendar's name and color. Filters: one for each calendar (one added in the window shows in the filters after UnifyTerm starts again; its events show at once). |
+| The agenda | The events of every calendar by day or week, each tagged with its calendar's name and color. Filters: one for each calendar (one added in the window: its events show at once; with UnifyTerm 0.20 or later its filter, and `x`, at once too, else after UnifyTerm starts the plugin again). |
 | An event | Its time, title, place, your answer (accepted, tentative, declined, waiting for your answer; from the attendee with your `email`, else accepted), the people invited with their answers, and under it its organizer and description. All-day events stand above the hours. |
 | Repeats | Daily, weekly, monthly and yearly rules (`RRULE`), extra dates, dates left out, and a repeat moved or cancelled on its own are all followed. |
 | `a` Add a calendar | A form: name, link (shown as dots), color. The link goes to UnifyTerm's secrets as `url:<name>`. |

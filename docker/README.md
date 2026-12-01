@@ -95,4 +95,4 @@ instructions written to mislead it. The tool puts each line after a `| ` on a li
 ## Tests
 
 `cargo test -p unifyterm-docker` runs the plugin as UnifyTerm 0.15 and 0.16 run it (UnifyTerm's
-own client, `unifyterm-plugin` at the tag `v0.19.0`), with a pretend docker (`examples/fake_docker.rs`).
+own client, `unifyterm-plugin` at the tag `v0.20.0`), with a pretend docker (`examples/fake_docker.rs`).

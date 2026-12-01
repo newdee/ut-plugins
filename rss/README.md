@@ -78,9 +78,10 @@ feed the settings name too is the settings'.
   at most), 8 seconds each.
 - Refused, with why, and nothing kept: no web address; a feed already there (in the settings, or
   added here); a name already taken; a page that names no feed; an address that cannot be read.
-- UnifyTerm reads a plugin's filters and actions once, when it starts the plugin. A feed added
-  shows in Unread and All at once, and its own filter once the plugin starts again; `x` is offered
-  once there is a feed to remove, from the next start on. (A notice for this is asked of UnifyTerm.)
+- A feed added shows in Unread and All at once. With UnifyTerm 0.20 or later its own filter shows
+  at once too, and `x` once there is a feed to remove (the plugin sends `manifest/changed`). An
+  older UnifyTerm reads a plugin's filters and actions only when it starts the plugin: there they
+  show from the next start.
 
 ## Tools for agents
 

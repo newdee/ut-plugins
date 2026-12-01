@@ -105,6 +105,9 @@ pub struct Rss {
     adder: std::result::Result<Fetcher, String>,
     /// How long an action may take (UnifyTerm 0.11 and later: a minute).
     act_within: Duration,
+    /// UnifyTerm takes `manifest/changed` (0.20): a feed added or removed changes its filters, and
+    /// `x`, at once. Older ones read them again only when they start the plugin.
+    live_manifest: bool,
     wake: Mutex<Option<Sender<()>>>,
     /// When a run for tools last read the feeds itself.
     pub fetched_at: Mutex<Option<std::time::Instant>>,
@@ -164,6 +167,7 @@ impl Rss {
             quick: fetcher(QUICK_WITHIN),
             adder: fetcher(ADD_WITHIN),
             act_within: hello.action_within(),
+            live_manifest: hello.host_at_least(0, 20),
             wake: Mutex::new(None),
             fetched_at: Mutex::new(None),
         }
@@ -627,7 +631,11 @@ impl Rss {
         if found.url != url {
             note.push_str(&words.found_at.replace("{url}", &found.url));
         }
-        note.push_str(words.filter_later);
+        // Its filter, and `x`, now (UnifyTerm 0.20); an older UnifyTerm passes over it.
+        self.peer.manifest_changed(&self.manifest_of());
+        if !self.live_manifest {
+            note.push_str(words.filter_later);
+        }
         Ok(json!({"note": note}))
     }
 
@@ -662,9 +670,13 @@ impl Rss {
         }
         self.forget_gone();
         self.peer.changed(VIEW, None);
-        Ok(
-            json!({"note": format!("{}{}", words.removed.replace("{name}", &name), words.filter_later_gone)}),
-        )
+        self.peer.manifest_changed(&self.manifest_of());
+        let later = if self.live_manifest {
+            ""
+        } else {
+            words.filter_later_gone
+        };
+        Ok(json!({"note": format!("{}{later}", words.removed.replace("{name}", &name))}))
     }
 
     /// Lists the feeds added in the window as `added.json` has them now (another run of this

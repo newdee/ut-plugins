@@ -195,11 +195,22 @@ impl Fixture {
     }
 
     fn start_with(&self, settings: &Value, started_for: StartedFor, proxy: Option<&str>) -> Client {
+        self.start_at(settings, started_for, proxy, "0.14.0")
+    }
+
+    /// Started by UnifyTerm `version` (0.20 takes `manifest/changed`).
+    fn start_at(
+        &self,
+        settings: &Value,
+        started_for: StartedFor,
+        proxy: Option<&str>,
+        version: &str,
+    ) -> Client {
         let params = InitializeParams {
             protocol: unifyterm_plugin::PROTOCOL,
             host: HostInfo {
                 name: "UnifyTerm".into(),
-                version: "0.14.0".into(),
+                version: version.into(),
                 os: std::env::consts::OS.into(),
             },
             data_dir: self.folder.path().join("data"),
@@ -1138,4 +1149,74 @@ fn agents_see_the_feeds_added_and_removed_in_the_window() {
     );
     agents.shutdown();
     window.shutdown();
+}
+
+#[test]
+fn unifyterm_0_20_is_told_the_new_filters_and_remove_at_once() {
+    let fixture = Fixture::new();
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"}], "poll_seconds": 3600});
+    let mut client = fixture.start_at(&settings, StartedFor::Window, None, "0.20.0");
+    notices_until(&mut client, synced);
+    let changed = |notices: &[Notice]| {
+        notices
+            .iter()
+            .any(|n| matches!(n, Notice::ManifestChanged(_)))
+    };
+
+    let note = act_form(
+        &mut client,
+        "add",
+        &[("url", &fixture.server.url("/news")), ("name", "")],
+    )
+    .expect("added")
+    .expect("a note");
+    assert_eq!(
+        note, "Added News: 1 article(s), 1 unread",
+        "no word of a start again"
+    );
+    notices_until(&mut client, changed);
+    no_key_taken(&client);
+    assert_eq!(
+        client.manifest.views[0].filters,
+        ["Unread", "All", "Starred", "Blog", "News"]
+    );
+    let remove = client
+        .manifest
+        .actions
+        .iter()
+        .find(|a| a.id == "remove")
+        .expect("remove offered now");
+    let choices: Vec<&str> = remove
+        .input
+        .as_ref()
+        .and_then(|input| match input {
+            unifyterm_plugin::manifest::Input::Form(form) => Some(form),
+            _ => None,
+        })
+        .map(|form| form.fields[0].choices.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    assert_eq!(choices, ["News"]);
+
+    let note = act_form(&mut client, "remove", &[("name", "News")])
+        .expect("removed")
+        .expect("a note");
+    assert_eq!(note, "Removed News");
+    notices_until(&mut client, changed);
+    assert_eq!(
+        client.manifest.views[0].filters,
+        ["Unread", "All", "Starred", "Blog"]
+    );
+    assert!(
+        client.manifest.actions.iter().all(|a| a.id != "remove"),
+        "nothing left to remove: not offered"
+    );
+    assert!(
+        client
+            .said()
+            .iter()
+            .all(|line| !line.contains("manifest/changed")),
+        "taken whole: {:?}",
+        client.said()
+    );
+    client.shutdown();
 }

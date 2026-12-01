@@ -357,6 +357,20 @@ fn a_calendar_added_keeps_its_link_sealed_and_can_be_removed() {
         Some(link.as_str()),
         "sealed by UnifyTerm"
     );
+    // Told at once (manifest/changed, UnifyTerm 0.20): its filter, and remove.
+    client.notices(Duration::ZERO);
+    assert_eq!(client.manifest.views[0].filters, ["Work", "Home"]);
+    let actions: Vec<&str> = client
+        .manifest
+        .actions
+        .iter()
+        .map(|a| a.id.as_str())
+        .collect();
+    assert_eq!(
+        actions,
+        ["refresh", "add", "remove"],
+        "remove offered at once"
+    );
     let until = Instant::now() + WAIT;
     while !titles(&week(&mut client, Some("Home")).expect("listed")).contains(&"Dinner") {
         assert!(Instant::now() < until, "the added calendar not read");
@@ -403,6 +417,16 @@ fn a_calendar_added_keeps_its_link_sealed_and_can_be_removed() {
         .expect("removed");
     assert_eq!(fixture.secret("url:Home"), None, "its link deleted");
     assert!(!titles(&week(&mut client, None).expect("listed")).contains(&"Dinner"));
+    client.notices(Duration::ZERO);
+    assert_eq!(
+        client.manifest.views[0].filters,
+        ["Work"],
+        "its filter gone at once"
+    );
+    assert!(
+        client.manifest.actions.iter().all(|a| a.id != "remove"),
+        "nothing left to remove: not offered"
+    );
     client.shutdown();
 }
 

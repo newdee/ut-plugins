@@ -223,6 +223,13 @@ impl Peer {
         self.notify("status", &json!({"text": text, "tone": tone}));
     }
 
+    /// `manifest/changed`: the plugin offers `manifest` now (the whole of it, as `initialize`
+    /// answered): its views' filters, its actions, its tools. UnifyTerm 0.20 and later take it at
+    /// once; older ones pass over a notice they do not know, so it is sent to any.
+    pub fn manifest_changed(&self, manifest: &Value) {
+        self.notify("manifest/changed", manifest);
+    }
+
     /// `view/changed`: the view (only `items`, when given) is to be read again.
     pub fn changed(&self, view: &str, items: Option<&[String]>) {
         match items {
