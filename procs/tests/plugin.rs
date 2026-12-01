@@ -380,3 +380,43 @@ fn a_run_for_tools_samples_again() {
     }
     client.shutdown();
 }
+
+#[test]
+fn odd_ids_and_every_process_listed_quickly() {
+    let mut client = start(StartedFor::Window);
+    for bad in ["", "abc", "1:2:3", "999999999:0"] {
+        assert!(
+            client
+                .call::<GetRow>(&RowGetParams {
+                    view: "processes".into(),
+                    id: bad.into()
+                })
+                .is_err(),
+            "{bad:?} taken"
+        );
+        assert!(
+            act(&mut client, "end", &[bad.to_owned()]).is_err(),
+            "{bad:?} ended"
+        );
+    }
+    let nothing = client
+        .call::<RunAction>(&ActionRunParams {
+            action: "end".into(),
+            view: "processes".into(),
+            ..ActionRunParams::default()
+        })
+        .expect_err("nothing named");
+    assert!(format!("{nothing:#}").contains("no item"));
+    rows(&mut client, Some("All"), None);
+    let began = Instant::now();
+    let all = rows(&mut client, Some("All"), None);
+    let took = began.elapsed();
+    assert!(all.len() > 10, "{} processes", all.len());
+    assert!(
+        took < Duration::from_secs(2),
+        "{} processes in {took:?}",
+        all.len()
+    );
+    eprintln!("{} processes listed in {took:?}", all.len());
+    client.shutdown();
+}

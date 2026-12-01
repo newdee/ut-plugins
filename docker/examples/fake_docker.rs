@@ -36,6 +36,10 @@ fn main() {
         std::process::exit(1);
     }
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if dir.join("garbage").exists() && words.first() == Some(&"inspect") {
+        println!("<html>a proxy's page</html>");
+        return;
+    }
     match words.as_slice() {
         ["info", "--format", _] => {
             let world = read_world(&dir);

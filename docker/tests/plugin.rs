@@ -740,3 +740,97 @@ fn a_run_for_tools_reads_again_and_takes_the_short_ids_it_gives() {
     );
     client.shutdown();
 }
+
+#[test]
+fn odd_answers_empty_engines_long_lines_and_many_lines() {
+    // An answer that is no JSON: said, and passed over when it is right again.
+    let fixture = Fixture::new(&world());
+    std::fs::write(fixture.dir().join("garbage"), "").expect("garbage");
+    let mut client = fixture.start();
+    let notices = notices_until(&mut client, |n| !statuses(n, Tone::Wrong).is_empty());
+    assert!(
+        statuses(&notices, Tone::Wrong)[0].contains("printed no JSON"),
+        "{notices:?}"
+    );
+    std::fs::remove_file(fixture.dir().join("garbage")).expect("right again");
+    notices_until(&mut client, |n| !statuses(n, Tone::Fine).is_empty());
+    let none = client
+        .call_waiting::<RunAction>(
+            &ActionRunParams {
+                action: "restart".into(),
+                view: "containers".into(),
+                ..ActionRunParams::default()
+            },
+            Duration::from_secs(20),
+        )
+        .expect_err("no container named");
+    assert!(format!("{none:#}").contains("no item"), "{none:#}");
+    assert!(
+        client
+            .call::<GetRow>(&RowGetParams {
+                view: "containers".into(),
+                id: String::new()
+            })
+            .is_err()
+    );
+    client.shutdown();
+
+    // No container at all.
+    let mut empty = world();
+    empty["containers"] = json!([]);
+    let fixture = Fixture::new(&empty);
+    let mut client = fixture.start();
+    let notices = notices_until(&mut client, |n| !statuses(n, Tone::Fine).is_empty());
+    assert_eq!(
+        statuses(&notices, Tone::Fine)[0],
+        "Docker 29.9.2 · 0 containers · 0 running"
+    );
+    assert!(
+        rows(&mut client, Some("All"), None)
+            .expect("listed")
+            .is_empty()
+    );
+    let refused = client
+        .call::<OpenLog>(&LogOpenParams {
+            view: "logs".into(),
+            item: None,
+            filter: None,
+            since: None,
+        })
+        .expect_err("nothing running");
+    assert!(format!("{refused:#}").contains("No container is running"));
+    client.shutdown();
+
+    // A line of 200 000 characters, then 3000 lines at once: each told, in order, a thousand at most a notice.
+    let mut many = world();
+    let long = "x".repeat(200_000);
+    let mut lines = vec![json!({"t": "2026-12-01T06:00:00Z", "text": long, "err": false})];
+    // A millisecond apart, all on standard output (two pipes' order across batches is the one
+    // thing not kept: see the record).
+    for i in 0..3000 {
+        lines.push(json!({"t": format!("2026-12-01T06:10:{:02}.{:03}Z", i / 1000, i % 1000), "text": format!("line {i}"), "err": false}));
+    }
+    many["logs"][API] = json!(lines);
+    let fixture = Fixture::new(&many);
+    let mut client = fixture.start();
+    rows_with_usage(&mut client);
+    let stream = open_log(&mut client, Some(API), None, Some(0));
+    let notices = notices_until(&mut client, |n| log_lines(n, &stream).len() >= 3001);
+    let biggest = notices
+        .iter()
+        .filter_map(|n| match n {
+            Notice::LogLines(lines) if lines.stream == stream => Some(lines.lines.len()),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(biggest <= 1000, "a notice held {biggest} lines");
+    let got = log_lines(&notices, &stream);
+    assert_eq!(got[0].text.len(), 200_000, "the long line whole");
+    let times: Vec<i64> = got.iter().map(|line| line.time).collect();
+    let mut sorted = times.clone();
+    sorted.sort_unstable();
+    assert_eq!(times, sorted, "in order");
+    assert_eq!(got.len(), 3001);
+    client.shutdown();
+}
