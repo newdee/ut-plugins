@@ -833,3 +833,213 @@ fn odd_answers_empty_engines_long_lines_and_many_lines() {
     assert_eq!(got.len(), 3001);
     client.shutdown();
 }
+
+/// The real engine the docker command reaches now, read only: the table, each container's
+/// details, a container's log opened and closed, the tools. Nothing is started, stopped or
+/// restarted.
+#[test]
+#[ignore = "reads the real Docker engine of the current docker context; changes nothing"]
+#[allow(clippy::too_many_lines)]
+fn live_read_only() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let params = InitializeParams {
+        protocol: unifyterm_plugin::PROTOCOL,
+        host: HostInfo {
+            name: "UnifyTerm".into(),
+            version: "0.15.0".into(),
+            os: std::env::consts::OS.into(),
+        },
+        data_dir: folder.path().join("data"),
+        settings: json!({}),
+        proxy: None,
+        locale: "en".into(),
+        started_for: StartedFor::Window,
+    };
+    let (mut client, left_out) =
+        Client::start(&[plugin()], &params, Host::new("docker", None)).expect("started");
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let began = Instant::now();
+    let notices = notices_until(&mut client, |n| {
+        !statuses(n, Tone::Fine).is_empty() || !statuses(n, Tone::Wrong).is_empty()
+    });
+    eprintln!(
+        "status after {:?}: {:?} {:?}",
+        began.elapsed(),
+        statuses(&notices, Tone::Fine),
+        statuses(&notices, Tone::Wrong)
+    );
+    assert_ne!(statuses(&notices, Tone::Fine).len(), 0, "a status said");
+    let all = rows(&mut client, Some("All"), None).expect("listed");
+    eprintln!("{} containers", all.len());
+    for row in &all {
+        let cells: Vec<String> = ["state", "cpu", "memory", "ports", "started"]
+            .iter()
+            .map(|key| {
+                format!(
+                    "{key}={}",
+                    row.cells.get(*key).map_or("-".to_owned(), Value::to_string)
+                )
+            })
+            .collect();
+        eprintln!("  tone={:?} {}", row.tone, cells.join(" "));
+        let began = Instant::now();
+        let details = client
+            .call::<GetRow>(&RowGetParams {
+                view: "containers".into(),
+                id: row.id.clone(),
+            })
+            .expect("details");
+        let labels: Vec<&str> = details.fields.iter().map(|f| f.label.as_str()).collect();
+        eprintln!(
+            "  details in {:?}: {labels:?}; text starts {:?}",
+            began.elapsed(),
+            details.text.lines().next()
+        );
+        assert!(
+            !details.text.contains('='),
+            "only names, no values: {}",
+            details.text
+        );
+    }
+    if let Some(row) = all.first() {
+        let began = Instant::now();
+        let opened = client
+            .call::<OpenLog>(&LogOpenParams {
+                view: "logs".into(),
+                item: Some(row.id.clone()),
+                filter: None,
+                since: None,
+            })
+            .expect("opened");
+        eprintln!("log opened in {:?}", began.elapsed());
+        std::thread::sleep(Duration::from_secs(3));
+        let notices = client.notices(Duration::from_millis(500));
+        let lines = log_lines(&notices, &opened.stream);
+        let ended = notices
+            .iter()
+            .any(|n| matches!(n, Notice::LogEnded(e) if e.stream == opened.stream));
+        let levels = lines.iter().filter(|line| line.level.is_some()).count();
+        eprintln!(
+            "log: {} lines ({levels} with a level), ended: {ended}",
+            lines.len()
+        );
+        if let Some(first) = lines.first() {
+            assert!(
+                first.time > 1_600_000_000_000,
+                "a docker time: {}",
+                first.time
+            );
+        }
+        let _ = client.call::<CloseLog>(&LogCloseParams {
+            stream: opened.stream,
+        });
+    }
+    let tool = |client: &mut Client, name: &str, arguments: Value| {
+        let done = client
+            .call::<CallTool>(&ToolCallParams {
+                name: name.into(),
+                arguments,
+            })
+            .expect("answered");
+        (
+            done.content
+                .iter()
+                .map(|piece| piece.text.as_str())
+                .collect::<String>(),
+            done.is_error,
+        )
+    };
+    let (list, failed) = tool(&mut client, "containers", json!({"all": true}));
+    assert!(!failed, "{list}");
+    eprintln!("tool containers: {} lines", list.lines().count());
+    if let Some(row) = all.first() {
+        let short = row.id.get(..12).unwrap_or(&row.id).to_owned();
+        let (logs, failed) = tool(&mut client, "logs", json!({"container": short, "lines": 5}));
+        assert!(!failed, "{logs}");
+        eprintln!("tool logs: {} lines", logs.lines().count());
+    }
+    client.shutdown();
+}
+
+/// Whether a process runs, as the system says.
+fn alive(pid: u64) -> bool {
+    if cfg!(windows) {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .expect("tasklist");
+        String::from_utf8_lossy(&out.stdout).contains(&format!(" {pid} "))
+    } else {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+}
+
+#[test]
+fn the_programs_it_started_end_with_it() {
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start();
+    rows_with_usage(&mut client);
+    let stream = open_log(&mut client, Some(API), None, None);
+    notices_until(&mut client, |n| !log_lines(n, &stream).is_empty());
+    // No container running from now: `docker stats` writes nothing, and would never learn.
+    let mut world = fixture.world();
+    for container in world["containers"].as_array_mut().expect("rows") {
+        if container["Id"] != API {
+            container["State"]["Status"] = json!("exited");
+        }
+    }
+    fixture.set_world(&world);
+    std::thread::sleep(Duration::from_millis(500));
+    let pid_of = |word: &str| -> u64 {
+        fixture
+            .calls_with(word)
+            .last()
+            .and_then(|call| call["pid"].as_u64())
+            .expect("a call")
+    };
+    let (stats, logs) = (pid_of("stats"), pid_of("logs"));
+    assert!(
+        alive(stats) && alive(logs),
+        "both run while the plugin does"
+    );
+    client.shutdown();
+    let until = Instant::now() + Duration::from_secs(5);
+    while (alive(stats) || alive(logs)) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!alive(stats), "docker stats ended with the plugin");
+    assert!(!alive(logs), "docker logs ended with the plugin");
+}
+
+#[test]
+fn docker_stats_with_nothing_running_ends_with_it_too() {
+    let mut world = world();
+    for container in world["containers"].as_array_mut().expect("rows") {
+        container["State"]["Status"] = json!("exited");
+    }
+    let fixture = Fixture::new(&world);
+    let mut client = fixture.start();
+    notices_until(&mut client, |n| !statuses(n, Tone::Fine).is_empty());
+    let until = Instant::now() + WAIT;
+    while fixture.calls_with("stats").is_empty() {
+        assert!(Instant::now() < until, "docker stats never started");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let stats = fixture.calls_with("stats")[0]["pid"]
+        .as_u64()
+        .expect("its pid");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(alive(stats), "it runs, saying nothing");
+    client.shutdown();
+    let until = Instant::now() + Duration::from_secs(5);
+    while alive(stats) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        !alive(stats),
+        "ended with the plugin, though it never wrote"
+    );
+}

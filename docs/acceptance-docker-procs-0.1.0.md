@@ -53,3 +53,22 @@ Rounds 4, 5 and 6 found nothing, one after another: accepted. UnifyTerm 0.15.0, 
 - docker: a shell runs `sh` (or bash): a container with neither (Windows containers) opens no shell.
 - procs: ending a process does not end the processes it started.
 - CPU and memory over time wait for UnifyTerm 0.16's chart view.
+
+## docker 0.1.1
+
+The first run against a real engine (Kiri 0.2.1, Docker API 27.5.1, through the `kiri` docker
+context, read only) passed, and then the command running it never returned: the plugin had ended,
+and the `docker stats` it keeps running had not. With a container running, `docker stats` writes
+each second, meets the closed pipe and ends; with none running (here: two stopped) it writes
+nothing and stays, one more each time the plugin is started. The cause: the protocol's loop ended
+the process (`process::exit`), and a process's end does not end its children. Now `kit`'s plugin
+has a `stop` the loop calls before the end (`shutdown`, or standard input closed), and docker's
+ends `docker stats` and every log it follows. No other plugin starts a program that runs on
+(github and feishu run `gh` and `lark-cli` with a time limit). The pretend docker now writes
+nothing when no container runs, as docker does.
+
+| Round | Side | Found | Counts |
+|---|---|---|---|
+| 1 | Code | None. `stop` ends the `docker stats` kept (the newest, when it was started again) and drains every log followed; the loop calls it on `shutdown` and when standard input closes, not before the hello (nothing to stop). A search: `follow` is called by docker only | Yes (1) |
+| 2 | Mechanisms alive | None. Two tests: a log followed while its container runs and `docker stats` with no container running, each ended with the plugin (their processes looked up by the pids the pretend docker writes down). 3 mutations, 3 caught: `stop` leaving `docker stats`, `stop` leaving the logs, the loop not calling `stop`. (Each mutation left pretend dockers running, as the fault does; 21 were ended by hand so the runs could end.) | Yes (2) |
+| 3 | Real and other systems | None. The live check against Kiri again: status in 0.82 s, a log opened in 41 ms and told as ended, the tools answered, and the command returned at once (6 s in all), no `docker` process left. The full tests pass: kit 12, docker 5 + 13, procs 3 + 5, rss 6 + 12, ics 10 + 9, github 12 + 14, feishu 31 + 33, xtask 9; fmt and clippy clean. CI on the pushed commit: below | Yes (3, with CI) |

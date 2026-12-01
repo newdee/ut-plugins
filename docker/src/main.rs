@@ -71,6 +71,8 @@ pub struct Plugin {
     wake: Mutex<Option<Sender<()>>>,
     /// The rounds run (a window's run): what is kept is kept fresh by them.
     watching: AtomicBool,
+    /// What ends `docker stats`, left running by the rounds.
+    usage_feed: Mutex<Option<Stopper>>,
 }
 
 impl Plugin {
@@ -99,6 +101,7 @@ impl Plugin {
             action_within: hello.action_within(),
             wake: Mutex::new(None),
             watching: AtomicBool::new(false),
+            usage_feed: Mutex::new(None),
         }
     }
 
@@ -602,6 +605,11 @@ impl Plugin {
                         if let Ok(following) = docker.stats() {
                             let gone = Arc::new(AtomicBool::new(false));
                             usage_feed = Some((following.stopper(), Arc::clone(&gone)));
+                            *self
+                                .usage_feed
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner) =
+                                Some(following.stopper());
                             let plugin = Arc::clone(self);
                             std::thread::spawn(move || plugin.take_usage(&following, &gone));
                         }
@@ -692,6 +700,29 @@ impl rpc::Plugin for Shared {
         self.0.watching.store(true, Ordering::Relaxed);
         let plugin = Arc::clone(&self.0);
         std::thread::spawn(move || plugin.watch(&woken));
+    }
+
+    /// `docker stats` and every log followed are ended: a process's end does not end them, and
+    /// `docker stats` with no container running writes nothing, so it would never learn.
+    fn stop(&self) {
+        if let Some(feed) = self
+            .0
+            .usage_feed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            feed.stop();
+        }
+        for (_, stream) in self
+            .0
+            .streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain()
+        {
+            stream.stopper.stop();
+        }
     }
 }
 

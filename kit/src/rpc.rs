@@ -303,6 +303,9 @@ pub trait Plugin: Send + Sync + 'static {
     fn answer(&self, method: &str, params: &Value) -> Result<Value, Refusal>;
     /// After the hello, in a window's run only: start looking for news.
     fn start(self: Arc<Self>) {}
+    /// Before the process ends (`shutdown`, or UnifyTerm closed standard input): end every
+    /// program it started that would run on (a process ending does not end its children).
+    fn stop(&self) {}
 }
 
 /// A request read from standard input.
@@ -361,7 +364,11 @@ pub fn serve<P: Plugin>(name: &str, greet: impl FnOnce(&Hello, Peer) -> P) -> ! 
             break;
         }
     }
-    // Threads still looking for news end with the process; a program they wait for ends by itself.
+    if let Some(plugin) = &plugin {
+        plugin.stop();
+    }
+    // Threads still looking for news end with the process; a program they wait for with a time
+    // limit ends by itself, and one that would run on was ended by `stop`.
     std::process::exit(0)
 }
 

@@ -87,10 +87,16 @@ fn main() {
         ["stats", "--format", _] => loop {
             // Each round: the screen cleared, then a line a running container.
             let world = read_world(&dir);
-            let mut out = String::from("\u{1b}[2J\u{1b}[H");
+            // As docker: with no container running it writes nothing, not even the clearing.
+            let mut out = String::new();
+            let mut cleared = false;
             for container in containers(&world) {
                 if container["State"]["Status"] != "running" {
                     continue;
+                }
+                if !cleared {
+                    out.push_str("\u{1b}[2J\u{1b}[H");
+                    cleared = true;
                 }
                 let id = container["Id"].as_str().unwrap_or_default();
                 let short = id.get(..12).unwrap_or(id);
