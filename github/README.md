@@ -77,10 +77,10 @@ again.
 Each round runs two gh calls at once: `gh api notifications` and one GraphQL query for your open
 pull requests with their checks and latest reviews (`viewer.pullRequests`). GitHub gave up after 12
 seconds, every time here, on its search for `author:@me` and on the field `reviewDecision`; the
-query used took 2.4 to 5.2 seconds in 5 runs. A gh call took about 2 seconds here, so
-the lists are read in the background and answered from what is kept. Opening an item reads it now
-(`gh pr view` or `gh issue view`, about 2 seconds), and gives up after 8 seconds, before UnifyTerm's
-10-second wait ends.
+query used took 2.4 to 5.2 seconds in 5 runs. A gh call took 1.8 to 5.2 seconds here, so the
+lists are read in the background and answered from what is kept. Opening an item reads it now
+(`gh pr view` or `gh issue view`: 3.0 to 5.0 seconds in 4 runs here), and gives up after 8 seconds,
+before UnifyTerm's 10-second wait ends.
 
 ## Tools for agents
 

@@ -27,6 +27,6 @@ ut plugin check -- /path/to/unifyterm-rss-0.1.0-<target>
 ut plugin add rss -- /path/to/unifyterm-rss-0.1.0-<target>
 ```
 
-Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own reading of the protocol and feeds served by the tests' own web server (ETag, errors, a page that is no feed, a proxy). A real feed (the Rust blog's): 10 articles in 1.1 seconds.
+Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own reading of the protocol and feeds served by the tests' own web server (ETag, errors, a page that is no feed, a proxy). A real feed (the Rust blog's): 10 articles in 1.1 to 1.4 seconds (2 runs).
 
 Acceptance record: [`docs/acceptance-github-rss-ics-0.1.0.md`](https://github.com/newdee/ut-plugins/blob/rss-v0.1.0/docs/acceptance-github-rss-ics-0.1.0.md).

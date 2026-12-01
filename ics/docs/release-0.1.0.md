@@ -6,7 +6,7 @@ The ICS calendar plugin for [UnifyTerm](https://github.com/newdee/unifyterm): ca
 - **Repeats followed:** repeat rules, extra dates, dates left out, and a repeat moved or cancelled on its own.
 - **Time zones:** IANA names, the Windows names Outlook writes, else the file's own zone at its standard offset.
 - **Links kept sealed:** `a` adds a calendar with a form (name, link shown as dots, color); the link goes to UnifyTerm's secrets, never to a file of the plugin's. `x` removes one added this way and deletes its link (asked first). Calendars can also be named in the settings.
-- **Opens at once:** each calendar is read in the background every `poll_seconds` (15 minutes), asking only for what changed, and kept, so the agenda shows at once and a week is answered in about a millisecond.
+- **Opens at once:** each calendar is read in the background every `poll_seconds` (15 minutes), asking only for what changed, and kept, so the agenda shows at once: a week was answered in 0.8 to 1.9 milliseconds here.
 - **A tool for agents** (`ut mcp`, read only): `ics_calendar_events {from?, days?}`.
 
 ## Warning
@@ -29,6 +29,6 @@ ut plugin check -- /path/to/unifyterm-ics-0.1.0-<target>
 ut plugin add ics -- /path/to/unifyterm-ics-0.1.0-<target>
 ```
 
-Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own client and its own sealed secrets, and calendars served by the tests' own web server. A real calendar (Apple's public holidays for China): read in 1.2 seconds, each week answered in about 1 millisecond.
+Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own client and its own sealed secrets, and calendars served by the tests' own web server. A real calendar (Apple's public holidays for China): read in 1.2 to 1.3 seconds (2 runs), each week answered in 0.8 to 1.9 milliseconds.
 
 Acceptance record: [`docs/acceptance-github-rss-ics-0.1.0.md`](https://github.com/newdee/ut-plugins/blob/ics-v0.1.0/docs/acceptance-github-rss-ics-0.1.0.md).

@@ -157,15 +157,36 @@ fn print(value: &Value) {
     println!("{value}");
 }
 
+/// Two pretend gh run at once (a round's reads, a mark sent in the background): one may change
+/// the world while the other reads it. The world is written whole beside it and put in its place,
+/// and a read that still finds it unreadable (put in place on Windows while open) tries again.
+const TRIES: u32 = 50;
+
 fn read_world(dir: &Path) -> Value {
-    std::fs::read_to_string(dir.join("world.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_else(|| json!({}))
+    for _ in 0..TRIES {
+        let read = std::fs::read_to_string(dir.join("world.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok());
+        if let Some(world) = read {
+            return world;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    json!({})
 }
 
 fn write_world(dir: &Path, world: &Value) {
-    let _ = std::fs::write(dir.join("world.json"), world.to_string());
+    let beside = dir.join(format!("world.json.{}", std::process::id()));
+    if std::fs::write(&beside, world.to_string()).is_err() {
+        return;
+    }
+    for _ in 0..TRIES {
+        if std::fs::rename(&beside, dir.join("world.json")).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_file(&beside);
 }
 
 fn log(dir: &Path, args: &[String], input: &str) {

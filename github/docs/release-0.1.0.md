@@ -29,6 +29,6 @@ ut plugin check -- /path/to/unifyterm-github-0.1.0-<target>
 ut plugin add github -- /path/to/unifyterm-github-0.1.0-<target>
 ```
 
-Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own reading of the protocol and a pretend gh. Against the real GitHub (read only): a round of both lists in 4.4 seconds, a pull request opened in 3.0 seconds, an item of a notification in 4.5.
+Tested: the tests pass on Windows 11 x64 here and on Windows, macOS and Linux on GitHub Actions, with UnifyTerm 0.14's own reading of the protocol and a pretend gh. Against the real GitHub (read only): a round of both lists in 2.4 seconds (its two reads at once), a pull request or issue opened in 3.0 to 5.0 seconds (4 runs).
 
 Acceptance record: [`docs/acceptance-github-rss-ics-0.1.0.md`](https://github.com/newdee/ut-plugins/blob/github-v0.1.0/docs/acceptance-github-rss-ics-0.1.0.md).
