@@ -35,7 +35,8 @@ pub const FAILED: i64 = 1;
 pub enum StartedFor {
     /// The window: views, counts, notes. Absent (UnifyTerm 0.10): this.
     Window,
-    /// `ut plugin check` or `add`: a hello, and it is ended.
+    /// `ut plugin check` or `add`: a hello, and it is ended. Also a purpose this version does not
+    /// know.
     Check,
     /// `ut mcp`: its tools, for an agent.
     Tools,
@@ -71,10 +72,15 @@ impl Hello {
             .and_then(Value::as_str)
             .unwrap_or("en")
             .to_owned();
-        let started_for = match params.get("startedFor").and_then(Value::as_str) {
-            Some("check") => StartedFor::Check,
-            Some("tools") => StartedFor::Tools,
-            _ => StartedFor::Window,
+        // Absent (UnifyTerm 0.10): the window. A purpose this version does not know is given the
+        // least: the hello, and nothing started (no news looked for, nothing sent).
+        let started_for = match params.get("startedFor") {
+            None | Some(Value::Null) => StartedFor::Window,
+            Some(value) => match value.as_str() {
+                Some("window") => StartedFor::Window,
+                Some("tools") => StartedFor::Tools,
+                _ => StartedFor::Check,
+            },
         };
         let proxy = params
             .get("proxy")
@@ -446,6 +452,16 @@ mod tests {
             StartedFor::Window,
             "UnifyTerm 0.10 says nothing"
         );
+        let purpose = |value: Value| Hello::read(&json!({"startedFor": value})).started_for;
+        assert_eq!(purpose(json!("window")), StartedFor::Window);
+        assert_eq!(purpose(json!(null)), StartedFor::Window, "null: as absent");
+        assert_eq!(purpose(json!("tools")), StartedFor::Tools);
+        assert_eq!(
+            purpose(json!("preview")),
+            StartedFor::Check,
+            "a purpose not known: the least"
+        );
+        assert_eq!(purpose(json!(5)), StartedFor::Check);
         assert_eq!((bare.locale.as_str(), bare.chinese()), ("en", false));
         assert_eq!(
             bare.action_within(),

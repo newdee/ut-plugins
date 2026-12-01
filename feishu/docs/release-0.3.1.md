@@ -1,8 +1,7 @@
-The Feishu plugin for [UnifyTerm](https://github.com/newdee/unifyterm). A small release: two fixes in what agents read, and the plugin now shares its protocol code with this repository's other plugins.
+The Feishu plugin for [UnifyTerm](https://github.com/newdee/unifyterm). A small release: the plugin now shares its protocol code with this repository's other plugins, and one fix in what agents read.
 
 ## Fixed
 
-- **A message with Windows line breaks** read by an agent (`feishu_read_chat`) no longer has an empty line between each of its lines: a `\r\n` is now one line break, not two.
 - **A name with a vertical tab or a form feed** in it (a chat's, an author's, an event's) now stays on its line in what agents read, as one with a line break already did.
 
 ## Changed
