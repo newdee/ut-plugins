@@ -78,6 +78,14 @@ impl Drop for Following {
     }
 }
 
+/// Waits until every reader is done, or `within` has passed: a program's last lines are given
+/// before its end, and a program it started that holds its output open delays the end no longer.
+fn wait_for_readers(readers: &[std::thread::JoinHandle<()>], within: Duration) {
+    let until = Instant::now() + within;
+    while readers.iter().any(|reader| !reader.is_finished()) && Instant::now() < until {
+        std::thread::sleep(LOOK_EVERY);
+    }
+}
 /// Sends each line of `pipe` as `make` gives it, until the pipe closes.
 fn send_lines(
     pipe: impl std::io::Read,
@@ -187,10 +195,7 @@ impl Program {
             };
             // Its last lines are given first. A program it started may hold its output open
             // after it ended: the end is told all the same, a moment later.
-            let until = Instant::now() + LAST_LINES_WITHIN;
-            while readers.iter().any(|reader| !reader.is_finished()) && Instant::now() < until {
-                std::thread::sleep(LOOK_EVERY);
-            }
+            wait_for_readers(&readers, LAST_LINES_WITHIN);
             let _ = send.send(Printed::Ended(code));
         });
         Ok(Following { child, lines })
@@ -381,6 +386,35 @@ mod tests {
         assert_eq!(got.last(), Some(&Printed::Ended(Some(3))));
     }
 
+    #[test]
+    fn the_end_waits_for_the_readers_but_not_for_ever() {
+        let slow = std::thread::spawn(|| std::thread::sleep(Duration::from_millis(150)));
+        wait_for_readers(std::slice::from_ref(&slow), Duration::from_secs(5));
+        assert!(slow.is_finished(), "waited for the reader");
+        let stuck = std::thread::spawn(|| std::thread::sleep(Duration::from_secs(30)));
+        let began = Instant::now();
+        wait_for_readers(std::slice::from_ref(&stuck), Duration::from_millis(200));
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "and no longer than told"
+        );
+    }
+    #[test]
+    fn a_program_s_last_lines_come_before_its_end() {
+        // Many lines printed at once and the program ends: its readers are still reading when
+        // it has ended; the end is told after them.
+        let (program, args) = if cfg!(windows) {
+            shell("for /L %i in (1,1,3000) do @echo line%i")
+        } else {
+            shell("i=1; while [ $i -le 3000 ]; do echo line$i; i=$((i+1)); done")
+        };
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let following = program.follow(&args, &[]).expect("started");
+        let got = all_until_ended(&following);
+        let lines = got.iter().filter(|p| matches!(p, Printed::Out(_))).count();
+        assert_eq!(lines, 3000, "every line, before the end");
+        assert!(matches!(got.last(), Some(Printed::Ended(_))));
+    }
     #[test]
     fn a_followed_program_is_ended_when_stopped() {
         let (program, args) = if cfg!(windows) {

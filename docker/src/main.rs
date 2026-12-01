@@ -207,13 +207,7 @@ impl Plugin {
                     state.version = Some(version);
                     state.cores = cores;
                 }
-                // The usage of containers no longer there is let go (a machine that makes and
-                // removes containers all day would keep them all).
-                let present: std::collections::HashSet<String> = found
-                    .iter()
-                    .map(|container| container.short_id().to_owned())
-                    .collect();
-                state.usage.retain(|id, _| present.contains(id));
+                keep_usage_of(&mut state.usage, &found);
                 state.containers = found;
                 state.failed = None;
                 state.read_at = Some(Instant::now());
@@ -664,6 +658,12 @@ impl Plugin {
     }
 }
 
+/// Lets go of the usage of containers no longer there (a machine that makes and removes
+/// containers all day would keep them all).
+fn keep_usage_of(usage: &mut HashMap<String, Usage>, present: &[Container]) {
+    let ids: std::collections::HashSet<&str> = present.iter().map(Container::short_id).collect();
+    usage.retain(|id, _| ids.contains(id.as_str()));
+}
 /// The plugin as the protocol's loop holds it: what it answers needs the plugin shared (a log's
 /// thread outlives the request that opened it).
 struct Shared(Arc<Plugin>);
@@ -699,4 +699,23 @@ fn main() {
     rpc::serve("docker", |hello, peer| {
         Shared(Arc::new(Plugin::greeted(hello, peer)))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usage_of_containers_gone_is_let_go() {
+        let container = |id: &str| Container {
+            id: id.to_owned(),
+            ..Container::default()
+        };
+        let mut usage = HashMap::new();
+        usage.insert("aaaaaaaaaaaa".to_owned(), Usage::default());
+        usage.insert("bbbbbbbbbbbb".to_owned(), Usage::default());
+        keep_usage_of(&mut usage, &[container(&"a".repeat(64))]);
+        let left: Vec<&String> = usage.keys().collect();
+        assert_eq!(left, ["aaaaaaaaaaaa"]);
+    }
 }

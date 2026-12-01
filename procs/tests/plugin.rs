@@ -216,6 +216,11 @@ fn the_processes_are_a_table_the_busiest_first() {
     );
     let name = busy_row.cells["name"].as_str().expect("a name").to_owned();
     assert!(name.starts_with("spin"), "{name}");
+    let busy_list = rows(&mut client, Some("Busy"), None);
+    assert!(
+        !busy_list.iter().any(|row| row.cells["pid"] == idle.pid()),
+        "an idle process is not busy"
+    );
     let mine = rows(&mut client, Some("Mine"), Some(&busy.pid().to_string()));
     assert_eq!(mine.len(), 1, "the test's own process is the person's");
     assert_eq!(

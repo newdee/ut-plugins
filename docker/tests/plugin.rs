@@ -524,8 +524,24 @@ fn a_log_comes_with_its_levels_its_streams_from_where_it_was_and_ends() {
         .collect();
     assert_eq!(texts, ["WARN retrying database", "INFO later"]);
     client
-        .call::<CloseLog>(&LogCloseParams { stream: again })
+        .call::<CloseLog>(&LogCloseParams {
+            stream: again.clone(),
+        })
         .expect("closed");
+
+    // Closed, a log is followed no more: a line that comes after is told to nobody.
+    let mut world = fixture.world();
+    world["logs"][API]
+        .as_array_mut()
+        .expect("rows")
+        .push(json!({"t": "2026-12-01T06:43:00Z", "text": "INFO after close", "err": false}));
+    fixture.set_world(&world);
+    std::thread::sleep(Duration::from_millis(1000));
+    let after = client.notices(Duration::from_millis(300));
+    assert!(
+        log_lines(&after, &stream).is_empty() && log_lines(&after, &again).is_empty(),
+        "nothing told after the close: {after:?}"
+    );
 
     // Only the errors' stream.
     let errors = open_log(&mut client, Some(API), Some("Errors"), None);
