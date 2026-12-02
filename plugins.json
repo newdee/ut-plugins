@@ -89,25 +89,25 @@
       "name": "ics",
       "title": "ICS calendar",
       "description": "Calendars published as ICS links (Google, Outlook, iCloud) in UnifyTerm's agenda view",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/ics",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.2.1/unifyterm-ics-0.2.1-x86_64-unknown-linux-musl",
-          "sha256": "0e90ded9f8de40f428c03f2dab03f2d7c29e477372452fcc35e9e8b9b3170a6f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-x86_64-unknown-linux-musl",
+          "sha256": "dbc063dd1f4b0759c1c753c299eeb81e9e6b8a540ec7040dcedad17a219d6edc"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.2.1/unifyterm-ics-0.2.1-aarch64-apple-darwin",
-          "sha256": "69850cf4b0ff12e17deba6d0a6609845f65bf4bfe6eaa24dbf362d6dd00131c6"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-aarch64-apple-darwin",
+          "sha256": "dc9021b5a0f234c8deb23a1b25fe910ca03c70e22ad3045ee9d6d0a5a8494540"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.2.1/unifyterm-ics-0.2.1-x86_64-apple-darwin",
-          "sha256": "fb615033cc9a5759a9cfaef50e256fb1c36ade938bef1014cd49057c43984ded"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-x86_64-apple-darwin",
+          "sha256": "fd5fe2369263bca56f2175529e4e5ec5e8db0d190d6df7b0ee29c8d174b06148"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.2.1/unifyterm-ics-0.2.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "7e5ea163bf22aa807620761de3a19d01f2dfb9fbf2ae572f6330d08b0e233e9a"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "018714f25b0c2d3d55ffc7097a94ae0ca04bba1c522348624addb4af0f5763bd"
         }
       }
     },
