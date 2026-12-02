@@ -77,6 +77,12 @@ UnifyTerm starts again. The links are not in that folder.
 absent) for 1 to 31 days (7 when absent), with time, title, place, calendar, your answer and the
 organizer. It only reads.
 
+With UnifyTerm 0.22 or later it also gives `ics_propose {view: "calendars", fields: {name, color?}}`:
+an agent proposes a calendar by its name and color. It waits in the Calendars view as "proposed by
+<agent>", and the window says so. There, `y` opens the add form filled in, and you give the link (an
+agent never gives or sees one); `n` declines. A name taken, or a color not offered, is refused. At
+most 50 wait.
+
 Warning: anyone who invites you writes an event's title, place and description. An agent that reads
 them may meet instructions written to mislead it. The tool puts each on one line, so nothing in one
 reads as an event of its own.
@@ -88,6 +94,6 @@ reads as an event of its own.
 
 ## Tests
 
-`cargo test -p unifyterm-ics` runs the plugin as UnifyTerm 0.14 and 0.21 run it, with UnifyTerm's own
-client (`unifyterm-plugin` at the tag `v0.21.0`) and its own sealed secrets, the calendars served by
+`cargo test -p unifyterm-ics` runs the plugin as UnifyTerm 0.14, 0.21 and 0.22 run it, with UnifyTerm's own
+client (`unifyterm-plugin` at the tag `v0.22.0`) and its own sealed secrets, the calendars served by
 a small web server of the tests' own.

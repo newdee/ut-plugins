@@ -42,6 +42,13 @@ pub struct Words {
     pub name_needed: &'static str,
     /// `{name}`: a calendar added here whose link UnifyTerm does not have.
     pub no_link_kept: &'static str,
+    // Agents' proposals (UnifyTerm 0.22).
+    /// `{by}`: the notice of a calendar proposed.
+    pub proposed: &'static str,
+    pub too_many_proposals: &'static str,
+    pub declined: &'static str,
+    /// Who proposed, when the agent gave no name.
+    pub an_agent: &'static str,
 }
 
 const ZH: Words = Words {
@@ -81,6 +88,10 @@ const ZH: Words = Words {
     gone: "这个日历已经不在了：列表已重新读取",
     name_needed: "要写一个名字",
     no_link_kept: "UnifyTerm 里没有「{name}」的链接：删掉这个日历，再加入一次",
+    proposed: "{by} 提议加入日历",
+    too_many_proposals: "等用户决定的提议太多了（50 个），先等用户处理",
+    declined: "已拒绝",
+    an_agent: "一个 agent",
 };
 
 const EN: Words = Words {
@@ -120,6 +131,10 @@ const EN: Words = Words {
     gone: "That calendar is gone: the list is read again",
     name_needed: "Give it a name",
     no_link_kept: "UnifyTerm keeps no link for {name}: remove the calendar and add it again",
+    proposed: "{by} proposes a calendar",
+    too_many_proposals: "Too many proposals wait for the person (50): wait until they are taken or declined",
+    declined: "Declined",
+    an_agent: "An agent",
 };
 
 impl Words {
@@ -150,6 +165,7 @@ mod tests {
                 "{}",
                 words.no_link_kept
             );
+            assert_eq!(marks(words.proposed), ["{by}"], "{}", words.proposed);
         }
     }
 }

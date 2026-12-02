@@ -13,12 +13,13 @@ use unifyterm_plugin::client::Refused;
 use unifyterm_plugin::host::Host;
 use unifyterm_plugin::types::{
     ActionRunParams, FormValue, HostInfo, InitializeParams, Item, ItemsListParams, Source,
-    SourceAddParams, SourceFrom, SourceRemoveParams, SourceUpdateParams, SourceValue,
-    SourcesListParams, StartedFor, Thread, ThreadGetParams, Tone, ToolCallParams,
+    SourceAddParams, SourceDeclineParams, SourceFrom, SourceProposeParams, SourceRemoveParams,
+    SourceUpdateParams, SourceValue, SourcesListParams, StartedFor, Thread, ThreadGetParams, Tone,
+    ToolCallParams,
 };
 use unifyterm_plugin::wire::{
-    AddSource, CallTool, GetThread, ListItems, ListSources, Notice, RemoveSource, RunAction,
-    UpdateSource,
+    AddSource, CallTool, DeclineSource, GetThread, ListItems, ListSources, Notice, ProposeSource,
+    RemoveSource, RunAction, UpdateSource,
 };
 
 const WAIT: Duration = Duration::from_secs(15);
@@ -621,6 +622,17 @@ fn agents_read_the_articles_and_nothing_in_them_makes_a_line() {
         fixture.start_with(&json!({"feeds": fixture.feeds()}), StartedFor::Tools, None);
     let (text, failed) = tool(&mut client, "articles", json!({"unread": true}));
     assert!(!failed, "{text}");
+    // `feed` matches a name, never an address: an agent learns no address, not even by guessing.
+    // (A feed with no name and no title yet is named by its host: the path is in no name.)
+    assert_eq!(
+        tool(&mut client, "articles", json!({"feed": "/news"})).0,
+        "No articles."
+    );
+    assert!(
+        tool(&mut client, "articles", json!({"feed": "blog"}))
+            .0
+            .contains("[Blog]")
+    );
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 3, "{text}");
     assert!(
@@ -1290,6 +1302,196 @@ fn a_damaged_file_of_feeds_added_is_kept_aside_not_written_over() {
     );
 }
 
+fn propose(client: &mut Client, fields: &[(&str, &str)], by: &str) -> anyhow::Result<String> {
+    client
+        .call::<ProposeSource>(&SourceProposeParams {
+            view: SOURCES.into(),
+            fields: texts(fields),
+            by: by.into(),
+        })
+        .map(|proposed| proposed.id)
+}
+
+fn decline(client: &mut Client, id: &str) -> anyhow::Result<String> {
+    client
+        .call::<DeclineSource>(&SourceDeclineParams {
+            view: SOURCES.into(),
+            id: id.into(),
+        })
+        .map(|done| done.note.unwrap_or_default())
+}
+
+fn proposals(client: &mut Client) -> Vec<unifyterm_plugin::types::Proposal> {
+    client
+        .call::<ListSources>(&SourcesListParams {
+            view: SOURCES.into(),
+        })
+        .expect("listed")
+        .proposals
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_22_agents_read_the_articles_and_propose_feeds_the_person_takes_or_declines() {
+    use unifyterm_plugin::manifest::ViewAgents;
+    let fixture = Fixture::new();
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"}], "poll_seconds": 3600});
+    let mut window = fixture.start_at(&settings, StartedFor::Window, None, "0.22.0");
+    no_key_taken(&window);
+    let views = &window.manifest.views;
+    assert_eq!(
+        (views[0].agents, views[1].agents),
+        (ViewAgents::Read, ViewAgents::None),
+        "agents read the articles, never the feeds' addresses"
+    );
+    assert!(views[1].proposals(), "agents may propose feeds");
+    assert!(
+        window.manifest.tools.is_empty(),
+        "UnifyTerm's rss_read stands for the plugin's own tools"
+    );
+    notices_until(&mut window, synced);
+    let mut agents = fixture.start_at(&settings, StartedFor::Tools, None, "0.22.0");
+
+    // Read as the window reads them; reading one does not mark it read.
+    let listed = list(&mut agents, Some("All"));
+    assert_eq!(titles(&listed), ["Weekly notes", "Older post"]);
+    let searched = |client: &mut Client, query: &str| {
+        let found = client
+            .call::<ListItems>(&ItemsListParams {
+                view: "articles".into(),
+                filter: Some("All".into()),
+                query: Some(query.into()),
+                ..ItemsListParams::default()
+            })
+            .expect("listed")
+            .items;
+        found.into_iter().map(|item| item.title).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        searched(&mut agents, "WEEKLY"),
+        ["Weekly notes"],
+        "a title's words, any case"
+    );
+    assert_eq!(
+        searched(&mut agents, "blog"),
+        ["Weekly notes", "Older post"],
+        "a feed's name"
+    );
+    assert_eq!(
+        searched(&mut agents, "127.0.0.1"),
+        Vec::<String>::new(),
+        "never an address"
+    );
+    let thread = open(&mut agents, &listed[0].id).expect("read");
+    assert_eq!(thread.title, "Weekly notes");
+    assert!(
+        list(&mut window, None)
+            .iter()
+            .any(|item| item.id == listed[0].id),
+        "still unread for the person"
+    );
+    let marks = std::fs::read_to_string(fixture.folder.path().join("data").join("marks.json"))
+        .unwrap_or_default();
+    assert!(
+        !marks.contains(&listed[0].id),
+        "the run for agents marks nothing: {marks}"
+    );
+
+    // Proposed: checked as an add is (not read), refused with the plugin's words.
+    let refused = |client: &mut Client, fields: &[(&str, &str)]| {
+        reason(propose(client, fields, "Claude").expect_err("refused"))
+    };
+    assert_eq!(
+        refused(&mut agents, &[("url", "ftp://x")]),
+        "That is no web address: it begins with http:// or https://"
+    );
+    assert_eq!(
+        refused(&mut agents, &[("url", &fixture.server.url("/blog"))]),
+        "Already a feed: Blog (in the settings)"
+    );
+    assert_eq!(
+        refused(
+            &mut agents,
+            &[("url", &fixture.server.url("/other")), ("name", "Unread")]
+        ),
+        "There is a feed named Unread already: give another name"
+    );
+    window.notices(Duration::ZERO);
+    let news = fixture.server.url("/news");
+    let id = propose(&mut agents, &[("url", &news), ("name", "")], "Claude").expect("proposed");
+    assert_eq!(
+        refused(&mut agents, &[("url", &news)]),
+        "That address is proposed already, and waits for the person"
+    );
+
+    // The window's run tells the person, and lists it after the feeds.
+    let said = notices_until(&mut window, |n| {
+        view_changed(n, SOURCES) && n.iter().any(|notice| matches!(notice, Notice::Notify(_)))
+    });
+    let told: Vec<(String, String)> = said
+        .iter()
+        .filter_map(|notice| match notice {
+            Notice::Notify(notify) if notify.view == SOURCES => {
+                Some((notify.title.clone(), notify.body.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, [("Claude proposes a feed".to_owned(), news.clone())]);
+    let waiting = proposals(&mut window);
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        (
+            waiting[0].id.as_str(),
+            waiting[0].by.as_str(),
+            waiting[0].fields.get("url")
+        ),
+        (
+            id.as_str(),
+            "Claude",
+            Some(&SourceValue::Text(news.clone()))
+        )
+    );
+    assert_eq!(sources(&mut window).len(), 1, "not a feed until taken");
+
+    // Declined: gone; again: gone already.
+    assert_eq!(decline(&mut window, &id).expect("declined"), "Declined");
+    assert_eq!(proposals(&mut window), Vec::new());
+    assert_eq!(
+        reason(decline(&mut window, &id).expect_err("gone")),
+        "That feed is gone: the list is read again"
+    );
+
+    // Proposed again, and taken: added as the person's add (read first); the proposal goes.
+    let id = propose(&mut agents, &[("url", &news)], "").expect("proposed");
+    assert_eq!(proposals(&mut window)[0].by, "An agent", "no name given");
+    let (_, note) =
+        add_proposed(&mut window, &[("url", &news), ("name", "")], Some(&id)).expect("taken");
+    assert_eq!(note, "Added News: 1 article(s), 1 unread");
+    assert_eq!(proposals(&mut window), Vec::new(), "taken: let go");
+    assert_eq!(sources(&mut window).len(), 2);
+    // The run for agents reads the window's add at once (before anything else read it again).
+    assert!(
+        titles(&list(&mut agents, Some("All"))).contains(&"Release out"),
+        "the run for agents reads the articles as the window keeps them now"
+    );
+    assert_eq!(
+        refused(&mut agents, &[("url", &news)]),
+        "Already a feed: News (added here)",
+        "the run for agents sees the window's add"
+    );
+    // Removed in the window, proposed at once (nothing else read the window's files since).
+    let news_id = sources(&mut window)
+        .into_iter()
+        .find(|s| s.fields.get("url") == Some(&SourceValue::Text(news.clone())))
+        .expect("listed")
+        .id;
+    remove_source(&mut window, &news_id).expect("removed");
+    propose(&mut agents, &[("url", &news)], "Claude").expect("proposable again");
+    agents.shutdown();
+    window.shutdown();
+}
+
 const SOURCES: &str = "feeds";
 const SOURCE_WAIT: Duration = Duration::from_mins(1);
 
@@ -1315,11 +1517,21 @@ fn reason(error: anyhow::Error) -> String {
 }
 
 fn add_source(client: &mut Client, fields: &[(&str, &str)]) -> anyhow::Result<(String, String)> {
+    add_proposed(client, fields, None)
+}
+
+/// `sources/add`, taking the proposal `proposal` when there is one (0.22).
+fn add_proposed(
+    client: &mut Client,
+    fields: &[(&str, &str)],
+    proposal: Option<&str>,
+) -> anyhow::Result<(String, String)> {
     client
         .call_waiting::<AddSource>(
             &SourceAddParams {
                 view: SOURCES.into(),
                 fields: texts(fields),
+                proposal: proposal.map(str::to_owned),
             },
             SOURCE_WAIT,
         )
@@ -1401,6 +1613,17 @@ fn unifyterm_0_21_lists_adds_renames_and_removes_feeds_in_their_own_view() {
     let feeds = &client.manifest.views[1];
     assert_eq!(feeds.kind, unifyterm_plugin::manifest::ViewKind::Sources);
     assert_eq!(feeds.title, "Sources");
+    assert!(
+        articles.agents == unifyterm_plugin::manifest::ViewAgents::None && !feeds.proposals(),
+        "0.21: no made read, no proposals"
+    );
+    let tools: Vec<&str> = client
+        .manifest
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect();
+    assert_eq!(tools, ["articles", "read"], "0.21: the plugin's own tools");
     let (fields, editable) = feeds.sources().expect("a sources view");
     let ids: Vec<&str> = fields.iter().map(|f| f.id.as_str()).collect();
     assert_eq!(

@@ -805,6 +805,152 @@ fn a_calendar_whose_link_unifyterm_lost_says_what_to_do() {
     client.shutdown();
 }
 
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_22_agents_propose_calendars_the_person_gives_the_link() {
+    use unifyterm_plugin::types::{SourceDeclineParams, SourceProposeParams, SourcesList};
+    use unifyterm_plugin::wire::{DeclineSource, ProposeSource};
+    let fixture = Fixture::new();
+    let mut settings = fixture.settings();
+    settings["poll_seconds"] = json!(3600);
+    let (mut window, left_out) = fixture.start_at(&settings, StartedFor::Window, "0.22.0");
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let cals = &window.manifest.views[1];
+    assert!(cals.proposals(), "agents may propose calendars");
+    assert_eq!(
+        window.manifest.views[0].agents,
+        unifyterm_plugin::manifest::ViewAgents::None,
+        "its own tool reads the days asked: no made read"
+    );
+    let tools: Vec<&str> = window
+        .manifest
+        .tools
+        .iter()
+        .map(|t| t.name.as_str())
+        .collect();
+    assert_eq!(tools, ["calendar_events"]);
+    notices_until(&mut window, synced);
+    let (mut agents, _) = fixture.start_at(&settings, StartedFor::Tools, "0.22.0");
+
+    let propose = |client: &mut Client, fields: &[(&str, &str)], by: &str| {
+        client
+            .call::<ProposeSource>(&SourceProposeParams {
+                view: CALS.into(),
+                fields: fields
+                    .iter()
+                    .map(|(id, value)| ((*id).to_owned(), text(value)))
+                    .collect(),
+                by: by.into(),
+            })
+            .map(|proposed| proposed.id)
+    };
+    let refused = |client: &mut Client, fields: &[(&str, &str)]| {
+        reason(propose(client, fields, "Claude").expect_err("refused"))
+    };
+    let listed = |client: &mut Client| -> SourcesList {
+        client
+            .call::<ListSources>(&SourcesListParams { view: CALS.into() })
+            .expect("listed")
+    };
+    assert_eq!(refused(&mut agents, &[("name", " ")]), "Give it a name");
+    assert_eq!(
+        refused(&mut agents, &[("name", "Work")]),
+        "that name is taken"
+    );
+    assert_eq!(
+        refused(&mut agents, &[("name", "Home"), ("color", "pink")]),
+        "There is no such color"
+    );
+    window.notices(Duration::ZERO);
+    let id = propose(
+        &mut agents,
+        &[("name", "Home"), ("color", "green")],
+        "Claude",
+    )
+    .expect("proposed");
+    assert_eq!(
+        refused(&mut agents, &[("name", "Home")]),
+        "that name is taken",
+        "proposed already"
+    );
+    let said = notices_until(&mut window, |n| {
+        view_changed(n, CALS) && n.iter().any(|notice| matches!(notice, Notice::Notify(_)))
+    });
+    let told: Vec<(String, String)> = said
+        .iter()
+        .filter_map(|notice| match notice {
+            Notice::Notify(notify) if notify.view == CALS => {
+                Some((notify.title.clone(), notify.body.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [("Claude proposes a calendar".to_owned(), "Home".to_owned())]
+    );
+    let waiting = listed(&mut window).proposals;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        (
+            waiting[0].id.as_str(),
+            waiting[0].fields.get("name"),
+            waiting[0].fields.get("color")
+        ),
+        (id.as_str(), Some(&text("Home")), Some(&text("green")))
+    );
+    assert!(
+        !waiting[0].fields.contains_key("url"),
+        "the link is the person's"
+    );
+
+    // Declined; proposed again; taken with the link the person gave.
+    let declined = window
+        .call::<DeclineSource>(&SourceDeclineParams {
+            view: CALS.into(),
+            id: id.clone(),
+        })
+        .expect("declined");
+    assert_eq!(declined.note.as_deref(), Some("Declined"));
+    assert_eq!(listed(&mut window).proposals, Vec::new());
+    let id = propose(&mut agents, &[("name", "Home")], "").expect("proposed again");
+    assert_eq!(listed(&mut window).proposals[0].by, "An agent");
+    let secret = "source:calendars:0123456789ab:url";
+    fixture.set_secret(secret, &fixture.server.url("/home.ics"));
+    let mut fields = std::collections::BTreeMap::new();
+    fields.insert("name".to_owned(), text("Home"));
+    fields.insert(
+        "url".to_owned(),
+        SourceValue::Secret {
+            secret: secret.to_owned(),
+        },
+    );
+    let added = window
+        .call_waiting::<AddSource>(
+            &SourceAddParams {
+                view: CALS.into(),
+                fields,
+                proposal: Some(id),
+            },
+            SOURCE_WAIT,
+        )
+        .expect("taken");
+    assert_eq!(added.note.as_deref(), Some("Added"));
+    let now = listed(&mut window);
+    assert_eq!(
+        (now.sources.len(), now.proposals.len()),
+        (2, 0),
+        "added; let go"
+    );
+    assert_eq!(
+        refused(&mut agents, &[("name", "Home")]),
+        "that name is taken",
+        "the run for agents sees the window's add"
+    );
+    agents.shutdown();
+    window.shutdown();
+}
+
 const CALS: &str = "calendars";
 const SOURCE_WAIT: Duration = Duration::from_mins(1);
 
@@ -848,6 +994,7 @@ fn add_source(
             &SourceAddParams {
                 view: CALS.into(),
                 fields,
+                proposal: None,
             },
             SOURCE_WAIT,
         )

@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::http::{Fetcher, Got, Marks};
-use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
-use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
+use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue, Proposals};
 use ut_plugin_kit::text::one_line;
 
 use crate::feeds::{Article, Feeds, Read, Source};
@@ -42,6 +42,10 @@ const ADD_WITHIN: Duration = Duration::from_secs(8);
 const FOUND_MOST: usize = 3;
 /// The file of the feeds added in the window.
 const ADDED_FILE: &str = "added.json";
+/// The feeds agents proposed (0.22), apart from those added.
+const PROPOSALS_FILE: &str = "proposals.json";
+/// How often the window's run looks for proposals the run for agents kept.
+const PROPOSALS_EVERY: Duration = Duration::from_secs(2);
 /// The most bytes of a feed read.
 const FEED_MOST: u64 = 8 * 1024 * 1024;
 const USER_AGENT: &str = concat!(
@@ -108,17 +112,32 @@ pub struct Rss {
     adder: std::result::Result<Fetcher, String>,
     /// How long an action may take (UnifyTerm 0.11 and later: a minute).
     act_within: Duration,
-    /// UnifyTerm takes `manifest/changed` (0.20): a feed added or removed changes its filters, and
-    /// `x`, at once. Older ones read them again only when they start the plugin.
-    live_manifest: bool,
-    /// UnifyTerm draws components (0.21): the articles as a list and an article, and the feeds as
-    /// a sources view of their own.
-    components: bool,
+    /// What the UnifyTerm that started it can do.
+    can: Can,
+    /// Started for agents' tools (`ut mcp`), not for the window: lists read what the window's
+    /// run keeps, and reading an article does not mark it read (the person did not read it).
+    for_tools: bool,
+    /// Feeds agents proposed, in the plugin's folder (none without a folder).
+    proposals: Option<Proposals>,
     /// Why each feed's last read failed, by address (none: it went well).
     failed: Mutex<std::collections::HashMap<String, String>>,
     wake: Mutex<Option<Sender<()>>>,
     /// When a run for tools last read the feeds itself.
     pub fetched_at: Mutex<Option<std::time::Instant>>,
+}
+
+/// What the UnifyTerm that started the plugin can do, by its version.
+#[derive(Debug, Clone, Copy)]
+struct Can {
+    /// It takes `manifest/changed` (0.20): a feed added or removed changes its filters, and `x`,
+    /// at once. Older ones read them again only when they start the plugin.
+    live_manifest: bool,
+    /// It draws components (0.21): the articles as a list and an article, and the feeds as a
+    /// sources view of their own.
+    components: bool,
+    /// It makes agents' tools of the views (0.22): the articles view is read by its `rss_read`,
+    /// and agents may propose feeds. The plugin's own tools are then not offered.
+    made_tools: bool,
 }
 
 /// What one feed's fetch gave: its title, articles and marks, or nothing new (304).
@@ -162,6 +181,9 @@ impl Rss {
             Fetcher::new(within, FEED_MOST, USER_AGENT, hello.proxy.as_deref())
                 .map_err(|error| format!("{error:#}"))
         };
+        let proposals = folder
+            .as_ref()
+            .map(|dir| Proposals::at(dir.join(PROPOSALS_FILE)));
         Self {
             peer,
             words: Words::of(hello.chinese()),
@@ -175,8 +197,13 @@ impl Rss {
             quick: fetcher(QUICK_WITHIN),
             adder: fetcher(ADD_WITHIN),
             act_within: hello.action_within(),
-            live_manifest: hello.host_at_least(0, 20),
-            components: hello.host_at_least(0, 21),
+            can: Can {
+                live_manifest: hello.host_at_least(0, 20),
+                components: hello.host_at_least(0, 21),
+                made_tools: hello.host_at_least(0, 22),
+            },
+            for_tools: hello.started_for == StartedFor::Tools,
+            proposals,
             failed: Mutex::new(std::collections::HashMap::new()),
             wake: Mutex::new(None),
             fetched_at: Mutex::new(None),
@@ -232,14 +259,20 @@ impl Rss {
         let mut articles = json!({"id": VIEW, "kind": "inbox", "title": words.view, "filters": filters,
                                   "keys": ["ctrl-alt-r"]});
         let mut views = Vec::new();
-        if self.components {
+        if self.can.components {
             // A list and an article: no writing part (rss writes nothing).
             articles["components"] = json!([{"type": "list"}, {"type": "detail"}]);
+            if self.can.made_tools {
+                // Agents read the articles (UnifyTerm's `rss_read`), never the feeds' addresses:
+                // the feeds view is not theirs to read (a private feed's address may hold a key).
+                articles["agents"] = json!("read");
+            }
             views.push(articles);
-            // The feeds themselves: shown, added, renamed, removed by UnifyTerm's own keys.
+            // The feeds themselves: shown, added, renamed, removed by UnifyTerm's own keys;
+            // proposed by agents (0.22), taken or declined by the person.
             views.push(
                 json!({"id": SOURCES, "kind": "sources", "title": words.sources_view,
-                              "components": [sources::component(&fields, &["name"])]}),
+                              "components": [sources::component(&fields, &["name"], self.can.made_tools)]}),
             );
         } else {
             views.push(articles);
@@ -265,7 +298,9 @@ impl Rss {
             "accent": "yellow",
             "views": views,
             "actions": actions,
-            "tools": tools::offered(),
+            // UnifyTerm 0.22 makes `rss_read` of the articles view: the plugin's own tools would
+            // be the same twice (and its `read` is a name UnifyTerm keeps then).
+            "tools": if self.can.made_tools { json!([]) } else { tools::offered() },
         })
     }
 
@@ -369,7 +404,8 @@ impl Rss {
     fn thread(&self, params: &Value) -> Result<Value> {
         let id = rpc::text(params, "id")?;
         let article = self.article(id)?;
-        if self.mark(id, true) {
+        // An agent reading it is not the person reading it (and the window's run keeps the marks).
+        if !self.for_tools && self.mark(id, true) {
             self.peer.changed(VIEW, Some(&[id.to_owned()]));
         }
         let mut text = article.text.clone();
@@ -669,7 +705,7 @@ impl Rss {
         }
         // Its filter, and `x`, now (UnifyTerm 0.20); an older UnifyTerm passes over it.
         self.peer.manifest_changed(&self.manifest_of());
-        if !self.live_manifest {
+        if !self.can.live_manifest {
             note.push_str(words.filter_later);
         }
         Ok((source_id(&found.url), note))
@@ -715,7 +751,7 @@ impl Rss {
         self.peer.changed(VIEW, None);
         self.sources_changed();
         self.peer.manifest_changed(&self.manifest_of());
-        let later = if self.live_manifest {
+        let later = if self.can.live_manifest {
             ""
         } else {
             words.filter_later_gone
@@ -768,7 +804,7 @@ impl Rss {
     /// Tells UnifyTerm 0.21 the sources view is to be read again: a feed added, removed, renamed
     /// or read.
     fn sources_changed(&self) {
-        if self.components {
+        if self.can.components {
             self.peer.changed(SOURCES, None);
         }
     }
@@ -780,10 +816,24 @@ impl Rss {
             bail!("no sources view {:?}", asked.view);
         }
         match method {
-            "sources/list" => Ok(sources::listed(&self.entries())),
+            "sources/list" => Ok(sources::listed(&self.entries(), &self.proposed())),
             "sources/add" => {
                 let (id, note) = self.add_feed(asked.text("url"), asked.text("name"))?;
+                // Taken from a proposal (0.22): it is let go once the feed is added.
+                if let (Some(proposal), Some(proposals)) = (&asked.proposal, &self.proposals) {
+                    proposals.remove(SOURCES, proposal)?;
+                    self.sources_changed();
+                }
                 Ok(json!({"id": id, "note": note}))
+            }
+            "sources/propose" => Ok(json!({"id": self.propose(&asked)?})),
+            "sources/decline" => {
+                let proposals = self.proposals.as_ref().context("no folder")?;
+                if !proposals.remove(SOURCES, asked.id()?)? {
+                    return Err(self.gone());
+                }
+                self.sources_changed();
+                Ok(json!({"note": self.words.declined}))
             }
             "sources/update" => Ok(json!({"note": self.rename(asked.id()?, asked.text("name"))?})),
             "sources/remove" => {
@@ -792,6 +842,84 @@ impl Rss {
             }
             other => bail!("no method {other:?}"),
         }
+    }
+
+    /// The feeds agents proposed, waiting for the person.
+    fn proposed(&self) -> Vec<sources::Proposal> {
+        self.proposals
+            .as_ref()
+            .map(|proposals| proposals.of(SOURCES))
+            .unwrap_or_default()
+    }
+
+    /// `sources/propose` (0.22, asked of the run for agents): a feed an agent proposes, checked as
+    /// an add is but not read (the person's add reads it), kept for the person: its id. A
+    /// refusal's words go to the agent as they are.
+    fn propose(&self, asked: &Asked) -> Result<String> {
+        let words = self.words;
+        let proposals = self.proposals.as_ref().context("no folder")?;
+        // The window's run may have added feeds since this run started (named by their titles).
+        if self.for_tools {
+            tools::reload_kept(self);
+        }
+        let url = asked.text("url");
+        let name = one_line(asked.text("name"));
+        if !feeds::is_web(url) {
+            bail!("{}", words.not_web);
+        }
+        if let Some(taken) = self.taken(url) {
+            bail!("{taken}");
+        }
+        let waiting = proposals.of(SOURCES);
+        if waiting
+            .iter()
+            .any(|proposal| proposal.fields.get("url").is_some_and(|other| other == url))
+        {
+            bail!("{}", words.already_proposed);
+        }
+        if !name.is_empty()
+            && (words.filters.contains(&name.as_str())
+                || self.list().names.contains(&name)
+                || waiting
+                    .iter()
+                    .any(|proposal| proposal.fields.get("name") == Some(&name)))
+        {
+            bail!("{}", words.name_taken.replace("{name}", &name));
+        }
+        let mut fields = std::collections::BTreeMap::from([("url".to_owned(), url.to_owned())]);
+        if !name.is_empty() {
+            fields.insert("name".to_owned(), name);
+        }
+        let by = if asked.by.is_empty() {
+            words.an_agent.to_owned()
+        } else {
+            asked.by.clone()
+        };
+        proposals
+            .add(SOURCES, fields, &by)?
+            .with_context(|| words.too_many_proposals)
+    }
+
+    /// The window's run tells the person of each feed an agent proposed (the run for agents keeps
+    /// them), and lists the feeds again.
+    fn watch_proposals(&self) {
+        let Some(proposals) = self.proposals.clone() else {
+            return;
+        };
+        if !self.can.made_tools {
+            return;
+        }
+        let peer = self.peer.clone();
+        let words = self.words;
+        proposals.watch(PROPOSALS_EVERY, move |view, proposal| {
+            peer.changed(view, None);
+            peer.notify(
+                "notify",
+                &json!({"view": view,
+                        "title": words.proposed.replace("{by}", &one_line(&proposal.by)),
+                        "body": one_line(proposal.fields.get("url").map_or("", String::as_str))}),
+            );
+        });
     }
 
     /// Every feed as the sources view shows it: its address and name, where it is from, how its
@@ -1163,14 +1291,17 @@ impl rpc::Plugin for Rss {
     }
 
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
+        // Started for agents (UnifyTerm 0.22's `rss_read`): what the window's run keeps now.
+        if self.for_tools && matches!(method, "items/list" | "thread/get") {
+            tools::fresh(self)?;
+        }
         match method {
             "items/list" => Ok(self.items(params)),
             "thread/get" => Ok(self.thread(params)?),
             "action/run" => Ok(self.action(params)?),
             "tool/call" => Ok(tools::call(self, params)),
-            method @ ("sources/list" | "sources/add" | "sources/update" | "sources/remove") => {
-                Ok(self.sources_asked(method, params)?)
-            }
+            method @ ("sources/list" | "sources/add" | "sources/update" | "sources/remove"
+            | "sources/propose" | "sources/decline") => Ok(self.sources_asked(method, params)?),
             "file/get" => Err(Refusal::new(rpc::FAILED, "this version shows no files")),
             other => Err(Refusal::no_method(other)),
         }
@@ -1185,6 +1316,7 @@ impl rpc::Plugin for Rss {
                 self.badge(&marks);
             }
         }
+        self.watch_proposals();
         std::thread::spawn(move || self.sync(&woken));
     }
 }

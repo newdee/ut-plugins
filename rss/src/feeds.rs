@@ -339,14 +339,17 @@ pub fn merge(kept: &mut Kept, title: String, fresh: Vec<Article>, most: usize) -
 }
 
 /// The host of an address: a feed's name when it has no other.
+/// The host (and port) of an address: a feed's name when it has none of its own. Never a name
+/// and key before an `@`: a feed's name is shown, and read by agents.
 pub fn host(url: &str) -> String {
-    url.split("://")
+    let authority = url
+        .split("://")
         .nth(1)
         .unwrap_or(url)
         .split(['/', '?', '#'])
         .next()
-        .unwrap_or(url)
-        .to_owned()
+        .unwrap_or_default();
+    authority.rsplit('@').next().unwrap_or_default().to_owned()
 }
 
 #[cfg(test)]
@@ -485,5 +488,11 @@ mod tests {
             "blog.rust-lang.org"
         );
         assert_eq!(host("http://e.com?x=1"), "e.com");
+        assert_eq!(
+            host("https://me:s3cret@e.com:8443/feed?token=x"),
+            "e.com:8443",
+            "no name and key, no path, no query"
+        );
+        assert_eq!(host("https://a@b@e.com/f"), "e.com");
     }
 }

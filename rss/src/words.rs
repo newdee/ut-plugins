@@ -67,6 +67,14 @@ pub struct Words {
     pub gone: &'static str,
     /// What an address gave is not a feed (the parser's reason follows).
     pub no_feed_here: &'static str,
+    // Agents' proposals (UnifyTerm 0.22).
+    /// `{by}`: the notice of a feed proposed.
+    pub proposed: &'static str,
+    pub already_proposed: &'static str,
+    pub too_many_proposals: &'static str,
+    pub declined: &'static str,
+    /// Who proposed, when the agent gave no name.
+    pub an_agent: &'static str,
 }
 
 const ZH: Words = Words {
@@ -123,6 +131,11 @@ const ZH: Words = Words {
     in_settings_only: "这个订阅源在设置里：到设置里改",
     gone: "这个订阅源已经不在了：列表已重新读取",
     no_feed_here: "读到的不是订阅源",
+    proposed: "{by} 提议订阅",
+    already_proposed: "这个地址已经提议过了，在等用户决定",
+    too_many_proposals: "等用户决定的提议太多了（50 个），先等用户处理",
+    declined: "已拒绝",
+    an_agent: "一个 agent",
 };
 
 const EN: Words = Words {
@@ -179,6 +192,11 @@ const EN: Words = Words {
     in_settings_only: "That feed is in the settings: change it there",
     gone: "That feed is gone: the list is read again",
     no_feed_here: "What it gives is no feed",
+    proposed: "{by} proposes a feed",
+    already_proposed: "That address is proposed already, and waits for the person",
+    too_many_proposals: "Too many proposals wait for the person (50): wait until they are taken or declined",
+    declined: "Declined",
+    an_agent: "An agent",
 };
 
 impl Words {
@@ -213,6 +231,7 @@ mod tests {
                 (words.removed, &["{name}"]),
                 (words.not_added, &["{name}"]),
                 (words.renamed, &["{name}"]),
+                (words.proposed, &["{by}"]),
             ] {
                 assert_eq!(marks(text), wanted, "{text}");
             }

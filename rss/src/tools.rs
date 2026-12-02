@@ -19,7 +19,7 @@ pub fn offered() -> Value {
         {"name": "articles", "title": "List the articles of the person's RSS and Atom feeds, newest first: id, time, feed, title, unread or not; read takes an id",
          "inputSchema": {"type": "object", "properties": {
              "unread": {"type": "boolean", "description": "Only unread articles (false when absent)."},
-             "feed": {"type": "string", "description": "Only the feeds whose name or address holds this."},
+             "feed": {"type": "string", "description": "Only the feeds whose name holds this."},
              "limit": {"type": "integer", "minimum": 1, "maximum": LIST_MOST, "description": "How many at most (20 when absent)."}
          }},
          "readOnly": true},
@@ -50,15 +50,16 @@ pub fn call(plugin: &Rss, params: &Value) -> Value {
     }
 }
 
-/// What is kept now: the window's run may have read the feeds since this run started.
-fn fresh(plugin: &Rss) -> anyhow::Result<()> {
+/// What the window's run keeps now, read again: the articles, the marks, and the feeds added or
+/// removed there (named, as there, by the titles just read). Whether the window's run wrote the
+/// articles within a round (they are as fresh as it keeps them).
+pub fn reload_kept(plugin: &Rss) -> bool {
     let poll = plugin.settings.poll;
     let mut kept_lately = false;
     if let Some(dir) = plugin.folder() {
         let file = dir.join("feeds.json");
         let feeds: Feeds = ut_plugin_kit::state::load(&file);
         let read: Read = ut_plugin_kit::state::load(&dir.join("marks.json"));
-        // Written by the window's run within a round: as fresh as that run keeps it.
         let written_lately = std::fs::metadata(&file)
             .and_then(|meta| meta.modified())
             .ok()
@@ -70,9 +71,14 @@ fn fresh(plugin: &Rss) -> anyhow::Result<()> {
             kept_lately = written_lately;
         }
     }
-    // The window's run may have added or removed feeds since this run started (named, as there,
-    // by the titles just read).
     plugin.reload_added();
+    kept_lately
+}
+
+/// What is kept now: the window's run may have read the feeds since this run started.
+pub fn fresh(plugin: &Rss) -> anyhow::Result<()> {
+    let poll = plugin.settings.poll;
+    let kept_lately = reload_kept(plugin);
     if plugin.sources().is_empty() {
         anyhow::bail!("{}", plugin.words.no_feeds);
     }
@@ -129,10 +135,9 @@ fn articles(plugin: &Rss, arguments: &Value) -> anyhow::Result<String> {
         .into_iter()
         .filter(|article| !unread_only || !read.read.contains(&article.id))
         .filter(|article| {
-            feed.as_ref().is_none_or(|feed| {
-                plugin.name_of(&article.feed).to_lowercase().contains(feed)
-                    || article.feed.to_lowercase().contains(feed)
-            })
+            // By name only: an agent never learns a feed's address, not even by guessing.
+            feed.as_ref()
+                .is_none_or(|feed| plugin.name_of(&article.feed).to_lowercase().contains(feed))
         })
         .take(limit)
         .map(|article| {

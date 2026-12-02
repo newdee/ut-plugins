@@ -3,10 +3,16 @@
 //! read, and what they are answered with. What an entry is (a feed, a calendar) is the plugin's;
 //! UnifyTerm draws the table and the forms, and keeps secret fields in its secrets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+
+use crate::state;
 
 /// A field's value as UnifyTerm gives it: words, or the name of a secret it keeps (the plugin
 /// reads it with `secret/get`).
@@ -36,13 +42,16 @@ impl FieldValue {
     }
 }
 
-/// What one of the four requests asks: the view, the entry (not for `list` and `add`), the
-/// fields given (only `add` and `update`).
+/// What one of the requests asks: the view, the entry (`update`, `remove`, `decline`: the
+/// proposal), the fields given (`add`, `update`, `propose`), the proposal an `add` takes and who
+/// proposes (`propose`, as the agent names itself) (0.22).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
     pub view: String,
     pub id: Option<String>,
     pub fields: BTreeMap<String, FieldValue>,
+    pub proposal: Option<String>,
+    pub by: String,
 }
 
 impl Asked {
@@ -76,7 +85,25 @@ impl Asked {
                 fields.insert(name.clone(), value);
             }
         }
-        Ok(Self { view, id, fields })
+        let proposal = params
+            .get("proposal")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned);
+        let by = crate::text::one_line(
+            params
+                .get("by")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim(),
+        );
+        Ok(Self {
+            view,
+            id,
+            fields,
+            proposal,
+            by,
+        })
     }
 
     /// The entry asked for (`update`, `remove`).
@@ -141,16 +168,240 @@ impl Entry {
     }
 }
 
-/// `sources/list`'s answer.
+/// `sources/list`'s answer: the entries, and the proposals waiting (0.22; none: left out).
 #[must_use]
-pub fn listed(entries: &[Entry]) -> Value {
-    json!({"sources": entries.iter().map(Entry::to_json).collect::<Vec<_>>()})
+pub fn listed(entries: &[Entry], proposals: &[Proposal]) -> Value {
+    let mut answer = json!({"sources": entries.iter().map(Entry::to_json).collect::<Vec<_>>()});
+    if !proposals.is_empty() {
+        answer["proposals"] = proposals
+            .iter()
+            .map(
+                |proposal| json!({"id": proposal.id, "fields": proposal.fields, "by": proposal.by}),
+            )
+            .collect();
+    }
+    answer
 }
 
-/// The component of a sources view: its fields (as a form's) and those that can be changed.
+/// The component of a sources view: its fields (as a form's), those that can be changed, and
+/// whether agents may propose entries (0.22).
 #[must_use]
-pub fn component(fields: &Value, editable: &[&str]) -> Value {
-    json!({"type": "sources", "fields": fields, "editable": editable})
+pub fn component(fields: &Value, editable: &[&str], proposals: bool) -> Value {
+    let mut component = json!({"type": "sources", "fields": fields, "editable": editable});
+    if proposals {
+        component["proposals"] = json!(true);
+    }
+    component
+}
+
+/// The most proposals kept waiting for one view: an agent cannot fill the view.
+pub const PROPOSALS_MOST: usize = 50;
+
+/// An entry an agent proposed, waiting for the person (`y` takes it to the add form, `n` declines).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposal {
+    pub id: String,
+    /// The fields as the agent gave them (words only: UnifyTerm takes no secret from an agent).
+    pub fields: BTreeMap<String, String>,
+    /// Who proposed it, as the agent named itself.
+    pub by: String,
+    /// When, in milliseconds.
+    pub at: i64,
+}
+
+/// The proposals of a plugin's sources views, kept in a file of its folder: the run for agents
+/// writes them, the window's shows them (two processes; each change reads the file first).
+#[derive(Debug, Clone)]
+pub struct Proposals {
+    path: PathBuf,
+}
+
+type Kept = BTreeMap<String, Vec<Proposal>>;
+
+impl Proposals {
+    #[must_use]
+    pub fn at(path: PathBuf) -> Self {
+        Self { path }
+    }
+
+    /// The proposals of `view`, oldest first.
+    #[must_use]
+    pub fn of(&self, view: &str) -> Vec<Proposal> {
+        let mut kept: Kept = state::load(&self.path);
+        kept.remove(view).unwrap_or_default()
+    }
+
+    /// Keeps a proposal: its id, or none when `view` has [`PROPOSALS_MOST`] waiting.
+    pub fn add(
+        &self,
+        view: &str,
+        fields: BTreeMap<String, String>,
+        by: &str,
+    ) -> Result<Option<String>> {
+        self.changed(|kept| {
+            let waiting = kept.entry(view.to_owned()).or_default();
+            if waiting.len() >= PROPOSALS_MOST {
+                return (None, false);
+            }
+            let id = new_id();
+            waiting.push(Proposal {
+                id: id.clone(),
+                fields,
+                by: by.to_owned(),
+                at: now_ms(),
+            });
+            (Some(id), true)
+        })
+    }
+
+    /// Lets the proposal `id` of `view` go (declined, or taken): whether it was there.
+    pub fn remove(&self, view: &str, id: &str) -> Result<bool> {
+        self.changed(|kept| {
+            let Some(waiting) = kept.get_mut(view) else {
+                return (false, false);
+            };
+            let before = waiting.len();
+            waiting.retain(|proposal| proposal.id != id);
+            if waiting.len() == before {
+                return (false, false);
+            }
+            if waiting.is_empty() {
+                kept.remove(view);
+            }
+            (true, true)
+        })
+    }
+
+    /// Reads the file, lets `change` change it, and writes it when `change` says so, with the
+    /// file's lock held: the window's run and the runs for agents (other processes) each change
+    /// it whole, never one over another's change.
+    fn changed<T>(&self, change: impl FnOnce(&mut Kept) -> (T, bool)) -> Result<T> {
+        let _held = Lock::take(&self.path)?;
+        let mut kept: Kept = state::load(&self.path);
+        let (answer, write) = change(&mut kept);
+        if write {
+            state::save(&self.path, &kept)?;
+        }
+        Ok(answer)
+    }
+
+    /// Reads the file each `every` on a thread of its own, and calls `told` with each proposal that
+    /// was not there before (by view): the window's run tells the person of those the run for
+    /// agents keeps. Those there when it begins are not told. (Read whole each time, not by its
+    /// time: a file's time is too coarse on some disks, and the file is small.)
+    pub fn watch(self, every: Duration, told: impl Fn(&str, &Proposal) + Send + 'static) {
+        let mut known = ids(&state::load(&self.path));
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(every);
+                let kept: Kept = state::load(&self.path);
+                for (view, waiting) in &kept {
+                    for proposal in waiting
+                        .iter()
+                        .filter(|proposal| !known.contains(&proposal.id))
+                    {
+                        told(view, proposal);
+                    }
+                }
+                known = ids(&kept);
+            }
+        });
+    }
+}
+
+/// How long a change waits for another to let the file go.
+const LOCK_WAIT: Duration = Duration::from_secs(3);
+/// A lock this old was left by a run that ended while it held it: taken over.
+const LOCK_STALE: Duration = Duration::from_secs(10);
+
+/// `<file>.lock` beside a file, made only if absent (by one run at a time, of any process), and
+/// deleted when let go.
+struct Lock {
+    path: PathBuf,
+}
+
+impl Lock {
+    fn take(file: &std::path::Path) -> Result<Self> {
+        let mut name = file.as_os_str().to_owned();
+        name.push(".lock");
+        let path = PathBuf::from(name);
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let began = std::time::Instant::now();
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Ok(Self { path }),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = std::fs::metadata(&path)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                        .and_then(|at| at.elapsed().ok())
+                        .is_some_and(|age| age > LOCK_STALE);
+                    if stale {
+                        let _ = std::fs::remove_file(&path);
+                        continue;
+                    }
+                    if began.elapsed() > LOCK_WAIT {
+                        bail!("{} is held by another run", path.display());
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => {
+                    return Err(
+                        anyhow::Error::new(error).context(format!("making {}", path.display()))
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn ids(kept: &Kept) -> BTreeSet<String> {
+    kept.values()
+        .flatten()
+        .map(|proposal| proposal.id.clone())
+        .collect()
+}
+
+/// The words of each field of a proposal, as `propose` gives them (secrets are not taken).
+#[must_use]
+pub fn texts(fields: &BTreeMap<String, FieldValue>) -> BTreeMap<String, String> {
+    fields
+        .iter()
+        .filter_map(|(name, value)| match value {
+            FieldValue::Text(text) => Some((name.clone(), text.trim().to_owned())),
+            FieldValue::Secret(_) => None,
+        })
+        .collect()
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// 12 hex characters, new each time (the time, the process, a count).
+fn new_id() -> String {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let now = u64::try_from(now_ms()).unwrap_or_default();
+    let mixed = now.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ (u64::from(std::process::id()) << 20)
+        ^ MADE.fetch_add(1, Ordering::Relaxed).rotate_left(41);
+    format!("{:012x}", mixed & 0xffff_ffff_ffff)
 }
 
 #[cfg(test)]
@@ -212,7 +463,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            listed(&entries),
+            listed(&entries, &[]),
             json!({"sources": [
                 {"id": "1", "fields": {"url": "https://e.com", "link": {"secret": "url:Home"}}, "from": "here",
                  "state": {"text": "ok", "tone": "fine"}, "read": 5, "count": 3},
@@ -220,9 +471,171 @@ mod tests {
             ]}),
             "what is not known is left out"
         );
+        let proposal = Proposal {
+            id: "p1".into(),
+            fields: BTreeMap::from([("url".to_owned(), "https://f.com".to_owned())]),
+            by: "Claude".into(),
+            at: 7,
+        };
         assert_eq!(
-            component(&json!([{"id": "url"}]), &["name"]),
+            listed(&[], std::slice::from_ref(&proposal))["proposals"],
+            json!([{"id": "p1", "fields": {"url": "https://f.com"}, "by": "Claude"}]),
+            "when it was is the plugin's"
+        );
+        assert_eq!(
+            component(&json!([{"id": "url"}]), &["name"], false),
             json!({"type": "sources", "fields": [{"id": "url"}], "editable": ["name"]})
+        );
+        assert_eq!(component(&json!([]), &[], true)["proposals"], json!(true));
+    }
+
+    #[test]
+    fn a_proposal_and_who_proposes_are_read() {
+        let asked = Asked::read(&json!({"view": "feeds", "fields": {"url": "https://e.com"},
+            "proposal": "p1", "by": " Claude\nCode "}))
+        .expect("read");
+        assert_eq!(asked.proposal.as_deref(), Some("p1"));
+        assert_eq!(asked.by, "Claude Code", "on one line");
+        let bare = Asked::read(&json!({"view": "feeds", "proposal": ""})).expect("read");
+        assert_eq!((bare.proposal, bare.by.as_str()), (None, ""));
+        let fields = BTreeMap::from([
+            ("url".to_owned(), FieldValue::Text(" https://e.com ".into())),
+            ("link".to_owned(), FieldValue::Secret("s".into())),
+        ]);
+        assert_eq!(
+            texts(&fields),
+            BTreeMap::from([("url".to_owned(), "https://e.com".to_owned())]),
+            "words trimmed, no secret"
+        );
+    }
+
+    #[test]
+    fn proposals_are_kept_by_view_let_go_and_held_to_a_most() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let kept = Proposals::at(folder.path().join("proposals.json"));
+        assert_eq!(kept.of("feeds"), Vec::<Proposal>::new());
+        let field = |url: &str| BTreeMap::from([("url".to_owned(), url.to_owned())]);
+        let one = kept
+            .add("feeds", field("a"), "x")
+            .expect("kept")
+            .expect("room");
+        let two = kept
+            .add("feeds", field("b"), "y")
+            .expect("kept")
+            .expect("room");
+        kept.add("calendars", field("c"), "z")
+            .expect("kept")
+            .expect("room");
+        assert_ne!(one, two);
+        assert_eq!(one.len(), 12);
+        let feeds: Vec<String> = kept.of("feeds").into_iter().map(|p| p.by).collect();
+        assert_eq!(feeds, ["x", "y"], "oldest first, by view");
+        assert!(kept.remove("feeds", &one).expect("saved"));
+        assert!(!kept.remove("feeds", &one).expect("saved"), "gone already");
+        assert!(!kept.remove("nowhere", &two).expect("saved"));
+        assert_eq!(kept.of("feeds").len(), 1);
+        assert_eq!(kept.of("calendars").len(), 1, "another view's stay");
+        for n in 1..PROPOSALS_MOST {
+            kept.add("feeds", field(&n.to_string()), "x")
+                .expect("kept")
+                .expect("room");
+        }
+        assert_eq!(
+            kept.add("feeds", field("more"), "x").expect("read"),
+            None,
+            "full"
+        );
+        assert_eq!(kept.of("feeds").len(), PROPOSALS_MOST);
+    }
+
+    #[test]
+    fn writers_at_once_lose_nothing_and_an_old_lock_is_taken_over() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("proposals.json");
+        let writers: Vec<_> = (0..4)
+            .map(|writer| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let kept = Proposals::at(path);
+                    for n in 0..10 {
+                        let field = BTreeMap::from([("url".to_owned(), format!("{writer}-{n}"))]);
+                        kept.add("feeds", field, "x").expect("kept").expect("room");
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().expect("joined");
+        }
+        let kept = Proposals::at(path.clone());
+        assert_eq!(kept.of("feeds").len(), 40, "each of 4 × 10 kept");
+        assert_eq!(
+            names_in(folder.path()),
+            ["proposals.json"],
+            "no lock or file being written left"
+        );
+
+        // A lock left by a run that ended: taken over once old.
+        let lock = folder.path().join("proposals.json.lock");
+        let held = std::fs::File::create(&lock).expect("a lock");
+        held.set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+            .expect("made old");
+        drop(held);
+        let id = kept
+            .add("feeds", BTreeMap::new(), "x")
+            .expect("kept")
+            .expect("room");
+        assert!(kept.remove("feeds", &id).expect("removed"));
+        assert!(!lock.exists());
+    }
+
+    fn names_in(folder: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .expect("listed")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_watch_tells_each_new_proposal_once_and_not_those_there_before() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("proposals.json");
+        let kept = Proposals::at(path.clone());
+        let field = BTreeMap::from([("url".to_owned(), "a".to_owned())]);
+        kept.add("feeds", field.clone(), "before").expect("kept");
+        let (tell, told) = std::sync::mpsc::channel();
+        Proposals::at(path).watch(Duration::from_millis(20), move |view, proposal| {
+            let _ = tell.send(format!("{view}:{}", proposal.by));
+        });
+        std::thread::sleep(Duration::from_millis(60));
+        let id = kept
+            .add("feeds", field.clone(), "agent")
+            .expect("kept")
+            .expect("room");
+        assert_eq!(
+            told.recv_timeout(Duration::from_secs(5)).expect("told"),
+            "feeds:agent"
+        );
+        kept.remove("feeds", &id).expect("removed");
+        kept.add("calendars", field, "other")
+            .expect("kept")
+            .expect("room");
+        assert_eq!(
+            told.recv_timeout(Duration::from_secs(5)).expect("told"),
+            "calendars:other"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            told.try_recv().is_err(),
+            "each once; the one there before never"
         );
     }
 }

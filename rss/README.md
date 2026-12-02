@@ -98,12 +98,24 @@ feed the settings name too is the settings'.
 
 ## Tools for agents
 
-`ut mcp` offers these to agents (as `rss_<name>`). Each only reads, from what the window's run
-kept (the feeds added in the window too); when nothing is kept yet, the feeds are fetched then.
+With UnifyTerm 0.22 or later, `ut mcp` gives agents two tools UnifyTerm makes from the plugin's
+views:
+
+| Tool | What it does |
+|---|---|
+| `rss_read {view: "articles", filter?, query?, item?, limit?, cursor?}` | Lists the articles as the window does (`filter`: Unread, All, Starred, or a feed's name; `query`: words in a title or a feed's name), or reads one (`item`: its id). Reading one does not mark it read. |
+| `rss_propose {view: "feeds", fields: {url, name?}}` | Proposes a feed. The plugin checks it as an add (a web address, not a feed already, the name free) but does not read it. It waits in the Sources view as "proposed by <agent>", and the window says so. There, `y` opens the add form filled in (the address is read when you add it) and `n` declines. At most 50 wait. |
+
+Agents read the articles only, never the Sources view: they do not see your feeds' addresses (a
+private feed's address may hold a key). They read what the window's run kept (the feeds added in
+the window too); when nothing is kept yet, the feeds are fetched then.
+
+With UnifyTerm 0.21 or older, `ut mcp` offers the plugin's own tools (as `rss_<name>`), each only
+reading:
 
 | Tool | What it gives |
 |---|---|
-| `articles {unread?, feed?, limit?}` | Articles, newest first: id, time, feed, title, unread. |
+| `articles {unread?, feed?, limit?}` | Articles, newest first: id, time, feed, title, unread. `feed` matches a feed's name. |
 | `read {id}` | An article as text, with its feed, time and link. |
 
 Warning: articles are written by whoever writes the feed. An agent that reads them may meet
@@ -117,6 +129,6 @@ an article, so nothing in one reads as a line of the tool's own.
 
 ## Tests
 
-`cargo test -p unifyterm-rss` runs the plugin as UnifyTerm 0.14, 0.20 and 0.21 run it (UnifyTerm's
-own client, `unifyterm-plugin` at the tag `v0.21.0`), with its feeds served by a small web server
+`cargo test -p unifyterm-rss` runs the plugin as UnifyTerm 0.14, 0.20, 0.21 and 0.22 run it (UnifyTerm's
+own client, `unifyterm-plugin` at the tag `v0.22.0`), with its feeds served by a small web server
 of the tests' own.

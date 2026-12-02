@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::http::{Fetcher, Got, Marks};
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
-use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
+use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue, Proposals};
 use ut_plugin_kit::text::one_line;
 
 use crate::ical::Calendar;
@@ -45,6 +45,10 @@ const USER_AGENT: &str = concat!(
 const POLL_DEFAULT: u64 = 900;
 /// The longest time one question may ask for: a quarter.
 const DAYS_MOST: i64 = 92;
+/// The calendars agents proposed (0.22).
+const PROPOSALS_FILE: &str = "proposals.json";
+/// How often the window's run looks for proposals the run for agents kept.
+const PROPOSALS_EVERY: Duration = Duration::from_secs(2);
 const COLORS: [&str; 6] = ["blue", "green", "magenta", "cyan", "yellow", "red"];
 
 /// A calendar: its name, color, and where its link is.
@@ -176,6 +180,11 @@ pub struct Ics {
     wake: Mutex<Option<Sender<()>>>,
     /// UnifyTerm draws components (0.21): the calendars are a sources view of their own.
     components: bool,
+    /// UnifyTerm 0.22: agents may propose calendars (a name and a color; the link is the
+    /// person's to give), taken or declined in the calendars view.
+    proposing: bool,
+    /// Calendars agents proposed, in the plugin's folder (none without a folder).
+    proposals: Option<Proposals>,
     /// Why each calendar's last read failed, by name (none: it went well).
     failed: Mutex<HashMap<String, String>>,
 }
@@ -207,6 +216,9 @@ impl Ics {
             Fetcher::new(within, FILE_MOST, USER_AGENT, hello.proxy.as_deref())
                 .map_err(|error| format!("{error:#}"))
         };
+        let proposals = folder
+            .as_ref()
+            .map(|dir| Proposals::at(dir.join(PROPOSALS_FILE)));
         let plugin = Self {
             peer,
             words: Words::of(hello.chinese()),
@@ -220,6 +232,8 @@ impl Ics {
             quick: fetcher(QUICK_WITHIN),
             wake: Mutex::new(None),
             components: hello.host_at_least(0, 21),
+            proposing: hello.host_at_least(0, 22),
+            proposals,
             failed: Mutex::new(HashMap::new()),
         };
         plugin.load_kept();
@@ -280,7 +294,7 @@ impl Ics {
             // rename one, remove it and add it again.
             views.push(
                 json!({"id": CALS, "kind": "sources", "title": words.calendars_view,
-                              "components": [sources::component(&fields, &["color"])]}),
+                              "components": [sources::component(&fields, &["color"], self.proposing)]}),
             );
         } else {
             let added: Vec<&str> = cals
@@ -515,8 +529,25 @@ impl Ics {
             bail!("no sources view {:?}", asked.view);
         }
         match method {
-            "sources/list" => Ok(sources::listed(&self.entries())),
-            "sources/add" => self.add_from_sources(&asked),
+            "sources/list" => Ok(sources::listed(&self.entries(), &self.proposed())),
+            "sources/propose" => Ok(json!({"id": self.propose(&asked)?})),
+            "sources/decline" => {
+                let proposals = self.proposals.as_ref().context("no folder")?;
+                if !proposals.remove(CALS, asked.id()?)? {
+                    return Err(self.gone());
+                }
+                self.sources_changed();
+                Ok(json!({"note": words.declined}))
+            }
+            "sources/add" => {
+                let added = self.add_from_sources(&asked)?;
+                // Taken from a proposal (0.22): it is let go once the calendar is added.
+                if let (Some(proposal), Some(proposals)) = (&asked.proposal, &self.proposals) {
+                    proposals.remove(CALS, proposal)?;
+                    self.sources_changed();
+                }
+                Ok(added)
+            }
             "sources/update" => {
                 let id = asked.id()?;
                 let color = asked.text("color").to_owned();
@@ -616,6 +647,78 @@ impl Ics {
         // Its filter now (UnifyTerm 0.20).
         self.peer.manifest_changed(&self.manifest_of());
         Ok(json!({"id": cache_name(&name), "note": words.added_read}))
+    }
+
+    /// The calendars agents proposed, waiting for the person.
+    fn proposed(&self) -> Vec<sources::Proposal> {
+        self.proposals
+            .as_ref()
+            .map(|proposals| proposals.of(CALS))
+            .unwrap_or_default()
+    }
+
+    /// `sources/propose` (0.22, asked of the run for agents): a calendar's name and color an agent
+    /// proposes; the person gives its link in the add form. Its id; a refusal's words go to the
+    /// agent as they are.
+    fn propose(&self, asked: &Asked) -> Result<String> {
+        let words = self.words;
+        let proposals = self.proposals.as_ref().context("no folder")?;
+        let name = one_line(asked.text("name"));
+        if name.is_empty() {
+            bail!("{}", words.name_needed);
+        }
+        let color = asked.text("color");
+        if !color.is_empty() && !COLORS.contains(&color) {
+            bail!("{}", words.no_such_color);
+        }
+        // The window's run may have added calendars since this run started: its file says.
+        let added: Vec<Cal> = self
+            .folder
+            .as_ref()
+            .map(|dir| ut_plugin_kit::state::load(&dir.join("calendars.json")))
+            .unwrap_or_default();
+        let waiting = proposals.of(CALS);
+        if self.cals().iter().chain(&added).any(|cal| cal.name == name)
+            || waiting
+                .iter()
+                .any(|proposal| proposal.fields.get("name") == Some(&name))
+        {
+            bail!("{}", words.taken);
+        }
+        let mut fields = std::collections::BTreeMap::from([("name".to_owned(), name)]);
+        if !color.is_empty() {
+            fields.insert("color".to_owned(), color.to_owned());
+        }
+        let by = if asked.by.is_empty() {
+            words.an_agent.to_owned()
+        } else {
+            asked.by.clone()
+        };
+        proposals
+            .add(CALS, fields, &by)?
+            .with_context(|| words.too_many_proposals)
+    }
+
+    /// The window's run tells the person of each calendar an agent proposed (the run for agents
+    /// keeps them), and lists the calendars again.
+    fn watch_proposals(&self) {
+        let Some(proposals) = self.proposals.clone() else {
+            return;
+        };
+        if !self.proposing {
+            return;
+        }
+        let peer = self.peer.clone();
+        let words = self.words;
+        proposals.watch(PROPOSALS_EVERY, move |view, proposal| {
+            peer.changed(view, None);
+            peer.notify(
+                "notify",
+                &json!({"view": view,
+                        "title": words.proposed.replace("{by}", &one_line(&proposal.by)),
+                        "body": one_line(proposal.fields.get("name").map_or("", String::as_str))}),
+            );
+        });
     }
 
     /// Every calendar as the sources view shows it: its name and color (and, added here, its
@@ -931,9 +1034,8 @@ impl rpc::Plugin for Ics {
             "events/list" => Ok(self.list(params)?),
             "action/run" => Ok(self.action(params)?),
             "tool/call" => Ok(tools::call(self, params)),
-            method @ ("sources/list" | "sources/add" | "sources/update" | "sources/remove") => {
-                Ok(self.sources_asked(method, params)?)
-            }
+            method @ ("sources/list" | "sources/add" | "sources/update" | "sources/remove"
+            | "sources/propose" | "sources/decline") => Ok(self.sources_asked(method, params)?),
             other => Err(Refusal::no_method(other)),
         }
     }
@@ -941,6 +1043,7 @@ impl rpc::Plugin for Ics {
     fn start(self: Arc<Self>) {
         let (wake, woken) = std::sync::mpsc::channel();
         *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        self.watch_proposals();
         std::thread::spawn(move || self.sync(&woken));
     }
 }
