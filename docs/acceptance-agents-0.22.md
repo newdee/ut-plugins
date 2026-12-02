@@ -52,3 +52,24 @@ What changed:
 - A damaged `proposals.json` (a probe, taken out after): moved aside as `proposals.json.unreadable-…` and said; none listed; a new proposal kept.
 
 Accepted: rounds 4, 5 and 6 clean in a row. CI on the commit before the tags.
+
+## CI on `d0a97d1`, and rounds 7 to 9
+
+- macOS: `cargo` could not fetch the `unifyterm-plugin` git dependency ("failed to fetch into …/git/db/unifyterm-…"). The network's, not the code's.
+- Windows: **found**: `writers_at_once_lose_nothing_and_an_old_lock_is_taken_over` failed: making the lock was refused "Access is denied (os error 5)". On Windows a file just deleted is "delete pending" while another handle is open on it (here another writer reading the lock's time), and making it again is refused so, not "exists". Here, 1 run of 40 failed the same way. One place (only `Lock::take` makes a file only if absent); a Windows state not handled. Fixed: refused as not allowed is busy, waited for within the 3 s; longer, said as it is. 0 of 60 runs failed after.
+- The test catches the branch taken out only by chance (about 1 run in 40): no sure guard of it.
+
+### Round 7 (clean 1): the mechanism alive
+
+- Mutations 24 made, 24 caught. fmt 0; clippy 0; the workspace 217 passed, 0 failed, 7 ignored.
+
+### Round 8 (clean 2): static consistency
+
+- `cargo xtask check` passed for both tags. Private scan of the commit and the change: 2077 lines, 0 found. The change is the 9 lines of the branch; its words say what it does.
+
+### Round 9 (clean 3): the same output again
+
+- kit, rss and ics tests 3 times: exit 0 each, 83 lines, hash `85-F3-A9-7D-EE-DB` (as in round 6).
+- The writers' test 40 times: 0 failed.
+
+Accepted again: rounds 7, 8 and 9 clean in a row.

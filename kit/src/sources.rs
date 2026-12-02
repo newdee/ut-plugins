@@ -351,6 +351,15 @@ impl Lock {
                     }
                     std::thread::sleep(Duration::from_millis(5));
                 }
+                // On Windows a lock just let go is "delete pending" while another run looks at
+                // it, and making it again is refused as not allowed: busy, for a moment. Not
+                // allowed for longer than the wait: said as it is.
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::PermissionDenied
+                        && began.elapsed() <= LOCK_WAIT =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 Err(error) => {
                     return Err(
                         anyhow::Error::new(error).context(format!("making {}", path.display()))
