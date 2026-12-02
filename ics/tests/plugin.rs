@@ -675,9 +675,27 @@ fn a_calendar_removed_while_it_is_read_is_not_kept_again() {
         !titles(&week(&mut client, None).expect("listed")).contains(&"Dinner"),
         "not kept in memory"
     );
+    // Named, so a failure says which. A `.new` file is one being written (`state::write_whole`:
+    // Work's marks, written again each round, a second apart) and is not counted.
     let cache = fixture.folder.path().join("data").join("cache");
-    let files = std::fs::read_dir(&cache).map_or(0, std::iter::Iterator::count);
-    assert_eq!(files, 2, "only Work's file and its marks in the folder");
+    let mut names: Vec<String> = std::fs::read_dir(&cache)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| !name.ends_with(".new"))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    let stems: std::collections::BTreeSet<&str> = names
+        .iter()
+        .filter_map(|name| name.split('.').next())
+        .collect();
+    assert!(
+        names.len() == 2 && stems.len() == 1,
+        "only Work's file and its marks in the folder: {names:?}"
+    );
     client.shutdown();
 }
 

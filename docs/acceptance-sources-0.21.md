@@ -98,3 +98,15 @@ What changed:
 - Clean.
 
 Accepted: rounds D1, D2 and D3 clean in a row. CI on the commit before the tags.
+
+## Release
+
+- CI on `677cc41`: Windows, macOS, Linux passed. Tags `rss-v0.3.0`, `ics-v0.2.0` on it.
+- ics-v0.2.0: released; not a draft, 5 assets, 4 of 4 hashes as `SHA256SUMS.txt` says, the notes in place.
+- rss-v0.3.0, first try: the macOS test job cancelled at 15 minutes with no runner named (it never had one). Not the code: rerun.
+- rss-v0.3.0, second try: on macOS, ics's `a_calendar_removed_while_it_is_read_is_not_kept_again` counted 3 files in the cache folder, 2 wanted. The same test passed on macOS in CI and in ics's release a few minutes before, on the same code.
+  - Why, inferred: the test's calendars are read each second, and each read writes Work's marks again by `state::write_whole` (a `….new` file beside, then renamed). Counted between the two, the folder holds 3.
+  - Data for it: a calendar really kept after its removal leaves 2 files more (its `.ics` and `.json`): with the code's check taken out the test lists 4. The failure had 1 more.
+  - Not seen: the names of the 3 (the test did not print them). So this is inference.
+  - The test hardened on main: it lists the names, says them when it fails, and does not count a `.new` file. With the check taken out it still fails (4 names, 2 calendars); as it is, 5 runs passed. No other test counts a folder.
+  - rss's release run rerun from the same tag.
