@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-github"
 description = "GitHub in UnifyTerm: your notifications and your open pull requests with their checks, through gh."
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

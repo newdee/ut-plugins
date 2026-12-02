@@ -1236,6 +1236,60 @@ fn unifyterm_0_20_is_told_the_new_filters_and_remove_at_once() {
     client.shutdown();
 }
 
+#[test]
+fn a_damaged_file_of_feeds_added_is_kept_aside_not_written_over() {
+    let fixture = Fixture::new();
+    let data = fixture.folder.path().join("data");
+    std::fs::create_dir_all(&data).expect("a folder");
+    let damaged = format!(
+        r#"[{{"url": "{}"}}, {{"nonsense": 1}}]"#,
+        fixture.server.url("/news")
+    );
+    std::fs::write(data.join("added.json"), &damaged).expect("written");
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"}], "poll_seconds": 3600});
+    let mut client = fixture.start_with(&settings, StartedFor::Window, None);
+    notices_until(&mut client, synced);
+    act_form(
+        &mut client,
+        "add",
+        &[("url", &fixture.server.url("/news")), ("name", "")],
+    )
+    .expect("added");
+    assert!(
+        client
+            .said()
+            .iter()
+            .any(|line| line.contains("could not be read")
+                && line.contains("added.json.unreadable-")),
+        "said where it went: {:?}",
+        client.said()
+    );
+    client.shutdown();
+    let aside: Vec<std::path::PathBuf> = std::fs::read_dir(&data)
+        .expect("listed")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("added.json.unreadable-"))
+        })
+        .collect();
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert_eq!(
+        std::fs::read_to_string(&aside[0]).expect("kept"),
+        damaged,
+        "what it held, as it was"
+    );
+    let now: Value = serde_json::from_str(
+        &std::fs::read_to_string(data.join("added.json")).expect("written again"),
+    )
+    .expect("JSON");
+    assert_eq!(
+        now,
+        json!([{"url": fixture.server.url("/news"), "name": null}])
+    );
+}
+
 const SOURCES: &str = "feeds";
 const SOURCE_WAIT: Duration = Duration::from_mins(1);
 
