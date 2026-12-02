@@ -110,3 +110,5 @@ Accepted: rounds D1, D2 and D3 clean in a row. CI on the commit before the tags.
   - Not seen: the names of the 3 (the test did not print them). So this is inference.
   - The test hardened on main: it lists the names, says them when it fails, and does not count a `.new` file. With the check taken out it still fails (4 names, 2 calendars); as it is, 5 runs passed. No other test counts a folder.
   - rss's release run rerun from the same tag.
+- rss-v0.3.0, third try: the macOS test job cancelled again at 15 minutes with no runner. Rerun.
+- rss-v0.3.0, fourth try: every job passed; released. Not a draft, 5 assets, 4 of 4 hashes as `SHA256SUMS.txt` says, the notes in place.
