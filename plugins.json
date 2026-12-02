@@ -5,27 +5,27 @@
       "name": "docker",
       "title": "Docker",
       "description": "Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15), their CPU and memory as charts (0.16), through the docker command",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/docker",
       "needs": [
         "docker"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.1/unifyterm-docker-0.2.1-x86_64-unknown-linux-musl",
-          "sha256": "3e17c7cee2795b35266c8dbb9eaaa1106f7d776f88092b158727a0b4620b4467"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.2/unifyterm-docker-0.2.2-x86_64-unknown-linux-musl",
+          "sha256": "3bae4e3488a1b11ea643d13efadc523f35869db3d56fe1ba92c178759202bcb5"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.1/unifyterm-docker-0.2.1-aarch64-apple-darwin",
-          "sha256": "72f1d6bccd7937e79ab5047e33d46885eede6d6c5a52de66cec821d01e74d1b0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.2/unifyterm-docker-0.2.2-aarch64-apple-darwin",
+          "sha256": "a822a7a14f22c4daa5caa0699e9a5108fa822c815857aac26468259b7eb4ef8a"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.1/unifyterm-docker-0.2.1-x86_64-apple-darwin",
-          "sha256": "68b5795a14700151a86cc5617408ea03da75f9ec0d79b4b9514191e89d5c3529"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.2/unifyterm-docker-0.2.2-x86_64-apple-darwin",
+          "sha256": "db4953e940a4455ea2f38de7ed3975f6e74c105a7182df4e86ca6c9c958082b9"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.1/unifyterm-docker-0.2.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "754577800b7d57e9c772d8a5a570d072f9a467d5847e67ca44acd32328858aed"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.2.2/unifyterm-docker-0.2.2-x86_64-pc-windows-msvc.exe",
+          "sha256": "b68eb4b558956e599be19d57ce1b1d383970d5e59863419046d4b33586cd5021"
         }
       }
     },
