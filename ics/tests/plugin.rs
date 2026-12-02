@@ -683,7 +683,11 @@ fn a_calendar_removed_while_it_is_read_is_not_kept_again() {
             entries
                 .filter_map(Result::ok)
                 .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .filter(|name| !name.ends_with(".new"))
+                .filter(|name| {
+                    std::path::Path::new(name)
+                        .extension()
+                        .is_none_or(|extension| !extension.eq_ignore_ascii_case("new"))
+                })
                 .collect()
         })
         .unwrap_or_default();
