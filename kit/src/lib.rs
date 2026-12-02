@@ -9,6 +9,8 @@
 //! - [`http`] (feature `http`): a web address fetched with a time limit, through the proxy given.
 //! - [`series`]: a chart's points kept over time, what each chart was told, and a series'
 //!   steady color.
+//! - [`sources`]: the person's own entries (UnifyTerm 0.21's `sources` component): its requests
+//!   read, its answers written.
 //! - [`state`]: a JSON file the plugin keeps in its folder.
 //! - [`text`]: what text from others is made into before it is shown or given to agents.
 
@@ -17,5 +19,6 @@ pub mod command;
 pub mod http;
 pub mod rpc;
 pub mod series;
+pub mod sources;
 pub mod state;
 pub mod text;

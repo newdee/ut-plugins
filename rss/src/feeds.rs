@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ut_plugin_kit::http::Marks;
@@ -211,6 +211,9 @@ pub struct Kept {
     pub marks: Marks,
     #[serde(default)]
     pub articles: Vec<Article>,
+    /// When it was read last, well (new or unchanged), in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<i64>,
 }
 
 /// Every feed kept, by address (the file `feeds.json`).
@@ -258,8 +261,9 @@ fn is_html(mime: &str) -> bool {
 }
 
 /// The feed's title and its articles, from what the server gave; `now` for an entry with no time.
+/// Not a feed: the parser's reason (the caller says, in its words, that it is no feed).
 pub fn parse(url: &str, body: &[u8], now: i64) -> Result<(String, Vec<Article>)> {
-    let feed = feed_rs::parser::parse(body).with_context(|| format!("{url} is no feed"))?;
+    let feed = feed_rs::parser::parse(body)?;
     let title = feed
         .title
         .map(|title| plain(&title.content, is_html(title.content_type.as_ref())))

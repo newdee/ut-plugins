@@ -56,6 +56,17 @@ pub struct Words {
     pub filter_later_gone: &'static str,
     /// `{name}`.
     pub not_added: &'static str,
+    // The sources view (UnifyTerm 0.21).
+    pub sources_view: &'static str,
+    pub state_fine: &'static str,
+    pub state_waiting: &'static str,
+    /// `{name}`.
+    pub renamed: &'static str,
+    pub in_settings_only: &'static str,
+    /// The entry asked for is no longer there (the list is read again).
+    pub gone: &'static str,
+    /// What an address gave is not a feed (the parser's reason follows).
+    pub no_feed_here: &'static str,
 }
 
 const ZH: Words = Words {
@@ -105,6 +116,13 @@ const ZH: Words = Words {
     removed: "已删除「{name}」",
     filter_later_gone: "；它的过滤器在插件重启后消失",
     not_added: "「{name}」不是在这里加的订阅源（设置里的请改设置）",
+    sources_view: "订阅源",
+    state_fine: "正常",
+    state_waiting: "还没读",
+    renamed: "已改名为「{name}」",
+    in_settings_only: "这个订阅源在设置里：到设置里改",
+    gone: "这个订阅源已经不在了：列表已重新读取",
+    no_feed_here: "读到的不是订阅源",
 };
 
 const EN: Words = Words {
@@ -154,11 +172,56 @@ const EN: Words = Words {
     removed: "Removed {name}",
     filter_later_gone: "; its filter goes once the plugin starts again",
     not_added: "{name} was not added here (one in the settings is removed there)",
+    sources_view: "Sources",
+    state_fine: "Fine",
+    state_waiting: "Not read yet",
+    renamed: "Renamed {name}",
+    in_settings_only: "That feed is in the settings: change it there",
+    gone: "That feed is gone: the list is read again",
+    no_feed_here: "What it gives is no feed",
 };
 
 impl Words {
     #[must_use]
     pub fn of(chinese: bool) -> &'static Self {
         if chinese { &ZH } else { &EN }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `{…}` marks in a text, sorted (languages put them in their own order).
+    fn marks(text: &str) -> Vec<&str> {
+        let mut marks: Vec<&str> = text
+            .match_indices('{')
+            .filter_map(|(at, _)| text[at..].find('}').map(|end| &text[at..=at + end]))
+            .collect();
+        marks.sort_unstable();
+        marks
+    }
+
+    #[test]
+    fn texts_with_marks_have_the_marks_the_code_replaces() {
+        for words in [&ZH, &EN] {
+            for (text, wanted) in [
+                (words.taken, &["{name}", "{place}"][..]),
+                (words.name_taken, &["{name}"]),
+                (words.added, &["{count}", "{name}", "{unread}"]),
+                (words.found_at, &["{url}"]),
+                (words.removed, &["{name}"]),
+                (words.not_added, &["{name}"]),
+                (words.renamed, &["{name}"]),
+            ] {
+                assert_eq!(marks(text), wanted, "{text}");
+            }
+            assert!(
+                marks(words.no_feeds).is_empty()
+                    && marks(words.gone).is_empty()
+                    && marks(words.no_feed_here).is_empty(),
+                "texts shown as they are have no marks"
+            );
+        }
     }
 }

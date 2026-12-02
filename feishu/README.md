@@ -148,4 +148,4 @@ cargo test                              # with a pretend lark-cli (examples/fake
 cargo test -- --ignored live --nocapture   # read only, against your real Feishu
 ```
 
-The tests drive the plugin with UnifyTerm's own protocol client (`unifyterm-plugin`, tag v0.20.0), its `ut mcp` toolbox included.
+The tests drive the plugin with UnifyTerm's own protocol client (`unifyterm-plugin`, tag v0.21.0), its `ut mcp` toolbox included.

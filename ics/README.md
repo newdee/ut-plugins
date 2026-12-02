@@ -54,11 +54,12 @@ Colors: blue, green, magenta, cyan, yellow, red. UnifyTerm's `[plugins.ics] prox
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| The agenda | The events of every calendar by day or week, each tagged with its calendar's name and color. Filters: one for each calendar (one added in the window: its events show at once; with UnifyTerm 0.20 or later its filter, and `x`, at once too, else after UnifyTerm starts the plugin again). |
+| The agenda | The events of every calendar by day or week, each tagged with its calendar's name and color. Filters: one for each calendar (one added in the window: its events show at once; with UnifyTerm 0.20 or later its filter at once too, and with 0.20 `x` too, else after UnifyTerm starts the plugin again). |
 | An event | Its time, title, place, your answer (accepted, tentative, declined, waiting for your answer; from the attendee with your `email`, else accepted), the people invited with their answers, and under it its organizer and description. All-day events stand above the hours. |
 | Repeats | Daily, weekly, monthly and yearly rules (`RRULE`), extra dates, dates left out, and a repeat moved or cancelled on its own are all followed. |
 | `a` Add a calendar | A form: name, link (shown as dots), color. The link goes to UnifyTerm's secrets as `url:<name>`. |
-| `x` Remove a calendar | Removes one added in the window and deletes its link, after you confirm (offered when there is one). |
+| Calendars (UnifyTerm 0.21) | A second view: every calendar in a table, with its name and color, where it is from (the settings, or added here), how its last read went, when, and how many events. UnifyTerm's own keys there: `a` adds one (its link read first: one that reads no ICS calendar is refused), `e` changes the color of one added here, `x` removes one added here and deletes its link (asked first). A calendar in the settings is read only there; to rename one added here, remove it and add it again. |
+| `x` Remove a calendar | Removes one added in the window and deletes its link, after you confirm (offered when there is one). With UnifyTerm 0.21 or later, removing is done in the Calendars view instead. |
 | `R` Refresh | Reads every calendar again, whole. |
 | The status line | "Synced 10:42"; or how many calendars could not be read, and the first reason. |
 
@@ -87,5 +88,6 @@ reads as an event of its own.
 
 ## Tests
 
-`cargo test -p unifyterm-ics` runs the plugin as UnifyTerm 0.14 runs it, with UnifyTerm's own client
-and its own sealed secrets, the calendars served by a small web server of the tests' own.
+`cargo test -p unifyterm-ics` runs the plugin as UnifyTerm 0.14 and 0.21 run it, with UnifyTerm's own
+client (`unifyterm-plugin` at the tag `v0.21.0`) and its own sealed secrets, the calendars served by
+a small web server of the tests' own.

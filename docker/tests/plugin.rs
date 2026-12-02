@@ -1,5 +1,5 @@
 //! The plugin as UnifyTerm 0.15 and 0.16 run it: started and spoken to by UnifyTerm's own client
-//! (`unifyterm-plugin` v0.20.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
+//! (`unifyterm-plugin` v0.21.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

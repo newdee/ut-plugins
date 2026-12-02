@@ -9,12 +9,17 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
+use unifyterm_plugin::client::Refused;
 use unifyterm_plugin::host::Host;
 use unifyterm_plugin::types::{
-    ActionRunParams, FormValue, HostInfo, InitializeParams, Item, ItemsListParams, StartedFor,
-    Thread, ThreadGetParams, Tone, ToolCallParams,
+    ActionRunParams, FormValue, HostInfo, InitializeParams, Item, ItemsListParams, Source,
+    SourceAddParams, SourceFrom, SourceRemoveParams, SourceUpdateParams, SourceValue,
+    SourcesListParams, StartedFor, Thread, ThreadGetParams, Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, GetThread, ListItems, Notice, RunAction};
+use unifyterm_plugin::wire::{
+    AddSource, CallTool, GetThread, ListItems, ListSources, Notice, RemoveSource, RunAction,
+    UpdateSource,
+};
 
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -544,15 +549,21 @@ fn a_feed_that_fails_says_so_and_the_others_go_on() {
     fixture
         .server
         .set("/news", 200, "<html><body>a page</body></html>", None);
+    let news = fixture.server.url("/news");
     let notices = notices_until(&mut client, |n| {
         statuses(n, Tone::Wrong)
             .iter()
-            .any(|s| s.contains("is no feed"))
+            .any(|s| s.contains("What it gives is no feed"))
     });
-    assert_ne!(
-        statuses(&notices, Tone::Wrong),
-        [] as [std::string::String; 0]
+    let said = statuses(&notices, Tone::Wrong)
+        .into_iter()
+        .find(|s| s.contains("What it gives is no feed"))
+        .expect("said");
+    assert!(
+        said.contains(&format!("{news}: What it gives is no feed: ")),
+        "the plugin's words, then the parser's reason: {said}"
     );
+    assert_eq!(said.matches(&news).count(), 1, "the address once: {said}");
     client.shutdown();
 }
 
@@ -1218,5 +1229,350 @@ fn unifyterm_0_20_is_told_the_new_filters_and_remove_at_once() {
         "taken whole: {:?}",
         client.said()
     );
+    assert!(
+        client.manifest.views.len() == 1 && client.manifest.views[0].components.is_empty(),
+        "before 0.21: no components, no feeds view"
+    );
+    client.shutdown();
+}
+
+const SOURCES: &str = "feeds";
+const SOURCE_WAIT: Duration = Duration::from_mins(1);
+
+fn sources(client: &mut Client) -> Vec<Source> {
+    client
+        .call::<ListSources>(&SourcesListParams {
+            view: SOURCES.into(),
+        })
+        .expect("listed")
+        .sources
+}
+
+fn texts(fields: &[(&str, &str)]) -> std::collections::BTreeMap<String, SourceValue> {
+    fields
+        .iter()
+        .map(|(id, value)| ((*id).to_owned(), SourceValue::Text((*value).to_owned())))
+        .collect()
+}
+
+/// The plugin's reason, as the form shows it.
+fn reason(error: anyhow::Error) -> String {
+    error.downcast::<Refused>().expect("refused").message
+}
+
+fn add_source(client: &mut Client, fields: &[(&str, &str)]) -> anyhow::Result<(String, String)> {
+    client
+        .call_waiting::<AddSource>(
+            &SourceAddParams {
+                view: SOURCES.into(),
+                fields: texts(fields),
+            },
+            SOURCE_WAIT,
+        )
+        .map(|added| (added.id, added.note.unwrap_or_default()))
+}
+
+fn update_source(client: &mut Client, id: &str, name: &str) -> anyhow::Result<String> {
+    client
+        .call_waiting::<UpdateSource>(
+            &SourceUpdateParams {
+                view: SOURCES.into(),
+                id: id.into(),
+                fields: texts(&[("name", name)]),
+            },
+            SOURCE_WAIT,
+        )
+        .map(|done| done.note.unwrap_or_default())
+}
+
+fn remove_source(client: &mut Client, id: &str) -> anyhow::Result<String> {
+    client
+        .call_waiting::<RemoveSource>(
+            &SourceRemoveParams {
+                view: SOURCES.into(),
+                id: id.into(),
+            },
+            SOURCE_WAIT,
+        )
+        .map(|done| done.note.unwrap_or_default())
+}
+
+fn view_changed(notices: &[Notice], view: &str) -> bool {
+    notices
+        .iter()
+        .any(|n| matches!(n, Notice::ViewChanged(changed) if changed.view == view))
+}
+
+fn manifest_changed(notices: &[Notice]) -> bool {
+    notices
+        .iter()
+        .any(|n| matches!(n, Notice::ManifestChanged(_)))
+}
+
+fn field<'a>(source: &'a Source, id: &str) -> Option<&'a SourceValue> {
+    source.fields.get(id)
+}
+
+fn text(value: &str) -> SourceValue {
+    SourceValue::Text(value.to_owned())
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_21_lists_adds_renames_and_removes_feeds_in_their_own_view() {
+    let fixture = Fixture::new();
+    let broken = fixture.server.url("/broken");
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"},
+                                    {"url": broken, "name": "Broken"}], "poll_seconds": 3600});
+    let mut client = fixture.start_at(&settings, StartedFor::Window, None, "0.21.0");
+    no_key_taken(&client);
+
+    // The articles: a list and the article chosen, no writing. The feeds: a view of their own.
+    let views: Vec<&str> = client
+        .manifest
+        .views
+        .iter()
+        .map(|v| v.id.as_str())
+        .collect();
+    assert_eq!(views, ["articles", SOURCES]);
+    let articles = &client.manifest.views[0];
+    assert_eq!(
+        articles.components,
+        [
+            unifyterm_plugin::manifest::Component::List,
+            unifyterm_plugin::manifest::Component::Detail
+        ]
+    );
+    assert_eq!(articles.composer(), Some(false), "no writing box");
+    let feeds = &client.manifest.views[1];
+    assert_eq!(feeds.kind, unifyterm_plugin::manifest::ViewKind::Sources);
+    assert_eq!(feeds.title, "Sources");
+    let (fields, editable) = feeds.sources().expect("a sources view");
+    let ids: Vec<&str> = fields.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(
+        (ids, editable),
+        (vec!["url", "name"], &["name".to_owned()][..])
+    );
+    assert_eq!(
+        action_ids(&client),
+        ["open", "toggle_read", "star", "read_all", "refresh", "add"],
+        "removed in the feeds view: no remove action"
+    );
+
+    // Listed: the settings' feeds, how their reads went.
+    let until = Instant::now() + WAIT;
+    let listed = loop {
+        let listed = sources(&mut client);
+        if listed
+            .iter()
+            .all(|s| s.state.as_ref().is_some_and(|st| st.tone != Tone::Waiting))
+        {
+            break listed;
+        }
+        assert!(Instant::now() < until, "not read in time: {listed:?}");
+        client.notices(Duration::from_millis(200));
+    };
+    assert_eq!(listed.len(), 2);
+    let blog = &listed[0];
+    assert_eq!(
+        field(blog, "url"),
+        Some(&text(&fixture.server.url("/blog")))
+    );
+    assert_eq!(field(blog, "name"), Some(&text("Blog")));
+    assert_eq!(blog.from, SourceFrom::Settings);
+    let state = blog.state.as_ref().expect("a state");
+    assert_eq!((state.text.as_str(), state.tone), ("Fine", Tone::Fine));
+    assert!(blog.read.is_some_and(|read| read > 0), "{blog:?}");
+    assert_eq!(blog.count, Some(2));
+    let failed = &listed[1];
+    let state = failed.state.as_ref().expect("a state");
+    assert_eq!(state.tone, Tone::Wrong, "{state:?}");
+    assert!(state.text.contains("404"), "why: {}", state.text);
+    assert_eq!((failed.read, failed.count), (None, None), "never read");
+
+    // Refused, each reason as the plugin said it (0.21 shows it on the form so).
+    let refused = |client: &mut Client, fields: &[(&str, &str)]| {
+        reason(add_source(client, fields).expect_err("refused"))
+    };
+    assert_eq!(
+        refused(&mut client, &[("url", "ftp://x"), ("name", "")]),
+        "That is no web address: it begins with http:// or https://"
+    );
+    assert_eq!(
+        refused(&mut client, &[("url", &fixture.server.url("/blog"))]),
+        "Already a feed: Blog (in the settings)"
+    );
+    // A page that names a feed which is a page too: why, in the plugin's words and the reader's.
+    fixture.server.set(
+        "/site2",
+        200,
+        "<html><head><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/about\"></head></html>",
+        None,
+    );
+    fixture
+        .server
+        .set("/about", 200, "<html><body>about</body></html>", None);
+    let why = refused(&mut client, &[("url", &fixture.server.url("/site2"))]);
+    let about = fixture.server.url("/about");
+    assert!(
+        why.starts_with(&format!(
+            "The page names feeds, but none could be read ({about}: What it gives is no feed: "
+        )),
+        "{why}"
+    );
+    assert_eq!(
+        refused(
+            &mut client,
+            &[("url", &fixture.server.url("/news")), ("name", "Unread")]
+        ),
+        "There is a feed named Unread already: give another name"
+    );
+
+    // Added: read first, listed at once, its filter there (manifest/changed), no restart said.
+    client.notices(Duration::ZERO);
+    let (id, note) =
+        add_source(&mut client, &[("url", &fixture.server.url("/news"))]).expect("added");
+    assert_eq!(note, "Added News: 1 article(s), 1 unread");
+    let said = notices_until(&mut client, |n| {
+        view_changed(n, SOURCES) && manifest_changed(n)
+    });
+    assert!(view_changed(&said, "articles"));
+    assert_eq!(
+        client.manifest.views[0].filters,
+        ["Unread", "All", "Starred", "Blog", "Broken", "News"]
+    );
+    assert_eq!(
+        action_ids(&client),
+        ["open", "toggle_read", "star", "read_all", "refresh", "add"],
+        "still no remove action"
+    );
+    let news = sources(&mut client).pop().expect("listed last");
+    assert_eq!(news.id, id);
+    assert_eq!(
+        (news.from, field(&news, "name"), news.count),
+        (SourceFrom::Here, Some(&text("News")), Some(1))
+    );
+    assert!(news.read.is_some(), "read as it was added");
+
+    // Renamed: its filter with it; a name taken, or a feed of the settings, refused.
+    client.notices(Duration::ZERO);
+    assert_eq!(
+        update_source(&mut client, &id, "Release notes").expect("renamed"),
+        "Renamed Release notes"
+    );
+    notices_until(&mut client, manifest_changed);
+    assert_eq!(
+        client.manifest.views[0].filters,
+        [
+            "Unread",
+            "All",
+            "Starred",
+            "Blog",
+            "Broken",
+            "Release notes"
+        ]
+    );
+    assert_eq!(
+        titles(&list(&mut client, Some("Release notes"))),
+        ["Release out"]
+    );
+    assert_eq!(
+        reason(update_source(&mut client, &id, "Blog").expect_err("taken")),
+        "There is a feed named Blog already: give another name"
+    );
+    assert_eq!(
+        reason(update_source(&mut client, &id, "Starred").expect_err("a fixed filter's")),
+        "There is a feed named Starred already: give another name"
+    );
+    assert_eq!(
+        reason(update_source(&mut client, &blog.id, "Mine").expect_err("the settings'")),
+        "That feed is in the settings: change it there"
+    );
+    assert_eq!(
+        update_source(&mut client, &id, "").expect("its own title again"),
+        "Renamed News"
+    );
+
+    // A read that fails: listed as wrong, with why.
+    let news_state = |client: &mut Client, tone: Tone| {
+        let until = Instant::now() + WAIT;
+        loop {
+            let listed = sources(client);
+            let state = listed
+                .iter()
+                .find(|s| s.id == id)
+                .and_then(|s| s.state.clone())
+                .expect("listed, with a state");
+            if state.tone == tone {
+                break state.text;
+            }
+            assert!(Instant::now() < until, "not said in time: {state:?}");
+            client.notices(Duration::from_millis(200));
+        }
+    };
+    fixture.server.set("/news", 500, "down", None);
+    act(&mut client, "refresh", None).expect("refreshed");
+    let why = news_state(&mut client, Tone::Wrong);
+    assert!(why.contains("500"), "why: {why}");
+
+    // Removed: not one of the settings; one gone since listed says so and lists again.
+    assert_eq!(
+        reason(remove_source(&mut client, &blog.id).expect_err("the settings'")),
+        "Blog was not added here (one in the settings is removed there)"
+    );
+    client.notices(Duration::ZERO);
+    assert_eq!(
+        reason(remove_source(&mut client, "0000").expect_err("gone")),
+        "That feed is gone: the list is read again"
+    );
+    notices_until(&mut client, |n| view_changed(n, SOURCES));
+    assert_eq!(
+        reason(update_source(&mut client, "0000", "X").expect_err("gone")),
+        "That feed is gone: the list is read again"
+    );
+    client.notices(Duration::ZERO);
+    assert_eq!(
+        remove_source(&mut client, &id).expect("removed"),
+        "Removed News"
+    );
+    notices_until(&mut client, manifest_changed);
+    assert_eq!(
+        client.manifest.views[0].filters,
+        ["Unread", "All", "Starred", "Blog", "Broken"]
+    );
+
+    // Added again once it reads: its old failure went with it.
+    fixture.server.set("/news", 200, &crate::news(), None);
+    let (again, _) =
+        add_source(&mut client, &[("url", &fixture.server.url("/news"))]).expect("added again");
+    assert_eq!(again, id, "the same address, the same id");
+    let state = sources(&mut client)
+        .into_iter()
+        .find(|s| s.id == id)
+        .and_then(|s| s.state)
+        .expect("listed, with a state");
+    assert_eq!(
+        (state.text.as_str(), state.tone),
+        ("Fine", Tone::Fine),
+        "the add's read is its last: at once, not after a round"
+    );
+    remove_source(&mut client, &id).expect("removed again");
+
+    let left: Vec<String> = sources(&mut client).into_iter().map(|s| s.id).collect();
+    assert_eq!(left, [blog.id.clone(), failed.id.clone()]);
+    assert!(
+        client
+            .call::<ListSources>(&SourcesListParams {
+                view: "articles".into()
+            })
+            .is_err(),
+        "only the feeds view has sources"
+    );
+    client.shutdown();
+
+    // Started again: the same entries, read from what was kept.
+    let mut client = fixture.start_at(&settings, StartedFor::Window, None, "0.21.0");
+    let again: Vec<String> = sources(&mut client).into_iter().map(|s| s.id).collect();
+    assert_eq!(again, [blog.id.clone(), failed.id.clone()]);
     client.shutdown();
 }

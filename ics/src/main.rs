@@ -22,12 +22,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::http::{Fetcher, Got, Marks};
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
+use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::one_line;
 
 use crate::ical::Calendar;
 use crate::words::Words;
 
 pub const VIEW: &str = "calendar";
+/// The calendars themselves, as UnifyTerm 0.21's sources view.
+pub const CALS: &str = "calendars";
 const FETCH_WITHIN: Duration = Duration::from_secs(30);
 /// While UnifyTerm waits (a tool's call): 8 seconds, less the reading.
 const QUICK_WITHIN: Duration = Duration::from_secs(7);
@@ -55,6 +58,20 @@ pub struct Cal {
     /// Added here (with `a`), not by the settings.
     #[serde(skip)]
     pub added: bool,
+    /// The secret its link is kept under, when UnifyTerm named it (0.21's sources view); none:
+    /// `url:<name>`, as `a` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+}
+
+impl Cal {
+    /// The secret its link is kept under.
+    #[must_use]
+    pub fn secret_name(&self) -> String {
+        self.secret
+            .clone()
+            .unwrap_or_else(|| format!("url:{}", self.name))
+    }
 }
 
 /// A calendar as last read.
@@ -108,6 +125,7 @@ fn from_settings(setting: Option<&Value>) -> (Vec<Cal>, Vec<String>) {
             name,
             url,
             added: false,
+            secret: None,
         });
     }
     (cals, problems)
@@ -156,6 +174,10 @@ pub struct Ics {
     fetcher: std::result::Result<Fetcher, String>,
     quick: std::result::Result<Fetcher, String>,
     wake: Mutex<Option<Sender<()>>>,
+    /// UnifyTerm draws components (0.21): the calendars are a sources view of their own.
+    components: bool,
+    /// Why each calendar's last read failed, by name (none: it went well).
+    failed: Mutex<HashMap<String, String>>,
 }
 
 impl Ics {
@@ -197,6 +219,8 @@ impl Ics {
             fetcher: fetcher(FETCH_WITHIN),
             quick: fetcher(QUICK_WITHIN),
             wake: Mutex::new(None),
+            components: hello.host_at_least(0, 21),
+            failed: Mutex::new(HashMap::new()),
         };
         plugin.load_kept();
         plugin
@@ -235,32 +259,47 @@ impl Ics {
         let words = self.words;
         let cals = self.cals().clone();
         let names: Vec<&str> = cals.iter().map(|cal| cal.name.as_str()).collect();
+        // A calendar's fields: the add form's, and (UnifyTerm 0.21) the sources view's.
+        let fields = json!([
+            {"id": "name", "label": words.name, "kind": "text", "required": true},
+            {"id": "url", "label": words.url, "kind": "secret", "required": true, "hint": words.url_hint},
+            {"id": "color", "label": words.color, "kind": "choice", "choices": COLORS,
+             "value": COLORS[cals.len() % COLORS.len()]}
+        ]);
         let mut actions = vec![
             json!({"id": "refresh", "title": words.refresh, "key": "R", "on": "view"}),
-            json!({"id": "add", "title": words.add, "key": "a", "on": "view", "input": {"form": {
-            "title": words.add_title, "submit": words.add_submit, "fields": [
-                {"id": "name", "label": words.name, "kind": "text", "required": true},
-                {"id": "url", "label": words.url, "kind": "secret", "required": true, "hint": words.url_hint},
-                {"id": "color", "label": words.color, "kind": "choice", "choices": COLORS,
-                 "value": COLORS[cals.len() % COLORS.len()]}
-            ]}}}),
+            json!({"id": "add", "title": words.add, "key": "a", "on": "view", "views": [VIEW],
+                   "input": {"form": {"title": words.add_title, "submit": words.add_submit, "fields": fields}}}),
         ];
-        let added: Vec<&str> = cals
-            .iter()
-            .filter(|cal| cal.added)
-            .map(|cal| cal.name.as_str())
-            .collect();
-        // A choice with nothing to choose is refused by UnifyTerm: the action is offered only
-        // when there is one to remove.
-        if !added.is_empty() {
-            actions.push(
-                json!({"id": "remove", "title": words.remove, "key": "x", "on": "view",
-                "confirm": words.remove_confirm, "input": {"form": {
-                    "title": words.remove_title, "submit": words.remove, "fields": [
-                        {"id": "name", "label": words.name, "kind": "choice", "choices": added,
-                         "value": added[0], "required": true}
-                    ]}}}),
+        let mut views = vec![
+            json!({"id": VIEW, "kind": "agenda", "title": words.view, "filters": names, "keys": ["ctrl-alt-c"]}),
+        ];
+        if self.components {
+            // The calendars themselves: shown, added, their color changed, removed by UnifyTerm's
+            // own keys. The name is the calendar's key here (its filter, its kept file): to
+            // rename one, remove it and add it again.
+            views.push(
+                json!({"id": CALS, "kind": "sources", "title": words.calendars_view,
+                              "components": [sources::component(&fields, &["color"])]}),
             );
+        } else {
+            let added: Vec<&str> = cals
+                .iter()
+                .filter(|cal| cal.added)
+                .map(|cal| cal.name.as_str())
+                .collect();
+            // A choice with nothing to choose is refused by UnifyTerm: the action is offered only
+            // when there is one to remove.
+            if !added.is_empty() {
+                actions.push(
+                    json!({"id": "remove", "title": words.remove, "key": "x", "on": "view", "views": [VIEW],
+                    "confirm": words.remove_confirm, "input": {"form": {
+                        "title": words.remove_title, "submit": words.remove, "fields": [
+                            {"id": "name", "label": words.name, "kind": "choice", "choices": added,
+                             "value": added[0], "required": true}
+                        ]}}}),
+                );
+            }
         }
         json!({
             "protocol": rpc::PROTOCOL,
@@ -269,7 +308,7 @@ impl Ics {
             "version": env!("CARGO_PKG_VERSION"),
             "icon": "日",
             "accent": "green",
-            "views": [{"id": VIEW, "kind": "agenda", "title": words.view, "filters": names, "keys": ["ctrl-alt-c"]}],
+            "views": views,
             "actions": actions,
             "tools": tools::offered(),
         })
@@ -373,7 +412,7 @@ impl Ics {
                 let name = one_line(&field("name"));
                 let url = field("url");
                 if name.is_empty() {
-                    bail!("no name");
+                    bail!("{}", words.name_needed);
                 }
                 if web_address(&url).is_none() {
                     bail!("{}", words.not_a_calendar_address);
@@ -390,6 +429,7 @@ impl Ics {
                     color,
                     url: None,
                     added: true,
+                    secret: None,
                 });
                 // Not kept in the folder: nothing of it is left, its link neither.
                 if let Err(error) = self.save_added() {
@@ -408,31 +448,225 @@ impl Ics {
                 let name = params
                     .pointer("/form/name")
                     .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                if !self.cals().iter().any(|cal| cal.added && cal.name == name) {
-                    bail!("no calendar {name:?} added here");
-                }
-                self.peer
-                    .delete_secret(&format!("url:{name}"), SECRET_WITHIN)?;
-                {
-                    // Held to the end, as a read that keeps a calendar holds them.
-                    let mut cals = self.cals();
-                    cals.retain(|cal| cal.name != name);
-                    self.loaded().remove(&name);
-                    if let Some(dir) = &self.folder {
-                        let base = dir.join("cache").join(cache_name(&name));
-                        let _ = std::fs::remove_file(base.with_extension("ics"));
-                        let _ = std::fs::remove_file(base.with_extension("json"));
-                    }
-                }
-                self.save_added()?;
-                self.peer.changed(VIEW, None);
-                self.peer.manifest_changed(&self.manifest_of());
+                    .unwrap_or_default();
+                // The form's: its link is the plugin's to delete.
+                self.remove_cal(name, true)?;
                 Ok(json!({"note": words.removed}))
             }
             other => bail!("no action {other:?}"),
         }
+    }
+
+    fn failed(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tells UnifyTerm 0.21 the sources view is to be read again: a calendar added, removed,
+    /// recolored or read.
+    fn sources_changed(&self) {
+        if self.components {
+            self.peer.changed(CALS, None);
+        }
+    }
+
+    /// The refusal when the entry asked for is gone (removed since it was listed): the list
+    /// is read again, so the person sees what is there.
+    fn gone(&self) -> anyhow::Error {
+        self.sources_changed();
+        anyhow::anyhow!("{}", self.words.gone)
+    }
+
+    /// A calendar added here let go: its events and kept file; its link too when `own_secret`
+    /// (the old form's: from the sources view, UnifyTerm deletes it).
+    fn remove_cal(&self, name: &str, own_secret: bool) -> Result<()> {
+        let secret = self
+            .cals()
+            .iter()
+            .find(|cal| cal.added && cal.name == name)
+            .map(Cal::secret_name)
+            .with_context(|| self.words.not_added.replace("{name}", name))?;
+        if own_secret {
+            self.peer.delete_secret(&secret, SECRET_WITHIN)?;
+        }
+        {
+            // Held to the end, as a read that keeps a calendar holds them.
+            let mut cals = self.cals();
+            cals.retain(|cal| cal.name != name);
+            self.loaded().remove(name);
+            if let Some(dir) = &self.folder {
+                let base = dir.join("cache").join(cache_name(name));
+                let _ = std::fs::remove_file(base.with_extension("ics"));
+                let _ = std::fs::remove_file(base.with_extension("json"));
+            }
+        }
+        self.failed().remove(name);
+        self.save_added()?;
+        self.peer.changed(VIEW, None);
+        self.sources_changed();
+        self.peer.manifest_changed(&self.manifest_of());
+        Ok(())
+    }
+
+    /// `sources/*` of the calendars view (UnifyTerm 0.21).
+    fn sources_asked(&self, method: &str, params: &Value) -> Result<Value> {
+        let words = self.words;
+        let asked = Asked::read(params)?;
+        if asked.view != CALS {
+            bail!("no sources view {:?}", asked.view);
+        }
+        match method {
+            "sources/list" => Ok(sources::listed(&self.entries())),
+            "sources/add" => self.add_from_sources(&asked),
+            "sources/update" => {
+                let id = asked.id()?;
+                let color = asked.text("color").to_owned();
+                if !COLORS.contains(&color.as_str()) {
+                    bail!("{}", words.no_such_color);
+                }
+                {
+                    let mut cals = self.cals();
+                    let cal = cals
+                        .iter_mut()
+                        .find(|cal| cache_name(&cal.name) == id)
+                        .ok_or_else(|| self.gone())?;
+                    if !cal.added {
+                        bail!("{}", words.in_settings_only);
+                    }
+                    cal.color = color;
+                }
+                self.save_added()?;
+                self.peer.changed(VIEW, None);
+                self.sources_changed();
+                Ok(json!({"note": words.recolored}))
+            }
+            "sources/remove" => {
+                let id = asked.id()?;
+                let name = self
+                    .cals()
+                    .iter()
+                    .find(|cal| cache_name(&cal.name) == id)
+                    .map(|cal| cal.name.clone())
+                    .ok_or_else(|| self.gone())?;
+                self.remove_cal(&name, false)?;
+                Ok(json!({"note": words.removed}))
+            }
+            other => bail!("no method {other:?}"),
+        }
+    }
+
+    /// `sources/add`: UnifyTerm keeps the link as a secret already. It is read first: a link
+    /// that cannot be read, or reads no ICS file, is refused (and UnifyTerm deletes it).
+    fn add_from_sources(&self, asked: &Asked) -> Result<Value> {
+        let words = self.words;
+        let name = one_line(asked.text("name"));
+        if name.is_empty() {
+            bail!("{}", words.name_needed);
+        }
+        if self.cals().iter().any(|cal| cal.name == name) {
+            bail!("{}", words.taken);
+        }
+        let Some(FieldValue::Secret(secret)) = asked.fields.get("url") else {
+            bail!("the link is not a secret: UnifyTerm keeps it");
+        };
+        let url = self
+            .peer
+            .secret(secret, SECRET_WITHIN)?
+            .context(words.not_a_calendar_address)?;
+        let url = web_address(&url).context(words.not_a_calendar_address)?;
+        let fetcher = self
+            .quick
+            .as_ref()
+            .map_err(|why| anyhow::anyhow!("{why}"))?;
+        let (text, marks) = match fetcher.get(&url, &Marks::default())? {
+            Got::New { body, marks } => (String::from_utf8_lossy(&body).into_owned(), marks),
+            Got::Same => bail!("{}", words.not_an_ics_file),
+        };
+        if !text.contains("BEGIN:VCALENDAR") {
+            bail!("{}", words.not_an_ics_file);
+        }
+        let count = self.cals().len();
+        let color = color_or(Some(asked.text("color")), count);
+        {
+            let mut cals = self.cals();
+            cals.push(Cal {
+                name: name.clone(),
+                color,
+                url: None,
+                added: true,
+                secret: Some(secret.clone()),
+            });
+            self.keep_file(&name, &text, &marks);
+            self.loaded().insert(
+                name.clone(),
+                Loaded {
+                    calendar: ical::parse(&text),
+                    marks,
+                },
+            );
+        }
+        if let Err(error) = self.save_added() {
+            self.cals().retain(|cal| cal.name != name);
+            self.loaded().remove(&name);
+            return Err(error);
+        }
+        // Its read just now is its last: no failure from before shows.
+        self.failed().remove(&name);
+        self.peer.changed(VIEW, None);
+        self.sources_changed();
+        // Its filter now (UnifyTerm 0.20).
+        self.peer.manifest_changed(&self.manifest_of());
+        Ok(json!({"id": cache_name(&name), "note": words.added_read}))
+    }
+
+    /// Every calendar as the sources view shows it: its name and color (and, added here, its
+    /// link's secret), where it is from, how its last read went, when, how many events.
+    fn entries(&self) -> Vec<Entry> {
+        let words = self.words;
+        let cals = self.cals().clone();
+        let failed = self.failed().clone();
+        let loaded = self.loaded();
+        cals.iter()
+            .map(|cal| {
+                let kept = loaded.get(&cal.name);
+                let state = match (failed.get(&cal.name), kept) {
+                    (Some(why), _) => (ut_plugin_kit::text::shortened(why, 200), "wrong"),
+                    (None, Some(_)) => (words.state_fine.to_owned(), "fine"),
+                    (None, None) => (words.state_waiting.to_owned(), "waiting"),
+                };
+                let mut fields = vec![
+                    ("name".to_owned(), FieldValue::Text(cal.name.clone())),
+                    ("color".to_owned(), FieldValue::Text(cal.color.clone())),
+                ];
+                // The settings' link is in the settings: not given out.
+                if cal.added {
+                    fields.push(("url".to_owned(), FieldValue::Secret(cal.secret_name())));
+                }
+                let read = self.folder.as_ref().and_then(|dir| {
+                    let marks = dir
+                        .join("cache")
+                        .join(cache_name(&cal.name))
+                        .with_extension("json");
+                    let at = std::fs::metadata(marks)
+                        .and_then(|meta| meta.modified())
+                        .ok()?;
+                    let since = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+                    i64::try_from(since.as_millis()).ok()
+                });
+                Entry {
+                    id: cache_name(&cal.name),
+                    fields,
+                    from: if cal.added {
+                        sources::From::Here
+                    } else {
+                        sources::From::Settings
+                    },
+                    state: Some(state),
+                    read,
+                    count: kept
+                        .map(|kept| u64::try_from(kept.calendar.events.len()).unwrap_or(u64::MAX)),
+                }
+            })
+            .collect()
     }
 
     fn save_added(&self) -> Result<()> {
@@ -465,8 +699,8 @@ impl Ics {
             Some(url) => url.clone(),
             None => self
                 .peer
-                .secret(&format!("url:{}", cal.name), SECRET_WITHIN)?
-                .with_context(|| format!("no link kept for {:?}", cal.name))?,
+                .secret(&cal.secret_name(), SECRET_WITHIN)?
+                .with_context(|| self.words.no_link_kept.replace("{name}", &cal.name))?,
         };
         web_address(&url).context(self.words.not_a_calendar_address)
     }
@@ -503,14 +737,20 @@ impl Ics {
             match got {
                 // Nothing new: the copy kept is as fresh as a read now (its marks written again,
                 // so a run for tools knows).
-                Ok(Got::Same) => self.keep_marks(&name),
+                Ok(Got::Same) => {
+                    self.failed().remove(&name);
+                    self.keep_marks(&name);
+                }
                 Ok(Got::New { body, marks }) => {
                     let text = String::from_utf8_lossy(&body).into_owned();
                     if !text.contains("BEGIN:VCALENDAR") {
                         failed += 1;
-                        first.get_or_insert(format!("{name}: not an ICS file"));
+                        let why = self.words.not_an_ics_file;
+                        first.get_or_insert(format!("{name}: {why}"));
+                        self.failed().insert(name, why.to_owned());
                         continue;
                     }
+                    self.failed().remove(&name);
                     let calendar = ical::parse(&text);
                     for problem in &calendar.problems {
                         self.peer.notify(
@@ -531,6 +771,7 @@ impl Ics {
                 Err(error) => {
                     failed += 1;
                     first.get_or_insert(format!("{name}: {error:#}"));
+                    self.failed().insert(name, format!("{error:#}"));
                 }
             }
         }
@@ -602,6 +843,7 @@ impl Ics {
                 }
                 let (failed, first) = self.read_all(false);
                 self.peer.changed(VIEW, None);
+                self.sources_changed();
                 if failed == 0 {
                     let now = chrono::Local::now().format("%H:%M");
                     self.peer
@@ -689,6 +931,9 @@ impl rpc::Plugin for Ics {
             "events/list" => Ok(self.list(params)?),
             "action/run" => Ok(self.action(params)?),
             "tool/call" => Ok(tools::call(self, params)),
+            method @ ("sources/list" | "sources/add" | "sources/update" | "sources/remove") => {
+                Ok(self.sources_asked(method, params)?)
+            }
             other => Err(Refusal::no_method(other)),
         }
     }

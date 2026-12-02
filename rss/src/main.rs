@@ -23,12 +23,15 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::http::{Fetcher, Got, Marks};
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
+use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::one_line;
 
 use crate::feeds::{Article, Feeds, Read, Source};
 use crate::words::Words;
 
 pub const VIEW: &str = "articles";
+/// The feeds themselves, as UnifyTerm 0.21's sources view.
+pub const SOURCES: &str = "feeds";
 /// How long one feed's fetch may take in the background.
 const FETCH_WITHIN: Duration = Duration::from_secs(20);
 /// How long a feed's fetch may take while UnifyTerm waits (8 seconds, less the parsing).
@@ -108,6 +111,11 @@ pub struct Rss {
     /// UnifyTerm takes `manifest/changed` (0.20): a feed added or removed changes its filters, and
     /// `x`, at once. Older ones read them again only when they start the plugin.
     live_manifest: bool,
+    /// UnifyTerm draws components (0.21): the articles as a list and an article, and the feeds as
+    /// a sources view of their own.
+    components: bool,
+    /// Why each feed's last read failed, by address (none: it went well).
+    failed: Mutex<std::collections::HashMap<String, String>>,
     wake: Mutex<Option<Sender<()>>>,
     /// When a run for tools last read the feeds itself.
     pub fetched_at: Mutex<Option<std::time::Instant>>,
@@ -168,6 +176,8 @@ impl Rss {
             adder: fetcher(ADD_WITHIN),
             act_within: hello.action_within(),
             live_manifest: hello.host_at_least(0, 20),
+            components: hello.host_at_least(0, 21),
+            failed: Mutex::new(std::collections::HashMap::new()),
             wake: Mutex::new(None),
             fetched_at: Mutex::new(None),
         }
@@ -202,30 +212,49 @@ impl Rss {
             .filter(|(source, _)| source.added)
             .map(|(_, name)| name.as_str())
             .collect();
+        // The fields of a feed: the add form's, and (UnifyTerm 0.21) the sources view's.
+        let fields = json!([
+            {"id": "url", "label": words.url, "kind": "text", "required": true, "hint": words.url_hint},
+            {"id": "name", "label": words.name, "kind": "text", "hint": words.name_hint}
+        ]);
+        // The articles' actions stand on the articles only: the sources view has its own keys.
         let mut actions = vec![
-            json!({"id": "open", "title": words.open, "key": "o", "on": "item"}),
-            json!({"id": "toggle_read", "title": words.toggle_read, "key": "m", "on": "item"}),
-            json!({"id": "star", "title": words.star, "key": "s", "on": "item"}),
-            json!({"id": "read_all", "title": words.read_all, "key": "A", "on": "view",
+            json!({"id": "open", "title": words.open, "key": "o", "on": "item", "views": [VIEW]}),
+            json!({"id": "toggle_read", "title": words.toggle_read, "key": "m", "on": "item", "views": [VIEW]}),
+            json!({"id": "star", "title": words.star, "key": "s", "on": "item", "views": [VIEW]}),
+            json!({"id": "read_all", "title": words.read_all, "key": "A", "on": "view", "views": [VIEW],
                    "confirm": words.read_all_confirm}),
             json!({"id": "refresh", "title": words.refresh, "key": "R", "on": "view"}),
-            json!({"id": "add", "title": words.add, "key": "a", "on": "view", "input": {"form": {
-            "title": words.add_title, "submit": words.add_submit, "fields": [
-                {"id": "url", "label": words.url, "kind": "text", "required": true, "hint": words.url_hint},
-                {"id": "name", "label": words.name, "kind": "text", "hint": words.name_hint}
-            ]}}}),
+            // While reading, `a` adds one at once (0.20.2: in any part of the view).
+            json!({"id": "add", "title": words.add, "key": "a", "on": "view", "views": [VIEW],
+                   "input": {"form": {"title": words.add_title, "submit": words.add_submit, "fields": fields}}}),
         ];
-        // A choice with nothing to choose is refused by UnifyTerm: offered only when there is
-        // one to remove.
-        if let Some(first) = added.first() {
-            actions.push(
-                json!({"id": "remove", "title": words.remove, "key": "x", "on": "view",
-                "confirm": words.remove_confirm, "input": {"form": {
-                    "title": words.remove_title, "submit": words.remove, "fields": [
-                        {"id": "name", "label": words.name, "kind": "choice", "choices": added,
-                         "value": first, "required": true}
-                    ]}}}),
+        let mut articles = json!({"id": VIEW, "kind": "inbox", "title": words.view, "filters": filters,
+                                  "keys": ["ctrl-alt-r"]});
+        let mut views = Vec::new();
+        if self.components {
+            // A list and an article: no writing part (rss writes nothing).
+            articles["components"] = json!([{"type": "list"}, {"type": "detail"}]);
+            views.push(articles);
+            // The feeds themselves: shown, added, renamed, removed by UnifyTerm's own keys.
+            views.push(
+                json!({"id": SOURCES, "kind": "sources", "title": words.sources_view,
+                              "components": [sources::component(&fields, &["name"])]}),
             );
+        } else {
+            views.push(articles);
+            // A choice with nothing to choose is refused by UnifyTerm: offered only when there
+            // is one to remove.
+            if let Some(first) = added.first() {
+                actions.push(
+                    json!({"id": "remove", "title": words.remove, "key": "x", "on": "view", "views": [VIEW],
+                    "confirm": words.remove_confirm, "input": {"form": {
+                        "title": words.remove_title, "submit": words.remove, "fields": [
+                            {"id": "name", "label": words.name, "kind": "choice", "choices": added,
+                             "value": first, "required": true}
+                        ]}}}),
+                );
+            }
         }
         json!({
             "protocol": rpc::PROTOCOL,
@@ -234,9 +263,7 @@ impl Rss {
             "version": env!("CARGO_PKG_VERSION"),
             "icon": "R",
             "accent": "yellow",
-            "views": [
-                {"id": VIEW, "kind": "inbox", "title": words.view, "filters": filters, "keys": ["ctrl-alt-r"]}
-            ],
+            "views": views,
             "actions": actions,
             "tools": tools::offered(),
         })
@@ -535,7 +562,7 @@ impl Rss {
                             marks,
                         });
                     }
-                    Err(error) => why = format!("{candidate}: {error:#}"),
+                    Err(error) => why = format!("{candidate}: {}: {error}", words.no_feed_here),
                 },
                 Ok(Got::Same) => why = format!("{candidate}: {}", words.not_a_feed),
                 Err(error) => why = format!("{candidate}: {error:#}"),
@@ -548,20 +575,25 @@ impl Rss {
         bail!("{} ({why})", words.found_none_read)
     }
 
-    /// `add`: the form's address read (a page's own feed found), kept with what it has, listed
-    /// after the others. Nothing is kept when it fails.
+    /// `add`: the form's fields, as `add_feed` takes them.
     fn add(&self, params: &Value) -> Result<Value> {
-        let words = self.words;
         let field = |id: &str| {
             params
                 .pointer(&format!("/form/{id}"))
                 .and_then(Value::as_str)
-                .map(str::trim)
                 .unwrap_or_default()
                 .to_owned()
         };
-        let url = field("url");
-        let name = one_line(&field("name"));
+        let (_, note) = self.add_feed(&field("url"), &field("name"))?;
+        Ok(json!({"note": note}))
+    }
+
+    /// The address read (a page's own feed found), kept with what it has, listed after the
+    /// others: its id and the note to show. Nothing is kept when it fails.
+    fn add_feed(&self, url: &str, name: &str) -> Result<(String, String)> {
+        let words = self.words;
+        let url = url.trim().to_owned();
+        let name = one_line(name.trim());
         if !feeds::is_web(&url) {
             bail!("{}", words.not_web);
         }
@@ -582,6 +614,7 @@ impl Rss {
             let mut feeds = self.feeds();
             let kept = feeds.entry(found.url.clone()).or_default();
             kept.marks = found.marks;
+            kept.read = Some(chrono::Utc::now().timestamp_millis());
             feeds::merge(kept, found.title, found.articles, self.settings.keep);
             let source = Source {
                 url: found.url.clone(),
@@ -607,6 +640,8 @@ impl Rss {
             self.save_feeds(&feeds);
             shown
         };
+        // Its read just now is its last: no failure from before shows.
+        self.failed().remove(&found.url);
         let (count, unread) = {
             let marks = self.read();
             let (count, unread) = self.feeds().get(&found.url).map_or((0, 0), |kept| {
@@ -621,6 +656,7 @@ impl Rss {
             (count, unread)
         };
         self.peer.changed(VIEW, None);
+        self.sources_changed();
         // A round tells the status line (it may have said there were no feeds).
         self.wake();
         let mut note = words
@@ -636,17 +672,21 @@ impl Rss {
         if !self.live_manifest {
             note.push_str(words.filter_later);
         }
-        Ok(json!({"note": note}))
+        Ok((source_id(&found.url), note))
     }
 
-    /// `remove`: a feed added in the window, its articles and their marks with it.
+    /// `remove`: the form's choice, as `remove_named` takes it.
     fn remove(&self, params: &Value) -> Result<Value> {
-        let words = self.words;
         let name = params
             .pointer("/form/name")
             .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+            .unwrap_or_default();
+        Ok(json!({"note": self.remove_named(name)?}))
+    }
+
+    /// A feed added in the window let go, its articles and their marks with it: the note.
+    fn remove_named(&self, name: &str) -> Result<String> {
+        let words = self.words;
         {
             let mut list = self.list();
             let at = list
@@ -654,7 +694,7 @@ impl Rss {
                 .iter()
                 .position(|listed| *listed == name)
                 .filter(|&at| list.sources[at].added)
-                .with_context(|| words.not_added.replace("{name}", &name))?;
+                .with_context(|| words.not_added.replace("{name}", name))?;
             let source = list.sources.remove(at);
             let named = list.names.remove(at);
             // Kept apart first: a feed that could not be let go there stays listed here.
@@ -667,16 +707,20 @@ impl Rss {
             let mut feeds = self.feeds();
             feeds.remove(&source.url);
             self.save_feeds(&feeds);
+            drop(feeds);
+            drop(list);
+            self.failed().remove(&source.url);
         }
         self.forget_gone();
         self.peer.changed(VIEW, None);
+        self.sources_changed();
         self.peer.manifest_changed(&self.manifest_of());
         let later = if self.live_manifest {
             ""
         } else {
             words.filter_later_gone
         };
-        Ok(json!({"note": format!("{}{later}", words.removed.replace("{name}", &name))}))
+        Ok(format!("{}{later}", words.removed.replace("{name}", name)))
     }
 
     /// Lists the feeds added in the window as `added.json` has them now (another run of this
@@ -715,6 +759,138 @@ impl Rss {
             }
         }
         *list = fresh;
+    }
+
+    fn failed(&self) -> MutexGuard<'_, std::collections::HashMap<String, String>> {
+        self.failed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tells UnifyTerm 0.21 the sources view is to be read again: a feed added, removed, renamed
+    /// or read.
+    fn sources_changed(&self) {
+        if self.components {
+            self.peer.changed(SOURCES, None);
+        }
+    }
+
+    /// `sources/*` of the feeds view (UnifyTerm 0.21).
+    fn sources_asked(&self, method: &str, params: &Value) -> Result<Value> {
+        let asked = Asked::read(params)?;
+        if asked.view != SOURCES {
+            bail!("no sources view {:?}", asked.view);
+        }
+        match method {
+            "sources/list" => Ok(sources::listed(&self.entries())),
+            "sources/add" => {
+                let (id, note) = self.add_feed(asked.text("url"), asked.text("name"))?;
+                Ok(json!({"id": id, "note": note}))
+            }
+            "sources/update" => Ok(json!({"note": self.rename(asked.id()?, asked.text("name"))?})),
+            "sources/remove" => {
+                let name = self.name_by_id(asked.id()?)?;
+                Ok(json!({"note": self.remove_named(&name)?}))
+            }
+            other => bail!("no method {other:?}"),
+        }
+    }
+
+    /// Every feed as the sources view shows it: its address and name, where it is from, how its
+    /// last read went, when, and how many articles are kept.
+    fn entries(&self) -> Vec<Entry> {
+        let words = self.words;
+        let list = self.list().clone();
+        let failed = self.failed().clone();
+        let feeds = self.feeds();
+        list.sources
+            .iter()
+            .zip(&list.names)
+            .map(|(source, name)| {
+                let kept = feeds.get(&source.url);
+                let state = match (failed.get(&source.url), kept) {
+                    (Some(why), _) => (ut_plugin_kit::text::shortened(why, 200), "wrong"),
+                    (None, Some(_)) => (words.state_fine.to_owned(), "fine"),
+                    (None, None) => (words.state_waiting.to_owned(), "waiting"),
+                };
+                Entry {
+                    id: source_id(&source.url),
+                    fields: vec![
+                        ("url".to_owned(), FieldValue::Text(source.url.clone())),
+                        ("name".to_owned(), FieldValue::Text(name.clone())),
+                    ],
+                    from: if source.added {
+                        sources::From::Here
+                    } else {
+                        sources::From::Settings
+                    },
+                    state: Some(state),
+                    read: kept.and_then(|kept| kept.read),
+                    count: kept.map(|kept| u64::try_from(kept.articles.len()).unwrap_or(u64::MAX)),
+                }
+            })
+            .collect()
+    }
+
+    /// The name of the feed whose id is `id`.
+    fn name_by_id(&self, id: &str) -> Result<String> {
+        let list = self.list();
+        list.sources
+            .iter()
+            .position(|source| source_id(&source.url) == id)
+            .map(|at| list.names[at].clone())
+            .ok_or_else(|| self.gone())
+    }
+
+    /// The refusal when the entry asked for is gone (removed since it was listed): the list
+    /// is read again, so the person sees what is there.
+    fn gone(&self) -> anyhow::Error {
+        self.sources_changed();
+        anyhow::anyhow!("{}", self.words.gone)
+    }
+
+    /// A feed added here given another name (none: its own title): the note.
+    fn rename(&self, id: &str, name: &str) -> Result<String> {
+        let words = self.words;
+        let name = one_line(name.trim());
+        let shown = {
+            let mut list = self.list();
+            let at = list
+                .sources
+                .iter()
+                .position(|source| source_id(&source.url) == id)
+                .ok_or_else(|| self.gone())?;
+            if !list.sources[at].added {
+                bail!("{}", words.in_settings_only);
+            }
+            let others: Vec<String> = words
+                .filters
+                .iter()
+                .map(|&word| word.to_owned())
+                .chain(
+                    list.names
+                        .iter()
+                        .enumerate()
+                        .filter(|(index, _)| *index != at)
+                        .map(|(_, named)| named.clone()),
+                )
+                .collect();
+            if !name.is_empty() && others.contains(&name) {
+                bail!("{}", words.name_taken.replace("{name}", &name));
+            }
+            let before = (list.sources[at].clone(), list.names[at].clone());
+            list.sources[at].name = (!name.is_empty()).then(|| name.clone());
+            let shown = name_for(&list.sources[at], &self.feeds(), &others);
+            list.names[at].clone_from(&shown);
+            if let Err(error) = self.save_added(&list) {
+                (list.sources[at], list.names[at]) = before;
+                return Err(error);
+            }
+            shown
+        };
+        self.peer.changed(VIEW, None);
+        self.sources_changed();
+        // Its filter's new name (0.20).
+        self.peer.manifest_changed(&self.manifest_of());
+        Ok(words.renamed.replace("{name}", &shown))
     }
 
     /// Drops the marks (read, starred) of articles no longer kept, and tells the count.
@@ -795,6 +971,7 @@ impl Rss {
                 })
                 .collect()
         };
+        let words = self.words;
         let threads: Vec<_> = marks
             .into_iter()
             .map(|(url, before)| {
@@ -804,7 +981,8 @@ impl Rss {
                     let got = fetcher.get(&url, &before).and_then(|got| match got {
                         Got::Same => Ok(None),
                         Got::New { body, marks } => {
-                            let (title, articles) = feeds::parse(&url, &body, now)?;
+                            let (title, articles) = feeds::parse(&url, &body, now)
+                                .map_err(|why| anyhow::anyhow!("{}: {why}", words.no_feed_here))?;
                             Ok(Some((title, articles, marks)))
                         }
                     });
@@ -846,6 +1024,9 @@ impl Rss {
         let fetched = self.fetch_all(false);
         let mut failed: Vec<String> = Vec::new();
         let mut new: Vec<String> = Vec::new();
+        // Each feed's last read: why it failed, or none.
+        let mut how: Vec<(String, Option<String>)> = Vec::new();
+        let now = chrono::Utc::now().timestamp_millis();
         {
             // The list held too: a feed added or removed meanwhile is kept, or let go, whole.
             let list = self.list();
@@ -860,21 +1041,41 @@ impl Rss {
                         let first = !feeds.contains_key(&url);
                         let kept = feeds.entry(url.clone()).or_default();
                         kept.marks = marks;
+                        kept.read = Some(now);
+                        how.push((url.clone(), None));
                         let added = feeds::merge(kept, title, articles, self.settings.keep);
                         // A feed's first articles are what it has, not news.
                         if !first {
                             new.extend(added);
                         }
                     }
-                    Ok(None) => {}
-                    Err(error) => failed.push(format!("{url}: {error:#}")),
+                    Ok(None) => {
+                        if let Some(kept) = feeds.get_mut(&url) {
+                            kept.read = Some(now);
+                        }
+                        how.push((url, None));
+                    }
+                    Err(error) => {
+                        failed.push(format!("{url}: {error:#}"));
+                        how.push((url, Some(format!("{error:#}"))));
+                    }
                 }
             }
             feeds.retain(|url, _| list.sources.iter().any(|source| &source.url == url));
             self.save_feeds(&feeds);
         }
+        {
+            let mut why = self.failed();
+            for (url, failure) in how {
+                match failure {
+                    Some(failure) => why.insert(url, failure),
+                    None => why.remove(&url),
+                };
+            }
+        }
         self.forget_gone();
         self.peer.changed(VIEW, None);
+        self.sources_changed();
         self.tell(&new);
         if failed.is_empty() {
             let now = chrono::Local::now().format("%H:%M");
@@ -967,6 +1168,9 @@ impl rpc::Plugin for Rss {
             "thread/get" => Ok(self.thread(params)?),
             "action/run" => Ok(self.action(params)?),
             "tool/call" => Ok(tools::call(self, params)),
+            method @ ("sources/list" | "sources/add" | "sources/update" | "sources/remove") => {
+                Ok(self.sources_asked(method, params)?)
+            }
             "file/get" => Err(Refusal::new(rpc::FAILED, "this version shows no files")),
             other => Err(Refusal::no_method(other)),
         }
@@ -987,6 +1191,11 @@ impl rpc::Plugin for Rss {
 
 fn main() {
     rpc::serve("rss", Rss::greeted);
+}
+
+/// A feed's id in the sources view: steady across runs, from its address.
+fn source_id(url: &str) -> String {
+    feeds::id_of(url, "")
 }
 
 #[cfg(test)]

@@ -58,7 +58,7 @@ UnifyTerm's `[plugins.rss] proxy` (`http://…` or `socks5://…`) is the way ou
 | `A` Mark all read | Every article read, after you confirm. |
 | `R` Refresh | Fetches the feeds now. |
 | `a` Add a feed | A form: the address (a feed's, or a site's page) and a name (may be left empty: the feed's own title). The address is read first; a page's own feed is found in it (its `<link rel="alternate">`). It is added only if it is a feed and not one already there, and its articles show at once. |
-| `x` Remove a feed | A choice of the feeds added with `a`, after you confirm: its articles and what was read and starred of them go too. A feed in the settings is removed there. |
+| `x` Remove a feed | A choice of the feeds added with `a`, after you confirm: its articles and what was read and starred of them go too. A feed in the settings is removed there. With UnifyTerm 0.21 or later, removing is done in the Sources view instead. |
 | Tab-row count | The number of unread articles. |
 | A line at the foot | Each new article; more than 5 in a round are told in one line. A feed's articles when it is first fetched are not news. |
 | The status line | "Synced 10:42"; or how many feeds could not be read, and the first reason. |
@@ -67,6 +67,18 @@ Each feed is fetched on a thread of its own, asking only for what changed (`If-N
 `If-Modified-Since`), at most 8 MiB, within 20 seconds. The articles are kept in the plugin's
 folder (`feeds.json`), what you did to them apart (`marks.json`), so the list shows at once when
 UnifyTerm starts again.
+
+## The Sources view (UnifyTerm 0.21)
+
+With UnifyTerm 0.21 or later the plugin has a second view, **Sources**: every feed in a table, with
+its address, its name, where it is from (the settings, or added here), how its last read went, when,
+and how many articles are kept. UnifyTerm's own keys there: `a` adds one (the same form, read
+first), `e` renames one added here, `x` removes one added here (asked first). A feed in the
+settings is read only there. The articles view keeps `a`, to add a feed while reading; removing and
+renaming are in Sources. The articles view has no writing part: rss writes nothing.
+
+With an older UnifyTerm there is no Sources view: `a` and `x` stand in the articles view, as
+below.
 
 ## Feeds added in the window
 
@@ -79,7 +91,8 @@ feed the settings name too is the settings'.
 - Refused, with why, and nothing kept: no web address; a feed already there (in the settings, or
   added here); a name already taken; a page that names no feed; an address that cannot be read.
 - A feed added shows in Unread and All at once. With UnifyTerm 0.20 or later its own filter shows
-  at once too, and `x` once there is a feed to remove (the plugin sends `manifest/changed`). An
+  at once too (the plugin sends `manifest/changed`), and with 0.20 `x` once there is a feed to
+  remove. An
   older UnifyTerm reads a plugin's filters and actions only when it starts the plugin: there they
   show from the next start.
 
@@ -104,5 +117,6 @@ an article, so nothing in one reads as a line of the tool's own.
 
 ## Tests
 
-`cargo test -p unifyterm-rss` runs the plugin as UnifyTerm 0.14 runs it (UnifyTerm's own client),
-with its feeds served by a small web server of the tests' own.
+`cargo test -p unifyterm-rss` runs the plugin as UnifyTerm 0.14, 0.20 and 0.21 run it (UnifyTerm's
+own client, `unifyterm-plugin` at the tag `v0.21.0`), with its feeds served by a small web server
+of the tests' own.

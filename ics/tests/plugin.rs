@@ -9,13 +9,17 @@ use std::time::{Duration, Instant};
 
 use chrono::{Datelike as _, Local, NaiveDate, TimeZone as _};
 use serde_json::{Value, json};
-use unifyterm_plugin::client::Client;
+use unifyterm_plugin::client::{Client, Refused};
 use unifyterm_plugin::host::Host;
+use unifyterm_plugin::manifest::FieldKind;
 use unifyterm_plugin::types::{
     ActionRunParams, Answer, Event, EventsListParams, FormValue, HostInfo, InitializeParams,
-    StartedFor, Tone, ToolCallParams,
+    Source, SourceAddParams, SourceFrom, SourceRemoveParams, SourceUpdateParams, SourceValue,
+    SourcesListParams, StartedFor, Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, ListEvents, Notice, RunAction};
+use unifyterm_plugin::wire::{
+    AddSource, CallTool, ListEvents, ListSources, Notice, RemoveSource, RunAction, UpdateSource,
+};
 use unifyterm_secrets::{FILE, Keeper, Key};
 
 const WAIT: Duration = Duration::from_secs(15);
@@ -181,12 +185,30 @@ impl Fixture {
                "email": "Me@Example.com", "poll_seconds": 1})
     }
 
+    fn set_secret(&self, name: &str, value: &str) {
+        Self::keeper_in(self.folder.path())
+            .open()
+            .expect("open")
+            .set("plugin:ics", name, value)
+            .expect("kept");
+    }
+
     fn start_with(&self, settings: &Value, started_for: StartedFor) -> (Client, Vec<String>) {
+        self.start_at(settings, started_for, "0.14.0")
+    }
+
+    /// Started by UnifyTerm `version` (0.21 draws the calendars view).
+    fn start_at(
+        &self,
+        settings: &Value,
+        started_for: StartedFor,
+        version: &str,
+    ) -> (Client, Vec<String>) {
         let params = InitializeParams {
             protocol: unifyterm_plugin::PROTOCOL,
             host: HostInfo {
                 name: "UnifyTerm".into(),
-                version: "0.14.0".into(),
+                version: version.into(),
                 os: std::env::consts::OS.into(),
             },
             data_dir: self.folder.path().join("data"),
@@ -278,6 +300,10 @@ fn a_week_holds_the_repeats_the_answers_and_the_whole_days() {
     let mut client = fixture.start();
     let manifest = client.manifest.clone();
     assert_eq!(manifest.views[0].filters, ["Work"]);
+    assert!(
+        manifest.views.len() == 1 && manifest.views[0].components.is_empty(),
+        "before 0.21: no components, no calendars view"
+    );
     let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
@@ -453,7 +479,7 @@ fn what_was_read_shows_at_once_when_the_calendar_cannot_be_read() {
     let notices = notices_until(&mut client, |n| {
         statuses(n, Tone::Wrong)
             .iter()
-            .any(|s| s.contains("not an ICS file"))
+            .any(|s| s.contains("Work: That link reads no ICS calendar"))
     });
     assert_ne!(notices, [] as [unifyterm_plugin::wire::Notice; 0]);
     client.shutdown();
@@ -719,6 +745,405 @@ fn a_run_for_tools_reads_the_calendars_again_after_a_round() {
     assert!(
         tool(&mut client).contains("Planning"),
         "read again after a round"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_calendar_whose_link_unifyterm_lost_says_what_to_do() {
+    let fixture = Fixture::new();
+    let data = fixture.folder.path().join("data");
+    std::fs::create_dir_all(&data).expect("a folder");
+    std::fs::write(
+        data.join("calendars.json"),
+        r#"[{"name": "Lost", "color": "red"}]"#,
+    )
+    .expect("written");
+    let (mut client, _) = fixture.start_at(&fixture.settings(), StartedFor::Window, "0.21.0");
+    let until = Instant::now() + WAIT;
+    let state = loop {
+        let state = sources(&mut client)
+            .into_iter()
+            .find(|s| s.fields.get("name") == Some(&text("Lost")))
+            .and_then(|s| s.state)
+            .expect("listed, with a state");
+        if state.tone != Tone::Waiting {
+            break state;
+        }
+        assert!(Instant::now() < until, "not read in time");
+        client.notices(Duration::from_millis(200));
+    };
+    assert_eq!(
+        (state.text.as_str(), state.tone),
+        (
+            "UnifyTerm keeps no link for Lost: remove the calendar and add it again",
+            Tone::Wrong
+        )
+    );
+    client.shutdown();
+}
+
+const CALS: &str = "calendars";
+const SOURCE_WAIT: Duration = Duration::from_mins(1);
+
+fn sources(client: &mut Client) -> Vec<Source> {
+    client
+        .call::<ListSources>(&SourcesListParams { view: CALS.into() })
+        .expect("listed")
+        .sources
+}
+
+/// The plugin's reason, as the form shows it.
+fn reason(error: anyhow::Error) -> String {
+    error.downcast::<Refused>().expect("refused").message
+}
+
+fn text(value: &str) -> SourceValue {
+    SourceValue::Text(value.to_owned())
+}
+
+/// `sources/add` with the link kept under `secret` first, as UnifyTerm does (none: no link).
+fn add_source(
+    fixture: &Fixture,
+    client: &mut Client,
+    name: &str,
+    link: Option<(&str, &str)>,
+) -> anyhow::Result<(String, String)> {
+    let mut fields = std::collections::BTreeMap::new();
+    fields.insert("name".to_owned(), text(name));
+    fields.insert("color".to_owned(), text("green"));
+    if let Some((secret, url)) = link {
+        fixture.set_secret(secret, url);
+        fields.insert(
+            "url".to_owned(),
+            SourceValue::Secret {
+                secret: secret.to_owned(),
+            },
+        );
+    }
+    client
+        .call_waiting::<AddSource>(
+            &SourceAddParams {
+                view: CALS.into(),
+                fields,
+            },
+            SOURCE_WAIT,
+        )
+        .map(|added| (added.id, added.note.unwrap_or_default()))
+}
+
+fn recolor(client: &mut Client, id: &str, color: &str) -> anyhow::Result<String> {
+    let mut fields = std::collections::BTreeMap::new();
+    fields.insert("color".to_owned(), text(color));
+    client
+        .call_waiting::<UpdateSource>(
+            &SourceUpdateParams {
+                view: CALS.into(),
+                id: id.into(),
+                fields,
+            },
+            SOURCE_WAIT,
+        )
+        .map(|done| done.note.unwrap_or_default())
+}
+
+fn remove_source(client: &mut Client, id: &str) -> anyhow::Result<String> {
+    client
+        .call_waiting::<RemoveSource>(
+            &SourceRemoveParams {
+                view: CALS.into(),
+                id: id.into(),
+            },
+            SOURCE_WAIT,
+        )
+        .map(|done| done.note.unwrap_or_default())
+}
+
+fn view_changed(notices: &[Notice], view: &str) -> bool {
+    notices
+        .iter()
+        .any(|n| matches!(n, Notice::ViewChanged(changed) if changed.view == view))
+}
+
+fn manifest_changed(notices: &[Notice]) -> bool {
+    notices
+        .iter()
+        .any(|n| matches!(n, Notice::ManifestChanged(_)))
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_21_lists_adds_recolors_and_removes_calendars_in_their_own_view() {
+    let fixture = Fixture::new();
+    fixture
+        .server
+        .set("/page.html", 200, "<html><body>no calendar</body></html>");
+    let mut settings = fixture.settings();
+    settings["poll_seconds"] = json!(3600);
+    let (mut client, left_out) = fixture.start_at(&settings, StartedFor::Window, "0.21.0");
+    assert!(
+        left_out.is_empty(),
+        "UnifyTerm leaves nothing out: {left_out:?}"
+    );
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        clashes,
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
+
+    // A view of their own: name, the link sealed, color; only the color changed in place.
+    let views: Vec<&str> = client
+        .manifest
+        .views
+        .iter()
+        .map(|v| v.id.as_str())
+        .collect();
+    assert_eq!(views, ["calendar", CALS]);
+    let cals = &client.manifest.views[1];
+    assert_eq!(cals.kind, unifyterm_plugin::manifest::ViewKind::Sources);
+    assert_eq!(cals.title, "Calendars");
+    let (fields, editable) = cals.sources().expect("a sources view");
+    let kinds: Vec<(&str, FieldKind, bool)> = fields
+        .iter()
+        .map(|f| (f.id.as_str(), f.kind, f.required))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("name", FieldKind::Text, true),
+            ("url", FieldKind::Secret, true),
+            ("color", FieldKind::Choice, false)
+        ]
+    );
+    assert_eq!(editable, ["color".to_owned()]);
+    let actions: Vec<&str> = client
+        .manifest
+        .actions
+        .iter()
+        .map(|a| a.id.as_str())
+        .collect();
+    assert_eq!(actions, ["refresh", "add"], "removed in the calendars view");
+
+    // The settings' calendar: its link not given out.
+    notices_until(&mut client, synced);
+    let listed = sources(&mut client);
+    assert_eq!(listed.len(), 1);
+    let work = &listed[0];
+    assert_eq!(work.from, SourceFrom::Settings);
+    assert_eq!(work.fields.get("name"), Some(&text("Work")));
+    assert_eq!(work.fields.get("color"), Some(&text("blue")));
+    assert!(
+        !work.fields.contains_key("url"),
+        "the settings' link stays there"
+    );
+    let state = work.state.as_ref().expect("a state");
+    assert_eq!((state.text.as_str(), state.tone), ("Fine", Tone::Fine));
+    assert!(work.read.is_some_and(|read| read > 0));
+    assert_eq!(work.count, Some(3), "three events, a repeat counted once");
+
+    // Refused, each reason as the plugin said it; nothing kept.
+    let link = fixture.server.url("/home.ics");
+    let secret = "source:calendars:0123456789ab:url";
+    let refused = |client: &mut Client, name: &str, url: &str| {
+        reason(add_source(&fixture, client, name, Some((secret, url))).expect_err("refused"))
+    };
+    assert_eq!(refused(&mut client, " ", &link), "Give it a name");
+    assert_eq!(refused(&mut client, "Work", &link), "that name is taken");
+    assert_eq!(
+        refused(&mut client, "Home", "file:///etc/passwd"),
+        "not a calendar address (https://, http:// or webcal://)"
+    );
+    assert_eq!(
+        refused(&mut client, "Home", &fixture.server.url("/page.html")),
+        "That link reads no ICS calendar"
+    );
+    let missing = refused(&mut client, "Home", &fixture.server.url("/none.ics"));
+    assert!(missing.contains("404"), "why: {missing}");
+    assert_eq!(sources(&mut client).len(), 1, "nothing kept");
+
+    // Added: read first, its events and filter there at once.
+    client.notices(Duration::ZERO);
+    let (id, note) =
+        add_source(&fixture, &mut client, "Home", Some((secret, &link))).expect("added");
+    assert_eq!(note, "Added");
+    let said = notices_until(&mut client, |n| {
+        view_changed(n, CALS) && manifest_changed(n)
+    });
+    assert!(view_changed(&said, "calendar"));
+    assert_eq!(client.manifest.views[0].filters, ["Work", "Home"]);
+    assert_eq!(
+        titles(&week(&mut client, Some("Home")).expect("listed")),
+        ["Dinner"]
+    );
+    let actions: Vec<&str> = client
+        .manifest
+        .actions
+        .iter()
+        .map(|a| a.id.as_str())
+        .collect();
+    assert_eq!(actions, ["refresh", "add"], "still no remove action");
+    let home = sources(&mut client).pop().expect("listed last");
+    assert_eq!(home.id, id);
+    assert_eq!(home.from, SourceFrom::Here);
+    assert_eq!(
+        home.fields.get("url"),
+        Some(&SourceValue::Secret {
+            secret: secret.to_owned()
+        }),
+        "the secret's name, never the link"
+    );
+    assert_eq!(
+        (home.fields.get("color"), home.count),
+        (Some(&text("green")), Some(1))
+    );
+    let kept = std::fs::read_to_string(fixture.folder.path().join("data").join("calendars.json"))
+        .expect("kept");
+    assert!(
+        kept.contains(secret) && !kept.contains("127.0.0.1"),
+        "{kept}"
+    );
+
+    // Recolored; a color not offered, a calendar of the settings, refused.
+    assert_eq!(
+        recolor(&mut client, &id, "red").expect("recolored"),
+        "Color changed"
+    );
+    assert_eq!(
+        sources(&mut client)[1].fields.get("color"),
+        Some(&text("red"))
+    );
+    assert_eq!(
+        reason(recolor(&mut client, &id, "pink").expect_err("no such")),
+        "There is no such color"
+    );
+    assert_eq!(
+        reason(recolor(&mut client, &work.id, "red").expect_err("the settings'")),
+        "That calendar is in the settings: change it there"
+    );
+    client.shutdown();
+
+    // Started again: kept under the same secret; one added by the old form keeps its own name.
+    let (mut client, _) = fixture.start_at(&settings, StartedFor::Window, "0.21.0");
+    notices_until(&mut client, synced);
+    assert_eq!(
+        titles(&week(&mut client, Some("Home")).expect("listed")),
+        ["Dinner"]
+    );
+    assert_eq!(
+        sources(&mut client)[1].fields.get("color"),
+        Some(&text("red"))
+    );
+    assert_eq!(
+        add(&mut client, "Old", &link).expect("added").as_deref(),
+        Some("Added; reading it")
+    );
+    // The round the old form wakes ends first: what it says is not taken for what follows.
+    notices_until(&mut client, synced);
+    let old = sources(&mut client).pop().expect("listed last");
+    assert_eq!(
+        old.fields.get("url"),
+        Some(&SourceValue::Secret {
+            secret: "url:Old".into()
+        }),
+        "the old form's secret: named as before"
+    );
+
+    // Removed: not one of the settings; one gone since listed says so and lists again. The
+    // secret is UnifyTerm's to delete (the names in the last list).
+    assert_eq!(
+        reason(remove_source(&mut client, &work.id).expect_err("the settings'")),
+        "Work was not added here (one in the settings is changed there)"
+    );
+    client.notices(Duration::ZERO);
+    assert_eq!(
+        reason(remove_source(&mut client, "0000").expect_err("gone")),
+        "That calendar is gone: the list is read again"
+    );
+    notices_until(&mut client, |n| view_changed(n, CALS));
+    assert_eq!(
+        reason(recolor(&mut client, "0000", "red").expect_err("gone")),
+        "That calendar is gone: the list is read again"
+    );
+    client.notices(Duration::ZERO);
+    assert_eq!(remove_source(&mut client, &id).expect("removed"), "Removed");
+    assert_eq!(
+        remove_source(&mut client, &old.id).expect("removed"),
+        "Removed"
+    );
+    notices_until(&mut client, manifest_changed);
+    client.notices(Duration::from_millis(300));
+    assert_eq!(client.manifest.views[0].filters, ["Work"]);
+    assert!(!titles(&week(&mut client, None).expect("listed")).contains(&"Dinner"));
+    let left: Vec<String> = sources(&mut client).into_iter().map(|s| s.id).collect();
+    assert_eq!(left, std::slice::from_ref(&work.id));
+    assert_eq!(
+        (
+            fixture.secret(secret).as_deref(),
+            fixture.secret("url:Old").as_deref()
+        ),
+        (Some(link.as_str()), Some(link.as_str())),
+        "removed from the view: the plugin leaves the secrets to UnifyTerm"
+    );
+
+    // A read that fails: listed as wrong, with why, in the plugin's words.
+    fixture.server.set("/work.ics", 200, "<html>a page</html>");
+    let refresh = |client: &mut Client| {
+        let _ = client.call_waiting::<RunAction>(
+            &ActionRunParams {
+                action: "refresh".into(),
+                view: "calendar".into(),
+                ..ActionRunParams::default()
+            },
+            SOURCE_WAIT,
+        );
+    };
+    let wrong = |client: &mut Client, why: &str| {
+        let until = Instant::now() + WAIT;
+        loop {
+            let state = sources(client)[0].state.clone().expect("a state");
+            if state.tone == Tone::Wrong && state.text == why {
+                break;
+            }
+            assert!(Instant::now() < until, "not said in time: {state:?}");
+            client.notices(Duration::from_millis(200));
+        }
+    };
+    refresh(&mut client);
+    wrong(&mut client, "That link reads no ICS calendar");
+    fixture.server.set("/work.ics", 500, "down");
+    refresh(&mut client);
+    wrong(&mut client, "the server said 500");
+
+    // One added here that fails, removed, and added again once it reads: no old failure shows.
+    let state_of = |client: &mut Client, id: &str| {
+        sources(client)
+            .into_iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.state)
+            .expect("listed, with a state")
+    };
+    let (id, _) = add_source(&fixture, &mut client, "Home", Some((secret, &link))).expect("added");
+    fixture.server.set("/home.ics", 500, "down");
+    refresh(&mut client);
+    let until = Instant::now() + WAIT;
+    while state_of(&mut client, &id).tone != Tone::Wrong {
+        assert!(Instant::now() < until, "the failure not listed in time");
+        client.notices(Duration::from_millis(200));
+    }
+    remove_source(&mut client, &id).expect("removed");
+    fixture.server.set("/home.ics", 200, &crate::home());
+    let (again, _) =
+        add_source(&fixture, &mut client, "Home", Some((secret, &link))).expect("added again");
+    assert_eq!(again, id, "the same name, the same id");
+    let state = state_of(&mut client, &id);
+    assert_eq!(
+        (state.text.as_str(), state.tone),
+        ("Fine", Tone::Fine),
+        "the add's read is its last"
     );
     client.shutdown();
 }

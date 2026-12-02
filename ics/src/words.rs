@@ -26,6 +26,22 @@ pub struct Words {
     pub untitled: &'static str,
     pub taken: &'static str,
     pub not_a_calendar_address: &'static str,
+    // The sources view (UnifyTerm 0.21).
+    pub calendars_view: &'static str,
+    /// `{name}`.
+    pub not_added: &'static str,
+    pub no_such_color: &'static str,
+    pub in_settings_only: &'static str,
+    pub recolored: &'static str,
+    pub not_an_ics_file: &'static str,
+    pub added_read: &'static str,
+    pub state_fine: &'static str,
+    pub state_waiting: &'static str,
+    /// The entry asked for is no longer there (the list is read again).
+    pub gone: &'static str,
+    pub name_needed: &'static str,
+    /// `{name}`: a calendar added here whose link UnifyTerm does not have.
+    pub no_link_kept: &'static str,
 }
 
 const ZH: Words = Words {
@@ -53,6 +69,18 @@ const ZH: Words = Words {
     untitled: "(无主题)",
     taken: "这个名字已经有了",
     not_a_calendar_address: "不是日历地址（https://、http:// 或 webcal://）",
+    calendars_view: "日历列表",
+    not_added: "「{name}」不是在这里加入的日历（设置里的请改设置）",
+    no_such_color: "没有这个颜色",
+    in_settings_only: "这个日历在设置里：到设置里改",
+    recolored: "已换颜色",
+    not_an_ics_file: "这个链接读到的不是 ICS 日历",
+    added_read: "已加入",
+    state_fine: "正常",
+    state_waiting: "还没读",
+    gone: "这个日历已经不在了：列表已重新读取",
+    name_needed: "要写一个名字",
+    no_link_kept: "UnifyTerm 里没有「{name}」的链接：删掉这个日历，再加入一次",
 };
 
 const EN: Words = Words {
@@ -80,11 +108,48 @@ const EN: Words = Words {
     untitled: "(no title)",
     taken: "that name is taken",
     not_a_calendar_address: "not a calendar address (https://, http:// or webcal://)",
+    calendars_view: "Calendars",
+    not_added: "{name} was not added here (one in the settings is changed there)",
+    no_such_color: "There is no such color",
+    in_settings_only: "That calendar is in the settings: change it there",
+    recolored: "Color changed",
+    not_an_ics_file: "That link reads no ICS calendar",
+    added_read: "Added",
+    state_fine: "Fine",
+    state_waiting: "Not read yet",
+    gone: "That calendar is gone: the list is read again",
+    name_needed: "Give it a name",
+    no_link_kept: "UnifyTerm keeps no link for {name}: remove the calendar and add it again",
 };
 
 impl Words {
     #[must_use]
     pub fn of(chinese: bool) -> &'static Self {
         if chinese { &ZH } else { &EN }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `{…}` marks in a text, in order.
+    fn marks(text: &str) -> Vec<&str> {
+        text.match_indices('{')
+            .filter_map(|(at, _)| text[at..].find('}').map(|end| &text[at..=at + end]))
+            .collect()
+    }
+
+    #[test]
+    fn texts_with_marks_have_the_marks_the_code_replaces() {
+        for words in [&ZH, &EN] {
+            assert_eq!(marks(words.not_added), ["{name}"], "{}", words.not_added);
+            assert_eq!(
+                marks(words.no_link_kept),
+                ["{name}"],
+                "{}",
+                words.no_link_kept
+            );
+        }
     }
 }
