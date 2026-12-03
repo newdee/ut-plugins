@@ -22,6 +22,9 @@ pub struct Words {
     pub signed_out: &'static str,
     /// After the author of a message an agent sent.
     pub by_agent: &'static str,
+    /// An image in a rich-text message (UnifyTerm 0.24 shows its Markdown; Feishu's images need
+    /// a signed-in client).
+    pub image: &'static str,
     /// The tag of a chat with an agent's draft.
     pub draft: &'static str,
     /// The calendar view's title.
@@ -54,6 +57,7 @@ impl Words {
         send_unsure: "发送超时，可能已经发出：先在会话里确认，再决定是否重发",
         signed_out: "飞书没有登录：在终端运行 lark-cli auth login",
         by_agent: "agent 代发",
+        image: "[图片]",
         draft: "草稿",
         calendar: "日程",
         untitled: "(无主题)",
@@ -79,6 +83,7 @@ impl Words {
         send_unsure: "The send timed out and may have gone: look in the chat before sending again",
         signed_out: "Not signed in to Feishu: run lark-cli auth login in a terminal",
         by_agent: "sent by an agent",
+        image: "[image]",
         draft: "draft",
         calendar: "Calendar",
         untitled: "(no title)",

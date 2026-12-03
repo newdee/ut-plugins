@@ -226,6 +226,10 @@ pub struct Msg {
     /// Milliseconds since 1970.
     pub time: i64,
     pub text: String,
+    /// A rich-text message (`post`): its words as lark-cli gives them, which are Markdown (bold,
+    /// italic, strikethrough, links, code with its language), for UnifyTerm 0.24 to show as such
+    /// ([`post_markdown`]). None: any other message, shown as `text`.
+    pub markdown: Option<String>,
 }
 
 /// The chats of `+chat-list`, in its order.
@@ -306,6 +310,7 @@ fn message(row: &Value) -> Option<Msg> {
         .and_then(Value::as_str)
         .and_then(millis)
         .unwrap_or_default();
+    let post = !deleted && row.get("msg_type").and_then(Value::as_str) == Some("post");
     Some(Msg {
         id,
         chat,
@@ -313,6 +318,7 @@ fn message(row: &Value) -> Option<Msg> {
         author,
         author_id,
         time,
+        markdown: post.then(|| text.replace("\r\n", "\n")),
         text: tidy(&text),
     })
 }
@@ -338,6 +344,66 @@ pub fn tidy(text: &str) -> String {
         None => text,
     };
     without_ids(&plain)
+}
+
+/// A rich-text message's Markdown as UnifyTerm 0.24 shows it: a mention (`@Name(ou_…)`) as
+/// `**@Name**`, and an image (`![…](img_…)`, a Feishu key that only a signed-in client can fetch)
+/// as `image`.
+pub fn post_markdown(markdown: &str, image: &str) -> String {
+    bold_mentions(&without_images(markdown, image))
+}
+
+/// Each `![…](img_…)` as `image`.
+fn without_images(text: &str, image: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("![") {
+        let after = &rest[at..];
+        let marker = after.find("](img_").and_then(|close| {
+            after[close..]
+                .find(')')
+                .map(|end| close + end + 1)
+                .filter(|_| !after[..close].contains('\n'))
+        });
+        if let Some(end) = marker {
+            kept.push_str(&rest[..at]);
+            kept.push_str(image);
+            rest = &after[end..];
+        } else {
+            kept.push_str(&rest[..at + 2]);
+            rest = &rest[at + 2..];
+        }
+    }
+    kept.push_str(rest);
+    kept
+}
+
+/// Each `@Name(ou_…)` as `**@Name**` (the name from the `@` before the id, on its line).
+fn bold_mentions(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("(ou_") {
+        let after = &rest[at + 1..];
+        let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+        let name_at = rest[..at]
+            .rfind('@')
+            .filter(|&name_at| !rest[name_at..at].contains('\n') && at > name_at + 1);
+        match (end, name_at) {
+            (Some(end), Some(name_at)) if after[end..].starts_with(')') => {
+                kept.push_str(&rest[..name_at]);
+                kept.push_str("**");
+                kept.push_str(rest[name_at..at].trim_end());
+                kept.push_str("**");
+                rest = &after[end + 1..];
+            }
+            _ => {
+                kept.push_str(&rest[..=at]);
+                rest = &rest[at + 1..];
+            }
+        }
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// The text without the `(ou_…)` after a mentioned name.
@@ -505,6 +571,45 @@ mod tests {
             "<card title=\"broken",
             "no end of the title: as it is"
         );
+    }
+
+    #[test]
+    fn a_rich_text_message_is_markdown_with_mentions_bold_and_images_named() {
+        assert_eq!(
+            post_markdown("@A(ou_1) and @B(ou_2).", "[图片]"),
+            "**@A** and **@B**."
+        );
+        assert_eq!(
+            post_markdown(
+                "see ![Image](img_v3_ab) and ![x](https://e.com/p.png)",
+                "[图片]"
+            ),
+            "see [图片] and ![x](https://e.com/p.png)",
+            "a Feishu key named; a web image left to UnifyTerm"
+        );
+        assert_eq!(
+            post_markdown("```rust\nfn main() {}\n```\n~~old~~ *new*", "[图片]"),
+            "```rust\nfn main() {}\n```\n~~old~~ *new*",
+            "what is already Markdown stays as it is"
+        );
+        assert_eq!(
+            post_markdown("a (ou_1) b, @\n(ou_2), ![no end](img_x", "[图片]"),
+            "a (ou_1) b, @\n(ou_2), ![no end](img_x",
+            "no name before an id, or a name on another line, or no end: as it is"
+        );
+        assert_eq!(post_markdown("", "[图片]"), "");
+
+        // Only a rich-text message that is still there is Markdown.
+        let read = messages(&json!({"messages": [
+            {"message_id": "om_p", "chat_id": "oc_1", "message_position": "1", "msg_type": "post",
+             "content": "**x**\r\ny"},
+            {"message_id": "om_d", "chat_id": "oc_1", "message_position": "2", "msg_type": "post",
+             "deleted": true, "content": "**gone**"},
+            {"message_id": "om_t", "chat_id": "oc_1", "message_position": "3", "msg_type": "text",
+             "content": "*not* markdown"}
+        ]}));
+        let markdown: Vec<Option<&str>> = read.iter().map(|msg| msg.markdown.as_deref()).collect();
+        assert_eq!(markdown, [Some("**x**\ny"), None, None]);
     }
 
     #[test]

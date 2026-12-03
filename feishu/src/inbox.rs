@@ -275,8 +275,9 @@ impl Inbox {
         })
     }
 
-    /// A chat's messages, oldest first, as UnifyTerm's `thread/get` gives them.
-    pub fn thread(&self, chat: &str, msgs: &[Msg]) -> Value {
+    /// A chat's messages, oldest first, as UnifyTerm's `thread/get` gives them. `rich` (UnifyTerm
+    /// 0.24): a rich-text message as Markdown, its images written `image`.
+    pub fn thread(&self, chat: &str, msgs: &[Msg], rich: bool, image: &str) -> Value {
         let title = self.chat(chat).map_or(chat, |chat| chat.name.as_str());
         let mut people: Vec<&str> = Vec::new();
         let messages: Vec<Value> = msgs
@@ -286,7 +287,13 @@ impl Inbox {
                 if !mine && !people.contains(&msg.author.as_str()) {
                     people.push(&msg.author);
                 }
-                json!({"id": msg.id, "author": msg.author, "mine": mine, "time": msg.time, "text": msg.text})
+                let mut shown = json!({"id": msg.id, "author": msg.author, "mine": mine, "time": msg.time,
+                                       "text": msg.text});
+                if let (true, Some(markdown)) = (rich, &msg.markdown) {
+                    shown["text"] = json!(crate::lark::post_markdown(markdown, image));
+                    shown["format"] = json!("markdown");
+                }
+                shown
             })
             .collect();
         json!({"id": chat, "title": title, "people": people, "messages": messages})
@@ -330,6 +337,7 @@ mod tests {
             author_id: format!("ou_{author}"),
             time,
             text: format!("text {position}"),
+            markdown: None,
         }
     }
 
@@ -494,18 +502,27 @@ mod tests {
     #[test]
     fn a_thread_names_the_others_and_marks_the_person_s_own() {
         let inbox = inbox();
-        let thread = inbox.thread(
-            "oc_b",
-            &[
-                msg("oc_b", 1, "ops", 10),
-                msg("oc_b", 2, "me", 20),
-                msg("oc_b", 3, "ops", 30),
-            ],
-        );
+        let post = Msg {
+            markdown: Some("**plan** for @Lin(ou_lin): ![Image](img_v3_1)".into()),
+            ..msg("oc_b", 3, "ops", 30)
+        };
+        let msgs = [msg("oc_b", 1, "ops", 10), msg("oc_b", 2, "me", 20), post];
+        let thread = inbox.thread("oc_b", &msgs, false, "[图片]");
         assert_eq!(thread["title"], "name oc_b");
         assert_eq!(thread["people"], json!(["ops"]));
         assert_eq!(thread["messages"][1]["mine"], true);
         assert_eq!(thread["messages"].as_array().map(Vec::len), Some(3));
+        assert!(
+            thread["messages"][2].get("format").is_none(),
+            "before 0.24: its text, no format"
+        );
+        assert_eq!(thread["messages"][2]["text"], "text 3");
+
+        // UnifyTerm 0.24: a rich-text message as Markdown; the others as before.
+        let rich = inbox.thread("oc_b", &msgs, true, "[图片]");
+        assert_eq!(rich["messages"][2]["format"], "markdown");
+        assert_eq!(rich["messages"][2]["text"], "**plan** for **@Lin**: [图片]");
+        assert!(rich["messages"][0].get("format").is_none());
     }
 
     #[test]

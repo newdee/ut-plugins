@@ -135,8 +135,8 @@ the plugin's folder (`drafts/<chat>.txt`).
 
 ## Not yet
 
-- Files and images in messages show as their markers (`![Image](img_…)`); `file/get` is not
-  supported.
+- Files and images in messages show as their markers (`![Image](img_…)`; in a rich-text message, with UnifyTerm 0.24, as `[图片]`); `file/get` is not supported.
+- With UnifyTerm 0.24 or later, a rich-text message (`post`) shows its bold, italic, strikethrough, links and code as such, and a mention in bold. Other messages stay text.
 - Only the user identity. A bot cannot list one-to-one chats.
 - The calendar only reads: no accept, decline or new event. Only the primary calendar. The
   people invited to an event are not shown (`+agenda` does not give them).
@@ -148,4 +148,4 @@ cargo test                              # with a pretend lark-cli (examples/fake
 cargo test -- --ignored live --nocapture   # read only, against your real Feishu
 ```
 
-The tests drive the plugin with UnifyTerm's own protocol client (`unifyterm-plugin`, tag v0.23.0), its `ut mcp` toolbox included.
+The tests drive the plugin with UnifyTerm's own protocol client (`unifyterm-plugin`, tag v0.24.0), its `ut mcp` toolbox included.

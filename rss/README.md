@@ -51,7 +51,7 @@ UnifyTerm's `[plugins.rss] proxy` (`http://…` or `socks5://…`) is the way ou
 | In UnifyTerm | What the plugin does |
 |---|---|
 | The list | Every feed's articles, newest first. Filters: Unread (first), All, Starred, and one for each feed by its name (the settings' `name`, else its title, else its host; a name like a fixed filter's, or one taken, gets a number after it). Search looks in titles and feed names. |
-| Open an article | Its text, made from its HTML (links listed under it), and its address. Opening it marks it read. |
+| Open an article | With UnifyTerm 0.24 or later, the article as the feed wrote it: headings, lists, tables, links and pictures (UnifyTerm keeps only what is safe, and fetches pictures over https). Before, its text made from its HTML (links listed under it). Then its address. Opening it marks it read. |
 | `o` Open | Opens the article's page in your browser, and marks it read. |
 | `m` Mark read / unread | Turns the article's mark over. |
 | `s` Star | Stars the article, or takes its star away. |
@@ -125,10 +125,10 @@ an article, so nothing in one reads as a line of the tool's own.
 ## Not yet
 
 - No folders or groups of feeds.
-- Pictures are named, not shown.
+- Pictures show with UnifyTerm 0.24 or later only (before, they are named). An article longer than 128 KiB of HTML shows as its text.
 
 ## Tests
 
 `cargo test -p unifyterm-rss` runs the plugin as UnifyTerm 0.14, 0.20, 0.21 and 0.22 run it (UnifyTerm's
-own client, `unifyterm-plugin` at the tag `v0.23.0`), with its feeds served by a small web server
+own client, `unifyterm-plugin` at the tag `v0.24.0`), with its feeds served by a small web server
 of the tests' own.

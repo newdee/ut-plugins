@@ -94,5 +94,5 @@ may hold passwords and keys.
 ## Tests
 
 `cargo test -p unifyterm-procs` runs the plugin as UnifyTerm 0.15, 0.16, 0.22 and 0.23 run it (UnifyTerm's own
-client, `unifyterm-plugin` at the tag `v0.23.0`), against this machine's
+client, `unifyterm-plugin` at the tag `v0.24.0`), against this machine's
 real processes: the tests start processes of their own, find them, and end them.

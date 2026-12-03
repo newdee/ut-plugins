@@ -18,6 +18,8 @@ pub struct Said {
     pub author: String,
     pub time: i64,
     pub text: String,
+    /// `text` is Markdown (UnifyTerm 0.24 shows it so); else plain text.
+    pub markdown: bool,
 }
 
 fn login(value: &Value) -> String {
@@ -62,14 +64,19 @@ pub fn summary(data: &Value, target: &Target, words: &Words) -> String {
 }
 
 /// The messages: the description first, then comments and reviews by time, then the checks.
-pub fn messages(data: &Value, target: &Target, words: &Words) -> Vec<Said> {
-    let mut head = summary(data, target, words);
+/// `rich` (UnifyTerm 0.24): the description, comments and reviews as Markdown (as GitHub writes
+/// them), the line above them escaped; the checks stay plain text (each its own line).
+pub fn messages(data: &Value, target: &Target, words: &Words, rich: bool) -> Vec<Said> {
+    let summary = summary(data, target, words);
     let page = data
         .get("url")
         .and_then(Value::as_str)
         .map_or_else(|| target.page(), str::to_owned);
-    head.push('\n');
-    head.push_str(&page);
+    let mut head = if rich {
+        format!("{}\n\n<{page}>", escape_markdown(&summary))
+    } else {
+        format!("{summary}\n{page}")
+    };
     let body = without_comments(&text_of(data, "body"));
     if !body.is_empty() {
         head.push_str("\n\n");
@@ -80,6 +87,7 @@ pub fn messages(data: &Value, target: &Target, words: &Words) -> Vec<Said> {
         author: login(data),
         time: millis(data.get("createdAt")),
         text: head,
+        markdown: rich,
     }];
     let mut later: Vec<Said> = Vec::new();
     for (index, comment) in data
@@ -94,6 +102,7 @@ pub fn messages(data: &Value, target: &Target, words: &Words) -> Vec<Said> {
             author: login(comment),
             time: millis(comment.get("createdAt")),
             text: without_comments(&text_of(comment, "body")),
+            markdown: rich,
         });
     }
     for (index, review) in data
@@ -121,11 +130,13 @@ pub fn messages(data: &Value, target: &Target, words: &Words) -> Vec<Said> {
             id: format!("r{index}"),
             author: login(review),
             time: millis(review.get("submittedAt")),
-            text: if body.is_empty() {
-                format!("[{word}]")
-            } else {
-                format!("[{word}]\n{body}")
+            text: match (rich, body.is_empty()) {
+                (true, true) => format!("**{}**", escape_markdown(&word)),
+                (true, false) => format!("**{}**\n\n{body}", escape_markdown(&word)),
+                (false, true) => format!("[{word}]"),
+                (false, false) => format!("[{word}]\n{body}"),
             },
+            markdown: rich,
         });
     }
     later.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.id.cmp(&b.id)));
@@ -172,13 +183,21 @@ fn checks(data: &Value, said: &[Said], words: &Words) -> Said {
             } else {
                 lines.join("\n")
             },
+            markdown: false,
         }
     }
 }
 
-/// The thread UnifyTerm shows.
-pub fn thread(id: &str, data: &Value, target: &Target, me: Option<&str>, words: &Words) -> Value {
-    let said = messages(data, target, words);
+/// The thread UnifyTerm shows (`rich`: UnifyTerm 0.24, Markdown as it is written).
+pub fn thread(
+    id: &str,
+    data: &Value,
+    target: &Target,
+    me: Option<&str>,
+    words: &Words,
+    rich: bool,
+) -> Value {
+    let said = messages(data, target, words, rich);
     let mut people: Vec<String> = Vec::new();
     for message in &said {
         if message.id != "checks" && !people.contains(&message.author) {
@@ -196,14 +215,32 @@ pub fn thread(id: &str, data: &Value, target: &Target, me: Option<&str>, words: 
         "id": id,
         "title": title,
         "people": people,
-        "messages": said.iter().map(|message| json!({
-            "id": message.id,
-            "author": message.author,
-            "mine": me.is_some_and(|me| me == message.author),
-            "time": message.time,
-            "text": message.text,
-        })).collect::<Vec<_>>(),
+        "messages": said.iter().map(|message| {
+            let mut shown = json!({
+                "id": message.id,
+                "author": message.author,
+                "mine": me.is_some_and(|me| me == message.author),
+                "time": message.time,
+                "text": message.text,
+            });
+            if message.markdown {
+                shown["format"] = json!("markdown");
+            }
+            shown
+        }).collect::<Vec<_>>(),
     })
+}
+
+/// Words written as Markdown text: each character Markdown reads as a mark set off with `\`.
+fn escape_markdown(words: &str) -> String {
+    let mut escaped = String::with_capacity(words.len());
+    for char in words.chars() {
+        if "\\`*_{}[]<>()#+-.!|~".contains(char) {
+            escaped.push('\\');
+        }
+        escaped.push(char);
+    }
+    escaped
 }
 
 /// A local time as `2026-12-01 09:12`.
@@ -223,7 +260,7 @@ pub fn as_text(data: &Value, target: &Target, words: &Words) -> String {
             .unwrap_or_default(),
     );
     let mut text = format!("{}  {title}\n", target.id());
-    for message in messages(data, target, words) {
+    for message in messages(data, target, words, false) {
         let _ = write!(
             text,
             "\n[{}] {}:\n",
@@ -264,7 +301,7 @@ mod tests {
     #[test]
     fn a_pull_request_reads_in_order_with_its_checks_last() {
         let target = Target::named("o/r#12", true).expect("named");
-        let said = messages(&pr(), &target, Words::of(false));
+        let said = messages(&pr(), &target, Words::of(false), false);
         let ids: Vec<&str> = said.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -275,10 +312,51 @@ mod tests {
         assert_eq!(said[1].text, "[approved]");
         assert_eq!(said[2].text, "use ?\nhere", "one kind of line break");
         assert_eq!(said[3].text, "✓ test (linux)\n● ci/x");
-        let shown = thread("o/r#12", &pr(), &target, Some("wang"), Words::of(false));
+        let shown = thread(
+            "o/r#12",
+            &pr(),
+            &target,
+            Some("wang"),
+            Words::of(false),
+            false,
+        );
         assert_eq!(shown["title"], "#12 Fix paths");
         assert_eq!(shown["people"], json!(["lin", "zhao", "wang"]));
         assert_eq!(shown["messages"][2]["mine"], true);
+        assert!(
+            shown["messages"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .all(|message| message.get("format").is_none()),
+            "before 0.24: plain text, no format"
+        );
+
+        // UnifyTerm 0.24: Markdown as GitHub keeps it; the checks stay plain text.
+        let rich = thread(
+            "o/r#12",
+            &pr(),
+            &target,
+            Some("wang"),
+            Words::of(false),
+            true,
+        );
+        let messages = rich["messages"].as_array().expect("messages");
+        let formats: Vec<Option<&str>> = messages
+            .iter()
+            .map(|message| message["format"].as_str())
+            .collect();
+        assert_eq!(
+            formats,
+            [Some("markdown"), Some("markdown"), Some("markdown"), None]
+        );
+        assert_eq!(
+            messages[0]["text"],
+            "open · fix → main · \\+42 −7 · 3 files\n\n<https://github.com/o/r/pull/12>\n\nPaths with spaces.",
+            "the line above escaped, the address a link, the body as written"
+        );
+        assert_eq!(messages[1]["text"], "**approved**");
+        assert_eq!(messages[3]["text"], "✓ test (linux)\n● ci/x");
     }
 
     #[test]
@@ -305,7 +383,7 @@ mod tests {
         let issue = json!({"number": 7, "title": "Crash", "state": "OPEN", "author": {"login": "sun"},
                            "body": "", "createdAt": "2026-12-01T01:00:00Z", "comments": []});
         let target = Target::named("o/r#7", false).expect("named");
-        let said = messages(&issue, &target, Words::of(true));
+        let said = messages(&issue, &target, Words::of(true), false);
         assert_eq!(said.len(), 1);
         assert_eq!(said[0].text, "open\nhttps://github.com/o/r/issues/7");
     }

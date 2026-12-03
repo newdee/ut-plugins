@@ -1916,3 +1916,72 @@ fn a_slow_lark_cli_is_given_up_before_unifyterm_gives_up_on_the_plugin() {
     assert!(!client.ended(), "and still running");
     client.shutdown();
 }
+
+#[test]
+fn unifyterm_0_24_shows_a_rich_text_message_as_markdown() {
+    let mut rich = world();
+    let mut post = message(
+        "om_l3",
+        "oc_lin",
+        3,
+        ("ou_lin", "Lin"),
+        "2026-11-30 09:06",
+        "**Plan** for @Me(ou_me):\r\n```rust\nfn main() {}\n```\n![Image](img_v3_1)",
+    );
+    post["msg_type"] = json!("post");
+    rich["messages"]
+        .as_array_mut()
+        .expect("messages")
+        .push(post);
+    let fixture = Fixture::new(&rich);
+    let start = |version: &str| {
+        let mut params = fixture.params("zh_CN");
+        params.host.version = version.into();
+        let (client, left_out) =
+            Client::start(&[plugin()], &params, host()).expect("started and greeted");
+        assert!(left_out.is_empty(), "{left_out:?}");
+        client
+    };
+    let mut client = start("0.24.0");
+    let thread = client
+        .call::<GetThread>(&ThreadGetParams {
+            view: "chats".into(),
+            id: "oc_lin".into(),
+        })
+        .expect("read");
+    let formats: Vec<(&str, Option<&str>)> = thread
+        .messages
+        .iter()
+        .map(|m| (m.id.as_str(), m.format.as_deref()))
+        .collect();
+    assert_eq!(
+        formats,
+        [
+            ("om_l1", None),
+            ("om_l2", None),
+            ("om_l3", Some("markdown"))
+        ],
+        "a rich-text message only"
+    );
+    assert_eq!(
+        thread.messages[2].text,
+        "**Plan** for **@Me**:\n```rust\nfn main() {}\n```\n[图片]"
+    );
+    client.shutdown();
+
+    // UnifyTerm 0.23: its text, as before.
+    let mut client = start("0.23.0");
+    let thread = client
+        .call::<GetThread>(&ThreadGetParams {
+            view: "chats".into(),
+            id: "oc_lin".into(),
+        })
+        .expect("read");
+    assert_eq!(thread.messages[2].format, None);
+    assert!(
+        thread.messages[2].text.starts_with("**Plan** for @Me:"),
+        "{}",
+        thread.messages[2].text
+    );
+    client.shutdown();
+}

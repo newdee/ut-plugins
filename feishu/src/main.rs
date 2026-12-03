@@ -79,6 +79,8 @@ pub struct Plugin {
     sends: AtomicU64,
     /// The calendar's weeks, read in the background.
     calendar: calendar::Weeks,
+    /// UnifyTerm reads a message's `format` (0.24): a rich-text message is given as Markdown.
+    rich: bool,
 }
 
 impl Plugin {
@@ -107,6 +109,7 @@ impl Plugin {
             shown_drafts: Mutex::new(HashMap::new()),
             wake: Mutex::new(None),
             sends: AtomicU64::new(0),
+            rich: hello.host_at_least(0, 24),
         }
     }
 
@@ -215,7 +218,7 @@ impl Plugin {
         }
         let mut inbox = self.inbox();
         inbox.absorb(msgs.clone());
-        let mut thread = inbox.thread(chat, &msgs);
+        let mut thread = inbox.thread(chat, &msgs, self.rich, self.words.image);
         let mut shown = self
             .shown_drafts
             .lock()

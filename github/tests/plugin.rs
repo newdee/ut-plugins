@@ -123,6 +123,17 @@ impl Fixture {
     }
 
     fn start_with(&self, settings: &Value, started_for: StartedFor, proxy: Option<&str>) -> Client {
+        self.start_at(settings, started_for, proxy, "0.14.0")
+    }
+
+    /// Started by UnifyTerm `version` (0.24 reads a message's format).
+    fn start_at(
+        &self,
+        settings: &Value,
+        started_for: StartedFor,
+        proxy: Option<&str>,
+        version: &str,
+    ) -> Client {
         let mut all = json!({"gh": [fake_gh().to_string_lossy(), "--fake-dir", self.gh().to_string_lossy()],
                              "poll_seconds": 1});
         for (key, value) in settings.as_object().expect("settings").clone() {
@@ -132,7 +143,7 @@ impl Fixture {
             protocol: unifyterm_plugin::PROTOCOL,
             host: HostInfo {
                 name: "UnifyTerm".into(),
-                version: "0.14.0".into(),
+                version: version.into(),
                 os: std::env::consts::OS.into(),
             },
             data_dir: self.folder.path().join("data"),
@@ -949,4 +960,33 @@ fn the_same_world_gives_the_same_answers_byte_for_byte() {
     );
     assert_eq!(runs[0], runs[1]);
     assert_eq!(runs[1], runs[2]);
+}
+
+#[test]
+fn unifyterm_0_24_shows_descriptions_comments_and_reviews_as_markdown() {
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.24.0");
+    notices_until(&mut client, synced);
+    let thread = open(&mut client, "inbox", "101").expect("opened");
+    let formats: Vec<Option<&str>> = thread
+        .messages
+        .iter()
+        .map(|m| m.format.as_deref())
+        .collect();
+    assert_eq!(
+        formats,
+        [Some("markdown"), Some("markdown"), None],
+        "the checks stay plain text"
+    );
+    let head = &thread.messages[0].text;
+    assert!(
+        head.contains("fix\\-paths → main") && head.contains("\n\n<https://github.com/"),
+        "the line above escaped, the address a link: {head}"
+    );
+    assert!(head.ends_with("Quote the whole path."), "{head}");
+    assert_eq!(thread.messages[1].text, "Use ? on line 88.");
+    assert_eq!(thread.messages[2].text, "✓ test (windows)");
+    let release = open(&mut client, "inbox", "104").expect("a release");
+    assert_eq!(release.messages[0].format, None, "a note's text stays text");
+    client.shutdown();
 }

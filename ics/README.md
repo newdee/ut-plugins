@@ -95,5 +95,5 @@ reads as an event of its own.
 ## Tests
 
 `cargo test -p unifyterm-ics` runs the plugin as UnifyTerm 0.14, 0.21 and 0.22 run it, with UnifyTerm's own
-client (`unifyterm-plugin` at the tag `v0.23.0`) and its own sealed secrets, the calendars served by
+client (`unifyterm-plugin` at the tag `v0.24.0`) and its own sealed secrets, the calendars served by
 a small web server of the tests' own.

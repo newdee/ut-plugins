@@ -1492,6 +1492,78 @@ fn unifyterm_0_22_agents_read_the_articles_and_propose_feeds_the_person_takes_or
     window.shutdown();
 }
 
+#[test]
+fn unifyterm_0_24_shows_an_article_s_html_as_it_came() {
+    let fixture = Fixture::new();
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"}], "poll_seconds": 3600});
+    let mut client = fixture.start_at(&settings, StartedFor::Window, None, "0.24.0");
+    notices_until(&mut client, synced);
+    let weekly = list(&mut client, Some("All"))
+        .into_iter()
+        .find(|item| item.title == "Weekly notes")
+        .expect("listed");
+    let thread = open(&mut client, &weekly.id).expect("read");
+    let message = &thread.messages[0];
+    assert_eq!(message.format.as_deref(), Some("html"));
+    assert_eq!(
+        message.base.as_deref(),
+        Some("https://example.com/b1"),
+        "its relative links and images complete from the article's address"
+    );
+    assert_eq!(
+        message.text,
+        "<p>Hello <b>all</b>.</p><p>Second.</p>\n<p><a href=\"https://example.com/b1\">https://example.com/b1</a></p>",
+        "as the feed gave it, its address last"
+    );
+    client.shutdown();
+
+    // A link that is no web address: no base, no last line made of it.
+    fixture.server.set(
+        "/odd",
+        200,
+        &rss(
+            "Odd",
+            &[
+                "<item><title>Odd</title><link>javascript:alert(1)</link><guid>o1</guid>\
+               <description><![CDATA[<p>x</p>]]></description></item>"
+                    .to_owned(),
+            ],
+        ),
+        None,
+    );
+    let odd_settings = json!({"feeds": [{"url": fixture.server.url("/odd"), "name": "Odd"}], "poll_seconds": 3600});
+    let mut client = fixture.start_at(&odd_settings, StartedFor::Window, None, "0.24.0");
+    notices_until(&mut client, synced);
+    let odd = list(&mut client, Some("All")).remove(0);
+    let thread = open(&mut client, &odd.id).expect("read");
+    let message = &thread.messages[0];
+    assert_eq!(
+        (
+            message.format.as_deref(),
+            message.base.as_deref(),
+            message.text.as_str()
+        ),
+        (Some("html"), None, "<p>x</p>")
+    );
+    client.shutdown();
+
+    // UnifyTerm 0.23: text made of it, as before (read again: the run above kept only Odd).
+    let mut client = fixture.start_at(&settings, StartedFor::Window, None, "0.23.0");
+    notices_until(&mut client, synced);
+    let thread = open(&mut client, &weekly.id).expect("read");
+    let message = &thread.messages[0];
+    assert_eq!(
+        (message.format.as_deref(), message.base.as_deref()),
+        (None, None)
+    );
+    assert!(
+        !message.text.contains("<p>") && message.text.ends_with("https://example.com/b1"),
+        "{}",
+        message.text
+    );
+    client.shutdown();
+}
+
 const SOURCES: &str = "feeds";
 const SOURCE_WAIT: Duration = Duration::from_mins(1);
 

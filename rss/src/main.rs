@@ -14,6 +14,7 @@ mod feeds;
 mod tools;
 mod words;
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -126,9 +127,14 @@ pub struct Rss {
     pub fetched_at: Mutex<Option<std::time::Instant>>,
 }
 
-/// What the UnifyTerm that started the plugin can do, by its version.
+/// What the UnifyTerm that started the plugin can do, by its version (one flag a version: a set
+/// of them, not a state).
 #[derive(Debug, Clone, Copy)]
+#[allow(clippy::struct_excessive_bools)]
 struct Can {
+    /// It reads a message's `format` (0.24): an article's HTML is given as it came, and UnifyTerm
+    /// keeps what is safe of it.
+    rich: bool,
     /// It takes `manifest/changed` (0.20): a feed added or removed changes its filters, and `x`,
     /// at once. Older ones read them again only when they start the plugin.
     live_manifest: bool,
@@ -198,6 +204,7 @@ impl Rss {
             adder: fetcher(ADD_WITHIN),
             act_within: hello.action_within(),
             can: Can {
+                rich: hello.host_at_least(0, 24),
                 live_manifest: hello.host_at_least(0, 20),
                 components: hello.host_at_least(0, 21),
                 made_tools: hello.host_at_least(0, 22),
@@ -408,23 +415,40 @@ impl Rss {
         if !self.for_tools && self.mark(id, true) {
             self.peer.changed(VIEW, Some(&[id.to_owned()]));
         }
-        let mut text = article.text.clone();
-        if let Some(link) = &article.link {
-            if !text.is_empty() {
-                text.push_str("\n\n");
-            }
-            text.push_str(link);
-        }
         let author = if article.author.is_empty() {
             self.name_of(&article.feed)
         } else {
             article.author.clone()
         };
+        let mut message = json!({"id": id, "author": author, "time": article.time});
+        // A web address only: the base of its relative links and images, and its last line.
+        let link = article.link.as_deref().filter(|link| feeds::is_web(link));
+        // UnifyTerm 0.24 shows HTML (headings, lists, tables, links, images), keeping what is
+        // safe: given as it came.
+        if let (Some(html), true) = (&article.html, self.can.rich) {
+            let mut text = html.clone();
+            if let Some(link) = link {
+                let shown = escape_html(link);
+                let _ = write!(text, "\n<p><a href=\"{shown}\">{shown}</a></p>");
+                message["base"] = json!(link);
+            }
+            message["text"] = json!(text);
+            message["format"] = json!("html");
+        } else {
+            let mut text = article.text.clone();
+            if let Some(link) = &article.link {
+                if !text.is_empty() {
+                    text.push_str("\n\n");
+                }
+                text.push_str(link);
+            }
+            message["text"] = json!(text);
+        }
         Ok(json!({
             "id": id,
             "title": article.title,
             "people": [author],
-            "messages": [{"id": id, "author": author, "time": article.time, "text": text}],
+            "messages": [message],
         }))
     }
 
@@ -1323,6 +1347,21 @@ impl rpc::Plugin for Rss {
 
 fn main() {
     rpc::serve("rss", Rss::greeted);
+}
+
+/// Words as HTML text or an attribute's value: `&`, `<`, `>` and `"` written as entities.
+fn escape_html(words: &str) -> String {
+    let mut escaped = String::with_capacity(words.len());
+    for char in words.chars() {
+        match char {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 /// A feed's id in the sources view: steady across runs, from its address.

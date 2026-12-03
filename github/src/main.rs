@@ -142,6 +142,9 @@ pub struct GitHub {
     /// Asks the sync for a round now.
     wake: Mutex<Option<Sender<()>>>,
     action_within: Duration,
+    /// UnifyTerm reads a message's `format` (0.24): descriptions, comments and reviews are given
+    /// as the Markdown GitHub keeps.
+    rich: bool,
 }
 
 impl GitHub {
@@ -163,6 +166,7 @@ impl GitHub {
             kept_at,
             wake: Mutex::new(None),
             action_within: hello.action_within(),
+            rich: hello.host_at_least(0, 24),
         }
     }
 
@@ -345,6 +349,7 @@ impl GitHub {
             &target,
             login.as_deref(),
             self.words,
+            self.rich,
         ))
     }
 

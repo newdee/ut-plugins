@@ -11,6 +11,8 @@ use ut_plugin_kit::text::plain_breaks;
 
 /// The most characters of an article's text kept.
 const TEXT_MOST: usize = 20_000;
+/// The most bytes of an article's HTML kept (the feeds' file is written whole each round).
+pub const HTML_MOST: usize = 128 * 1024;
 /// The width html2text writes lines to: UnifyTerm wraps them, so a paragraph stays one line.
 const WIDE: usize = 10_000;
 
@@ -199,8 +201,12 @@ pub struct Article {
     /// Published (or updated, or first seen), in milliseconds.
     pub time: i64,
     pub author: String,
-    /// Plain text, made from the article's HTML.
+    /// Plain text, made from the article's HTML (for agents, and UnifyTerm before 0.24).
     pub text: String,
+    /// The article's HTML as the feed gave it, at most [`HTML_MOST`] bytes (none: the feed gave
+    /// text, too long a page, or kept before 0.24's plugin).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
 }
 
 /// A feed as kept: its title, the server's marks, its articles newest first.
@@ -278,16 +284,27 @@ pub fn parse(url: &str, body: &[u8], now: i64) -> Result<(String, Vec<Article>)>
                 .find(|link| link.rel.as_deref().is_none_or(|rel| rel == "alternate"))
                 .or_else(|| entry.links.first())
                 .map(|link| link.href.clone());
-            let text = match (&entry.content, &entry.summary) {
-                (Some(content), _) if content.body.is_some() => plain(
-                    content.body.as_deref().unwrap_or_default(),
+            // The body, and whether it is HTML: the content, else the summary.
+            let body = match (&entry.content, &entry.summary) {
+                (Some(content), _) if content.body.is_some() => Some((
+                    content.body.clone().unwrap_or_default(),
                     is_html(content.content_type.as_ref()),
-                ),
-                (_, Some(summary)) => {
-                    plain(&summary.content, is_html(summary.content_type.as_ref()))
-                }
-                _ => String::new(),
+                )),
+                (_, Some(summary)) => Some((
+                    summary.content.clone(),
+                    is_html(summary.content_type.as_ref()),
+                )),
+                _ => None,
             };
+            let text = body
+                .as_ref()
+                .map(|(body, html)| plain(body, *html))
+                .unwrap_or_default();
+            // Kept as it came, for UnifyTerm 0.24 to show (it keeps only what is safe); too long
+            // a page is shown as its text.
+            let html = body
+                .filter(|(body, html)| *html && !body.trim().is_empty() && body.len() <= HTML_MOST)
+                .map(|(body, _)| body);
             Article {
                 id: id_of(url, &entry.id),
                 feed: url.to_owned(),
@@ -309,6 +326,7 @@ pub fn parse(url: &str, body: &[u8], now: i64) -> Result<(String, Vec<Article>)>
                     .collect::<Vec<_>>()
                     .join(", "),
                 text,
+                html,
             }
         })
         .collect();
@@ -338,7 +356,6 @@ pub fn merge(kept: &mut Kept, title: String, fresh: Vec<Article>, most: usize) -
     new
 }
 
-/// The host of an address: a feed's name when it has no other.
 /// The host (and port) of an address: a feed's name when it has none of its own. Never a name
 /// and key before an `@`: a feed's name is shown, and read by agents.
 pub fn host(url: &str) -> String {
@@ -437,6 +454,14 @@ mod tests {
             "HTML made text, the script left out"
         );
         assert_eq!(articles[0].link.as_deref(), Some("https://e.com/1"));
+        assert!(
+            articles[0]
+                .html
+                .as_deref()
+                .is_some_and(|html| html.contains("<b>there</b>")),
+            "its HTML kept as it came (UnifyTerm 0.24 keeps what is safe): {:?}",
+            articles[0].html
+        );
         assert_eq!(articles[0].time, 1_796_025_600_000);
         assert_eq!(articles[1].time, 42, "no date: first seen");
         assert_eq!(articles[0].id, id_of("https://e.com/feed", "g1"));
@@ -446,6 +471,21 @@ mod tests {
             "per feed"
         );
         assert!(parse("https://e.com/feed", b"<html>not a feed", 0).is_err());
+
+        // Too long a page: its text only; a body given as text: no HTML.
+        let long = format!("<p>{}</p>", "word ".repeat(HTML_MOST / 4));
+        let feed = format!(
+            r#"<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>
+            <item><guid>long</guid><description><![CDATA[{long}]]></description></item>
+            </channel></rss>"#
+        );
+        let (_, articles) = parse("https://e.com/feed", feed.as_bytes(), 1).expect("a feed");
+        assert_eq!(articles[0].html, None, "over {HTML_MOST} bytes");
+        assert!(articles[0].text.starts_with("word word"));
+        let atom = r#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>T</title>
+            <entry><id>t</id><title>x</title><content type="text">plain &lt;b&gt;not bold&lt;/b&gt;</content></entry></feed>"#;
+        let (_, articles) = parse("https://e.com/feed", atom.as_bytes(), 1).expect("a feed");
+        assert_eq!(articles[0].html, None, "given as text: shown as text");
     }
 
     #[test]
@@ -458,6 +498,7 @@ mod tests {
             time,
             author: String::new(),
             text: String::new(),
+            html: None,
         };
         let mut kept = Kept::default();
         let new = merge(

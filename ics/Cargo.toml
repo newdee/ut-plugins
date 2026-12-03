@@ -34,6 +34,6 @@ ut-plugin-kit = { path = "../kit", features = ["http"] }
 [dev-dependencies]
 # UnifyTerm's own reading of the protocol, and its sealed secrets: the tests hold this plugin's
 # answers and asks to them.
-unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.23.0" }
-unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.23.0" }
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.24.0" }
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.24.0" }
 tempfile = "3"
