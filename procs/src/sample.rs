@@ -266,14 +266,11 @@ impl Sampler {
         let mut ours = HashSet::new();
         let mut me = None;
         if let Ok(pid) = sysinfo::get_current_pid() {
-            let mut at = Some(pid);
-            // Up the line of parents, once each (a loop of parents ends it too).
-            while let Some(pid) = at {
-                if !ours.insert(pid.as_u32()) {
-                    break;
-                }
-                at = processes.get(&pid).and_then(sysinfo::Process::parent);
-            }
+            ours = ancestors(pid.as_u32(), |pid| {
+                processes
+                    .get(&Pid::from_u32(pid))
+                    .map(|process| (process.parent().map(Pid::as_u32), process.start_time()))
+            });
             me = processes
                 .get(&pid)
                 .and_then(|process| process.user_id())
@@ -370,6 +367,31 @@ pub enum End {
     Refused,
 }
 
+/// `me` and the processes above it, by pid: up the line of parents, once each (a loop of parents
+/// ends it too). `look` gives a process's parent and its start (seconds). A parent that started
+/// after its child is not its parent: the child's parent ended, and its pid was given to a newer
+/// process (Windows keeps the old pid as the parent), so the line ends there.
+pub fn ancestors(me: u32, look: impl Fn(u32) -> Option<(Option<u32>, u64)>) -> HashSet<u32> {
+    let mut ours = HashSet::new();
+    let mut at = Some(me);
+    let mut child_start = u64::MAX;
+    while let Some(pid) = at {
+        let Some((parent, start)) = look(pid) else {
+            // Gone, or not to be seen: it is ours only if it is the plugin itself.
+            if pid == me {
+                ours.insert(pid);
+            }
+            break;
+        };
+        if start > child_start || !ours.insert(pid) {
+            break;
+        }
+        child_start = start;
+        at = parent;
+    }
+    ours
+}
+
 /// Most CPU first, then most memory, then by pid.
 fn sorted(mut procs: Vec<Proc>) -> Vec<Proc> {
     procs.sort_by(|a, b| {
@@ -404,6 +426,45 @@ pub fn tests_proc() -> Proc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_above_ends_at_a_parent_newer_than_its_child() {
+        // me 50 (started 100) ← shell 40 (90) ← terminal 30 (80) ← 20, a pid given again (200).
+        let table = HashMap::from([
+            (50, (Some(40), 100)),
+            (40, (Some(30), 90)),
+            (30, (Some(20), 80)),
+            (20, (Some(10), 200)),
+            (10, (None, 1)),
+        ]);
+        let look = |pid: u32| table.get(&pid).copied();
+        assert_eq!(
+            ancestors(50, look),
+            HashSet::from([50, 40, 30]),
+            "20 started after 30: not its parent, nor 10 above it"
+        );
+        let same_second = HashMap::from([(5, (Some(4), 7)), (4, (None, 7))]);
+        assert_eq!(
+            ancestors(5, |pid| same_second.get(&pid).copied()),
+            HashSet::from([5, 4]),
+            "started in the same second: a parent still"
+        );
+        let looped = HashMap::from([(1, (Some(2), 5)), (2, (Some(1), 5))]);
+        assert_eq!(
+            ancestors(1, |pid| looped.get(&pid).copied()),
+            HashSet::from([1, 2])
+        );
+        assert_eq!(
+            ancestors(9, |_| None),
+            HashSet::from([9]),
+            "not seen: itself"
+        );
+        let parent_gone = HashMap::from([(9, (Some(8), 3))]);
+        assert_eq!(
+            ancestors(9, |pid| parent_gone.get(&pid).copied()),
+            HashSet::from([9])
+        );
+    }
 
     fn proc(pid: u32, cpu: f32, memory: u64) -> Proc {
         Proc {

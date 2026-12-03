@@ -32,3 +32,23 @@ What changed:
 - rss, feishu and github tests 3 times: exit 0 each; the same 132 lines, hash `04-B0-36-77-72-C0`; no program of the tests left running.
 
 Accepted: rounds 1, 2 and 3 clean in a row. CI on the commit before the tags.
+
+## CI on `60dfa45`, procs 0.4.1, and rounds 4 to 6
+
+- Linux passed. Windows: **found**: procs's `the_marked_processes_are_ended_but_never_unifyterm` failed: forcing the end of the test's own process was refused, "that is UnifyTerm itself or one above it". procs finds UnifyTerm and the processes above it up the line of parent pids, and looked at no start: on Windows a process keeps its parent's pid after the parent ends, and that pid can be given to a newer process (here the test's), which was then taken for an ancestor. One place, a pid given again not handled; procs's own code since it began, not this change's (procs had only its test client's tag changed). It refused more than it should, never less. Fixed: a parent has to have started no later than its child (`sample::ancestors`, a function of its own, tested with a table: a pid given again, the same second, a loop, one not seen). procs 0.4.1.
+
+### Round 4 (clean 1): the mechanism alive
+
+- Mutations 14 made (F1 to F13, and A1: a newer parent still an ancestor), 14 caught. No program of the tests left running.
+- fmt 0; clippy 0; the workspace 226 passed, 0 failed, 7 ignored.
+
+### Round 5 (clean 2): static consistency
+
+- `cargo xtask check` passed for `rss-v0.5.0`, `feishu-v0.4.0`, `github-v0.2.0`, `procs-v0.4.1`. Private scan of the commit and the change: 1947 lines; 1 found, this record quoting the made-up id above.
+- procs's notes: the start rule (the unit test); UnifyTerm and those above it still never ended (the integration test).
+
+### Round 6 (clean 3): the same output again
+
+- procs, rss, feishu and github tests 3 times: exit 0 each, 154 lines, hash `F0-71-A8-45-5C-FB`; no program of the tests left running.
+
+Accepted again: rounds 4, 5 and 6 clean in a row.
