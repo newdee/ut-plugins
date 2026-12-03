@@ -48,6 +48,9 @@ pub struct Plugin {
     watching: AtomicBool,
     /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
     charted: bool,
+    /// UnifyTerm draws a chart below a table (0.23): the processes view has the machine's CPU,
+    /// and the process at the cursor's, below its rows.
+    chart_below: bool,
     charts: Mutex<Charts>,
 }
 
@@ -62,6 +65,7 @@ impl Plugin {
             wake: Mutex::new(None),
             watching: AtomicBool::new(false),
             charted: hello.host_at_least(0, 16),
+            chart_below: hello.host_at_least(0, 23),
             charts: Mutex::new(Charts::new(Words::of(hello.chinese()))),
         }
     }
@@ -131,6 +135,13 @@ impl Plugin {
             ],
             "tools": tools::offered(),
         });
+        if self.chart_below {
+            // A table, the row chosen beside it, and a chart below following the row (0.23);
+            // `kind: table` stays for an older UnifyTerm. The side column draws the rows only.
+            manifest["views"][0]["components"] = json!([{"type": "table"}, {"type": "detail"},
+                                                         {"type": "chart", "follows": "row"}]);
+            manifest["views"][0]["chart"] = charts::row_chart(words);
+        }
         if self.charted {
             if let Some(views) = manifest["views"].as_array_mut() {
                 views.extend(charts::views(words));
@@ -152,10 +163,12 @@ impl Plugin {
         share_of(proc.cpu_percent, cores)
     }
 
-    /// `series/list`: the machine's series, and the process named beside it.
+    /// `series/list`: the machine's series, and the process named beside it (the processes
+    /// view's chart, 0.23: the process at the cursor).
     fn series(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        if !self.charted || !charts::ALL.contains(&view) {
+        let below = self.chart_below && view == VIEW;
+        if !below && (!self.charted || !charts::ALL.contains(&view)) {
             bail!("no chart {view:?}");
         }
         let item = params
@@ -164,6 +177,9 @@ impl Plugin {
             .filter(|item| !item.is_empty());
         let from = params.get("from").and_then(Value::as_i64);
         let to = params.get("to").and_then(Value::as_i64);
+        if below {
+            return Ok(self.charts().row_series(view, item, from, to));
+        }
         Ok(self.charts().series(view, item, from, to))
     }
 

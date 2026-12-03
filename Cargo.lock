@@ -2320,7 +2320,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unifyterm-docker"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2359,8 +2359,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-history"
-version = "0.22.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.22.0#e0024f8b3c7f7713ee0fd84280606333145446a1"
+version = "0.23.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.23.0#b7d6df895dfd81b4670822fcc0cac66a60d8e209"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2386,8 +2386,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-plugin"
-version = "0.22.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.22.0#e0024f8b3c7f7713ee0fd84280606333145446a1"
+version = "0.23.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.23.0#b7d6df895dfd81b4670822fcc0cac66a60d8e209"
 dependencies = [
  "anyhow",
  "serde",
@@ -2401,15 +2401,15 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-process"
-version = "0.22.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.22.0#e0024f8b3c7f7713ee0fd84280606333145446a1"
+version = "0.23.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.23.0#b7d6df895dfd81b4670822fcc0cac66a60d8e209"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "unifyterm-procs"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2438,8 +2438,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-secrets"
-version = "0.22.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.22.0#e0024f8b3c7f7713ee0fd84280606333145446a1"
+version = "0.23.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.23.0#b7d6df895dfd81b4670822fcc0cac66a60d8e209"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

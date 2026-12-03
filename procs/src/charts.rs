@@ -129,6 +129,14 @@ pub struct Charts {
     told: Told,
 }
 
+/// The processes view's chart (UnifyTerm 0.23, below the table): the machine's CPU and the process
+/// at the cursor's, as the CPU chart draws them.
+pub fn row_chart(words: &Words) -> Value {
+    json!({"type": "line", "x": {"kind": "time"},
+           "y": {"kind": "share", "title": words.cpu, "min": 0, "max": 1},
+           "ranges": ["15m", "1h", "6h"]})
+}
+
 /// The chart views of the manifest.
 pub fn views(words: &Words) -> [Value; 4] {
     let ranges = ["15m", "1h", "6h"];
@@ -239,17 +247,45 @@ impl Charts {
             );
             return json!({"series": series});
         }
+        self.usage(view, view, item, from, to, false)
+    }
+
+    /// `series/list` of the processes view's chart (UnifyTerm 0.23, below the table, following
+    /// the row at the cursor): the machine's CPU, and the process at the cursor's before it (its
+    /// series given even with no point yet, so the points told after are drawn). Read whole each
+    /// time the cursor moves: the view has what this answer gives, and no other process's.
+    pub fn row_series(
+        &mut self,
+        view: &str,
+        item: Option<&str>,
+        from: Option<i64>,
+        to: Option<i64>,
+    ) -> Value {
+        self.usage(view, CPU, item, from, to, true)
+    }
+
+    /// The machine's series of `kind` (CPU or memory) and `item`'s before it; what `view` has
+    /// been given is kept (anew: only this).
+    fn usage(
+        &mut self,
+        view: &str,
+        kind: &str,
+        item: Option<&str>,
+        from: Option<i64>,
+        to: Option<i64>,
+        anew: bool,
+    ) -> Value {
         let mut series = Vec::new();
         let mut given = vec![(
             MACHINE.to_owned(),
-            self.machine.of(view).last_time_until(to),
+            self.machine.of(kind).last_time_until(to),
         )];
         if let Some((id, track)) = item.and_then(|id| self.procs.get_key_value(id)) {
             series.push(
                 json!({"id": id, "title": track.title, "color": PROCESS_COLOR,
-                               "points": track.of(view).between(from, to)}),
+                               "points": track.of(kind).between(from, to)}),
             );
-            given.push((id.clone(), track.of(view).last_time_until(to)));
+            given.push((id.clone(), track.of(kind).last_time_until(to)));
             let id = id.clone();
             self.followed.retain(|followed| *followed != id);
             self.followed.push_back(id);
@@ -259,10 +295,14 @@ impl Charts {
         }
         series.push(
             json!({"id": MACHINE, "title": self.machine.title, "color": MACHINE_COLOR,
-                           "points": self.machine.of(view).between(from, to)}),
+                           "points": self.machine.of(kind).between(from, to)}),
         );
-        self.told
-            .read(view, given.iter().map(|(id, last)| (id.as_str(), *last)));
+        let given = given.iter().map(|(id, last)| (id.as_str(), *last));
+        if anew {
+            self.told.read_anew(view, given);
+        } else {
+            self.told.read(view, given);
+        }
         json!({"series": series})
     }
 

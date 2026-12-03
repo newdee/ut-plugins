@@ -119,6 +119,19 @@ impl Told {
         }
     }
 
+    /// `view` was read whole again: what it had is let go, and it has what this answer gives, up to
+    /// each series' newest point given. For a chart read again each time what it shows changes (a
+    /// table's chart following the row at the cursor, UnifyTerm 0.23): no point given in the
+    /// answer is told again, and the rows it showed before are told no more.
+    pub fn read_anew<'a>(
+        &mut self,
+        view: &str,
+        series: impl IntoIterator<Item = (&'a str, Option<i64>)>,
+    ) {
+        self.views.retain(|(read, _)| read != view);
+        self.read(view, series);
+    }
+
     /// For each view read, the series of `series` (each id with its newest point's time) it has
     /// read that have points newer than it has, each with the time to tell from; from now on it
     /// has them. A series no longer given is let go. A series new since a view's read is not told:
@@ -228,6 +241,27 @@ mod tests {
             "a series a view has not read (d; c in memory) is not told"
         );
     }
+    #[test]
+    fn a_chart_read_anew_has_only_what_its_answer_gave() {
+        let mut told = Told::default();
+        told.read("rows", [("machine", Some(5)), ("a", Some(5))]);
+        // The cursor moved to b: the answer gave the machine up to 9, and b (no point yet).
+        told.read_anew("rows", [("machine", Some(9)), ("b", None)]);
+        let taken = told.take(&[("machine", Some(9)), ("a", Some(9)), ("b", Some(9))]);
+        assert_eq!(
+            taken,
+            [("rows".to_owned(), vec![("b".to_owned(), i64::MIN + 1)])],
+            "the machine's points given are not told again; a is no longer shown; b's all are"
+        );
+        // Another view read the old way keeps what it had.
+        told.read("chart", [("a", Some(1))]);
+        told.read_anew("rows", [("b", Some(9))]);
+        assert_eq!(
+            told.take(&[("a", Some(3)), ("b", Some(9))]),
+            [("chart".to_owned(), vec![("a".to_owned(), 2)])]
+        );
+    }
+
     #[test]
     fn a_key_keeps_its_color() {
         assert_eq!(color_for("shop-api-1"), color_for("shop-api-1"));

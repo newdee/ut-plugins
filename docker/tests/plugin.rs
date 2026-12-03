@@ -1,5 +1,5 @@
 //! The plugin as UnifyTerm 0.15 and 0.16 run it: started and spoken to by UnifyTerm's own client
-//! (`unifyterm-plugin` v0.22.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
+//! (`unifyterm-plugin` v0.23.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -424,6 +424,102 @@ fn series_with(client: &mut Client, view: &str, ids: &[&str], least: usize) -> S
         assert!(Instant::now() < until, "too few points in time: {list:?}");
         client.notices(Duration::from_millis(200));
     }
+}
+
+/// The `chart/points` told of `view` within `wait`: each series id with its points' times.
+fn points_told(client: &mut Client, view: &str, wait: Duration) -> Vec<(String, Vec<f64>)> {
+    let until = Instant::now() + wait;
+    let mut told = Vec::new();
+    while Instant::now() < until {
+        for notice in client.notices(Duration::from_millis(200)) {
+            if let Notice::ChartPoints(points) = notice
+                && points.view == view
+            {
+                for series in points.series {
+                    told.push((series.id, series.points.iter().map(|p| p[0]).collect()));
+                }
+            }
+        }
+    }
+    told
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_23_draws_the_container_at_the_cursor_below_the_table() {
+    use unifyterm_plugin::manifest::{Component, Follows};
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start_as(StartedFor::Window, "0.23.0");
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(clashes, Vec::<String>::new());
+    let view = &client.manifest.views[0];
+    assert_eq!(view.kind, ViewKind::Table, "kind: table for older versions");
+    assert_eq!(
+        view.components,
+        [
+            Component::Table,
+            Component::Detail,
+            Component::Chart {
+                follows: Follows::Row
+            }
+        ]
+    );
+    assert_eq!(view.chart_below(), Some(Follows::Row));
+    let chart = view.chart.as_ref().expect("its chart");
+    assert_eq!((chart.kind, chart.y.kind), (ChartKind::Line, YKind::Share));
+
+    // The row at the cursor: that container's CPU only, once it has points.
+    let grafana = &GRAFANA[..12];
+    series_with(&mut client, "cpu", &[grafana], 2);
+    let first = series(&mut client, "containers", Some(GRAFANA)).expect("listed");
+    let ids: Vec<&str> = first.series.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [grafana], "its own, no other container's");
+    assert_eq!(first.series[0].title, "grafana");
+    let last = first.series[0].points.last().expect("a point")[0];
+    client.notices(Duration::ZERO);
+    let told = points_told(&mut client, "containers", Duration::from_secs(5));
+    let times: Vec<f64> = told
+        .iter()
+        .filter(|(id, _)| id == grafana)
+        .flat_map(|(_, t)| t.clone())
+        .collect();
+    assert!(!times.is_empty(), "told: {told:?}");
+    assert!(
+        times.iter().all(|t| *t > last),
+        "none it had: {times:?} after {last}"
+    );
+    assert!(
+        told.iter().all(|(id, _)| id == grafana),
+        "no other container's: {told:?}"
+    );
+
+    // The cursor moves to one never seen running: its series listed with no point, by name.
+    let worker = series(&mut client, "containers", Some(WORKER)).expect("listed");
+    assert_eq!(worker.series.len(), 1);
+    assert_eq!(
+        (
+            worker.series[0].id.as_str(),
+            worker.series[0].title.as_str()
+        ),
+        (&WORKER[..12], "shop-worker-1")
+    );
+    assert_eq!(worker.series[0].points, Vec::<[f64; 2]>::new());
+    client.notices(Duration::ZERO);
+    let told = points_told(&mut client, "containers", Duration::from_secs(4));
+    assert!(
+        told.iter().all(|(id, _)| id != grafana),
+        "the row left is told no more: {told:?}"
+    );
+    client.shutdown();
+
+    // UnifyTerm 0.22: the table alone, as before. Shut down, as UnifyTerm does: killed, the
+    // docker it started would be left running.
+    let client = fixture.start_as(StartedFor::Window, "0.22.0");
+    assert_eq!(client.manifest.views[0].components, Vec::new());
+    client.shutdown();
 }
 
 #[test]

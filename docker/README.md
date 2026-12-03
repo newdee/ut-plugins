@@ -12,7 +12,7 @@ command and the like.
 
 ## Needs
 
-- UnifyTerm 0.15.0 or later (tables, logs, tabs); 0.16.0 or later for the charts. `ut plugin install` needs 0.13.0.
+- UnifyTerm 0.15.0 or later (tables, logs, tabs); 0.16.0 or later for the charts; 0.23.0 for the chart below the table. `ut plugin install` needs 0.13.0.
 - The `docker` command, and an engine it reaches (`docker info` answers).
 
 ## Install
@@ -52,6 +52,7 @@ locale = "zh-CN"             # over UnifyTerm's language
 | `r` Restart, `x` Stop, `u` Start | On every container marked (or the one at the cursor), each at once, after you confirm. One that fails is named with why; the others go on. |
 | `R` Refresh | Reads Docker now. |
 | `c` CPU chart, `m` Memory chart | Opens that container's chart (UnifyTerm 0.16). |
+| Below the table (UnifyTerm 0.23) | A chart of the CPU of the container at the cursor, with its marks; it follows the cursor (one never seen running has no line yet, and gets one when it runs). `Tab` goes rows, chart, list of views; `z` lets the part you are in fill the view. In the side column, the rows only. |
 | CPU (chart) | A line for each running container: its share of the engine's CPU, over 15 minutes, 1 hour or 6 hours. A mark where a container was seen to start (green), restart (yellow) or stop (red). It also stands in the side column. |
 | Memory (chart) | Each running container's memory, stacked: the top is what they use together. The same marks. |
 | Logs | A container's output as it comes (`docker logs -f --timestamps`), its level from a word near the start of each line (`ERROR`, `warn:`, `level=info`, `"level":"debug"`), drawn in the theme's colors. Filters: Both, Output, Errors (standard error). Opened again, it goes on from the last line shown, nothing twice; opened afresh, it gives the last 1000 lines. From UnifyTerm 0.17 it opens only from a container's row (`l`) and is not listed among the views; UnifyTerm 0.16 and earlier list it, and opened from there it shows the newest started running container. When the container stops, the log says it ended. |
@@ -94,5 +95,5 @@ instructions written to mislead it. The tool puts each line after a `| ` on a li
 
 ## Tests
 
-`cargo test -p unifyterm-docker` runs the plugin as UnifyTerm 0.15 and 0.16 run it (UnifyTerm's
-own client, `unifyterm-plugin` at the tag `v0.22.0`), with a pretend docker (`examples/fake_docker.rs`).
+`cargo test -p unifyterm-docker` runs the plugin as UnifyTerm 0.15, 0.16, 0.22 and 0.23 run it (UnifyTerm's
+own client, `unifyterm-plugin` at the tag `v0.23.0`), with a pretend docker (`examples/fake_docker.rs`).

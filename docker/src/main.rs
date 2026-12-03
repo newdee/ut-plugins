@@ -78,6 +78,9 @@ pub struct Plugin {
     usage_feed: Mutex<Option<Stopper>>,
     /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
     charted: bool,
+    /// UnifyTerm draws a chart below a table (0.23): the containers view has the CPU of the
+    /// container at the cursor below its rows.
+    chart_below: bool,
     charts: Mutex<Charts>,
 }
 
@@ -109,6 +112,7 @@ impl Plugin {
             watching: AtomicBool::new(false),
             usage_feed: Mutex::new(None),
             charted: hello.host_at_least(0, 16),
+            chart_below: hello.host_at_least(0, 23),
             charts: Mutex::new(Charts::default()),
         }
     }
@@ -166,6 +170,13 @@ impl Plugin {
             ],
             "tools": tools::offered(),
         });
+        if self.chart_below {
+            // A table, the row chosen beside it, and a chart below following the row (0.23);
+            // `kind: table` stays for an older UnifyTerm. The side column draws the rows only.
+            manifest["views"][0]["components"] = json!([{"type": "table"}, {"type": "detail"},
+                                                         {"type": "chart", "follows": "row"}]);
+            manifest["views"][0]["chart"] = charts::row_chart(words);
+        }
         if self.charted {
             if let Some(views) = manifest["views"].as_array_mut() {
                 views.extend(charts::views(words));
@@ -252,6 +263,8 @@ impl Plugin {
                 if renamed {
                     self.peer.changed(charts::CPU, None);
                     self.peer.changed(charts::MEMORY, None);
+                    // The containers view (its chart below the rows too, 0.23) is told by the
+                    // round or the refresh that read them.
                 }
                 Ok(())
             }
@@ -754,10 +767,12 @@ impl Plugin {
 }
 
 impl Plugin {
-    /// `series/list`: a chart's series, of every container or of the one named.
+    /// `series/list`: a chart's series, of every container or of the one named (the containers
+    /// view's chart, 0.23: the container at the cursor).
     fn series(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        if !self.charted || (view != charts::CPU && view != charts::MEMORY) {
+        let below = self.chart_below && view == CONTAINERS;
+        if !below && (!self.charted || (view != charts::CPU && view != charts::MEMORY)) {
             bail!("no chart {view:?}");
         }
         let item = params
@@ -766,6 +781,19 @@ impl Plugin {
             .filter(|item| !item.is_empty());
         let from = params.get("from").and_then(Value::as_i64);
         let to = params.get("to").and_then(Value::as_i64);
+        if below {
+            // Its name as the list has it: a container never seen running has no series yet.
+            let name = item.and_then(|item| {
+                self.state()
+                    .containers
+                    .iter()
+                    .find(|container| container.id == item || container.short_id() == item)
+                    .map(|container| container.name.clone())
+            });
+            return Ok(self
+                .charts()
+                .row_series(view, item, name.as_deref(), from, to));
+        }
         Ok(self.charts().series(view, item, from, to))
     }
 }

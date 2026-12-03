@@ -62,6 +62,14 @@ pub struct Charts {
     seen: bool,
 }
 
+/// The containers view's chart (UnifyTerm 0.23, below the table): the container at the cursor's
+/// CPU, as the CPU chart draws it.
+pub fn row_chart(words: &Words) -> Value {
+    json!({"type": "line", "x": {"kind": "time"},
+           "y": {"kind": "share", "title": words.cpu, "min": 0, "max": 1},
+           "ranges": RANGES})
+}
+
 /// The chart views of the manifest.
 pub fn views(words: &Words) -> [Value; 2] {
     [
@@ -206,16 +214,57 @@ impl Charts {
                 )
             })
             .collect();
-        let marks: Vec<Value> = self
-            .marks
+        json!({"series": series, "marks": self.marks_of(wanted, from, to)})
+    }
+
+    /// `series/list` of the containers view's chart (UnifyTerm 0.23, below the table, following
+    /// the row at the cursor): that container's CPU, given even with no point yet (one never seen
+    /// running: named `name`, as the containers' list has it), so the points told after are
+    /// drawn. Read whole each time the cursor moves: the view has this container's series, and no
+    /// other's.
+    pub fn row_series(
+        &mut self,
+        view: &str,
+        item: Option<&str>,
+        name: Option<&str>,
+        from: Option<i64>,
+        to: Option<i64>,
+    ) -> Value {
+        let Some(item) = item else {
+            self.told.read_anew(view, []);
+            return json!({"series": [], "marks": []});
+        };
+        let id = item.get(..12).unwrap_or(item).to_owned();
+        let named = |title: &str| -> String {
+            if title.is_empty() {
+                name.map_or_else(|| id.clone(), one_line)
+            } else {
+                title.to_owned()
+            }
+        };
+        let (title, points, newest) = match self.tracks.get(&id) {
+            Some(track) => (
+                named(&track.title),
+                track.cpu.between(from, to),
+                track.cpu.last_time_until(to),
+            ),
+            None => (named(""), Vec::new(), None),
+        };
+        self.told.read_anew(view, [(id.as_str(), newest)]);
+        json!({"series": [{"id": id, "title": title, "color": color_for(&id), "points": points}],
+               "marks": self.marks_of(Some(&id), from, to)})
+    }
+
+    /// The marks of `wanted` (all when none) from `from` to `to`.
+    fn marks_of(&self, wanted: Option<&str>, from: Option<i64>, to: Option<i64>) -> Vec<Value> {
+        self.marks
             .iter()
             .filter(|mark| wanted.is_none_or(|wanted| wanted == mark.id))
             .filter(|mark| {
                 from.is_none_or(|from| mark.at >= from) && to.is_none_or(|to| mark.at <= to)
             })
             .map(|mark| json!({"x": mark.at, "text": mark.text, "color": mark.color}))
-            .collect();
-        json!({"series": series, "marks": marks})
+            .collect()
     }
 
     /// What to tell (`chart/points`) each chart read: each container's points newer than it has.
@@ -500,6 +549,41 @@ mod tests {
         );
         let web = charts.series(CPU, Some("aaaaaaaaaaaa"), Some(0), Some(9_000))["marks"].clone();
         assert_eq!(web.as_array().map(Vec::len), Some(1), "an item's own marks");
+        // Below the table (0.23): the row's own marks, its series named though it has no point.
+        let row = charts.row_series(
+            "containers",
+            Some(&"b".repeat(64)),
+            Some("db"),
+            Some(0),
+            Some(9_000),
+        );
+        assert_eq!(
+            row,
+            json!({"series": [{"id": "bbbbbbbbbbbb", "title": "db", "color": color_for("bbbbbbbbbbbb"),
+                               "points": []}],
+                   "marks": [{"x": 7_000, "text": "db started", "color": "green"}]})
+        );
+        assert_eq!(
+            charts.row_series("containers", None, None, None, None),
+            json!({"series": [], "marks": []}),
+            "no row: nothing"
+        );
+        assert_eq!(
+            charts.row_series(
+                "containers",
+                Some("bbbbbbbbbbbb"),
+                None,
+                Some(0),
+                Some(9_000)
+            )["series"][0]["id"],
+            "bbbbbbbbbbbb",
+            "a short id: the same series (named by the name given; none given, by its id)"
+        );
+        assert_eq!(
+            charts.row_series("containers", Some("zz"), None, None, None)["series"][0],
+            json!({"id": "zz", "title": "zz", "color": color_for("zz"), "points": []}),
+            "an id it never saw and no name: by its id"
+        );
         let _ = charts.record("aaaaaaaaaaaa", 9_000, 0.1, 1);
         charts.forget_old(11_000 + SPAN + 1);
         assert_eq!(

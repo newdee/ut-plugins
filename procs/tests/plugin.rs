@@ -144,6 +144,111 @@ fn series(client: &mut Client, view: &str, item: Option<&str>) -> SeriesList {
         .expect("listed")
 }
 
+/// The `chart/points` told of `view` within `wait`: each series id with its points' times.
+fn points_told(client: &mut Client, view: &str, wait: Duration) -> Vec<(String, Vec<f64>)> {
+    let until = Instant::now() + wait;
+    let mut told = Vec::new();
+    while Instant::now() < until {
+        for notice in client.notices(Duration::from_millis(300)) {
+            if let Notice::ChartPoints(points) = notice
+                && points.view == view
+            {
+                for series in points.series {
+                    told.push((series.id, series.points.iter().map(|p| p[0]).collect()));
+                }
+            }
+        }
+    }
+    told
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_23_draws_the_machine_and_the_process_at_the_cursor_below_the_table() {
+    use unifyterm_plugin::manifest::{Component, Follows};
+    let busy = Spin::start("busy", "ut-procs-test-below");
+    let other = Spin::start("sleep", "ut-procs-test-below-other");
+    let mut client = start_as(StartedFor::Window, "0.23.0");
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(clashes, Vec::<String>::new());
+    let view = &client.manifest.views[0];
+    assert_eq!(view.kind, ViewKind::Table, "kind: table for older versions");
+    assert_eq!(
+        view.components,
+        [
+            Component::Table,
+            Component::Detail,
+            Component::Chart {
+                follows: Follows::Row
+            }
+        ]
+    );
+    assert_eq!(view.chart_below(), Some(Follows::Row));
+    let chart = view.chart.as_ref().expect("its chart");
+    assert_eq!((chart.kind, chart.y.kind), (ChartKind::Line, YKind::Share));
+    assert_eq!(
+        view.place,
+        Place::Side,
+        "the side column draws its rows only"
+    );
+
+    // The row at the cursor: its process before the machine, listed at once.
+    let row = row_of(&mut client, busy.pid());
+    let first = series(&mut client, "processes", Some(&row.id));
+    let ids: Vec<&str> = first.series.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [row.id.as_str(), "machine"]);
+    let last = first
+        .series
+        .iter()
+        .flat_map(|s| s.points.iter().map(|p| p[0]))
+        .fold(f64::MIN, f64::max);
+    client.notices(Duration::ZERO);
+    let told = points_told(&mut client, "processes", Duration::from_secs(5));
+    let of = |id: &str| -> Vec<f64> {
+        told.iter()
+            .filter(|(told_id, _)| told_id == id)
+            .flat_map(|(_, times)| times.clone())
+            .collect()
+    };
+    assert!(
+        !of(&row.id).is_empty() && !of("machine").is_empty(),
+        "both told: {told:?}"
+    );
+    for id in [row.id.as_str(), "machine"] {
+        let times = of(id);
+        assert!(
+            times.iter().all(|t| *t > last),
+            "{id}: none it had: {times:?} after {last}"
+        );
+        assert!(
+            times.windows(2).all(|p| p[1] > p[0]),
+            "{id}: each once: {times:?}"
+        );
+    }
+
+    // The cursor moves: the other process now, the first told no more.
+    let moved = row_of(&mut client, other.pid());
+    let second = series(&mut client, "processes", Some(&moved.id));
+    assert_eq!(second.series[0].id, moved.id);
+    client.notices(Duration::ZERO);
+    let told = points_told(&mut client, "processes", Duration::from_secs(5));
+    assert!(
+        told.iter().all(|(id, _)| *id != row.id),
+        "the row left is told no more: {told:?}"
+    );
+    assert!(told.iter().any(|(id, _)| *id == moved.id), "{told:?}");
+    client.shutdown();
+
+    // UnifyTerm 0.22: the table alone, as before.
+    let client = start_as(StartedFor::Window, "0.22.0");
+    assert_eq!(client.manifest.views[0].components, Vec::new());
+    assert_eq!(client.manifest.views[0].chart_below(), None);
+    client.shutdown();
+}
+
 #[test]
 #[allow(clippy::too_many_lines)]
 fn unifyterm_0_16_charts_the_machine_and_a_process_beside_it() {

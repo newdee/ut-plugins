@@ -10,7 +10,7 @@ It needs nothing else: it reads Windows, macOS and Linux itself (the Rust librar
 
 ## Needs
 
-- UnifyTerm 0.15.0 or later (tables); 0.16.0 or later for the charts. `ut plugin install` needs
+- UnifyTerm 0.15.0 or later (tables); 0.16.0 or later for the charts; 0.23.0 for the chart below the table. `ut plugin install` needs
   0.13.0.
 
 ## Install
@@ -40,7 +40,8 @@ locale = "zh-CN"             # over UnifyTerm's language
 | In UnifyTerm | What the plugin does |
 |---|---|
 | Processes (Ctrl-Alt-P) | A table: name, PID, CPU, memory, user, started, load. Most CPU first, then most memory. Filters: All (first), Mine (your user's), Busy (10% of the machine's CPU or more, or 1 GiB of memory or more). A process at 10% or more is red and tagged "high CPU"; one at 1 GiB or more is tagged "big memory". UnifyTerm sorts (`s`), searches (`/`, also by PID) and marks (`Space`). |
-| The side column | The first column and the load tag of the busiest processes. |
+| The side column | The first column and the load tag of the busiest processes (the rows only: no chart there). |
+| Below the table (UnifyTerm 0.23) | A chart of the machine's CPU and, as a second line, the process at the cursor's share of it; it follows the cursor. `Tab` goes rows, chart, list of views; `z` lets the part you are in fill the view. The chart's own keys work there (`1`-`9` hide or show a line). |
 | Details | Path, parent, status, CPU of one core, read and written, started, and the command line. |
 | `x` End | Asks every process marked (or the one at the cursor) to end, after you confirm: SIGTERM on macOS and Linux. Windows has no such request: there it ends them at once. |
 | `X` Force end | Ends them at once (SIGKILL), after you confirm. |
@@ -92,6 +93,6 @@ may hold passwords and keys.
 
 ## Tests
 
-`cargo test -p unifyterm-procs` runs the plugin as UnifyTerm 0.15 and 0.16 run it (UnifyTerm's own
-client, `unifyterm-plugin` at the tag `v0.22.0`), against this machine's
+`cargo test -p unifyterm-procs` runs the plugin as UnifyTerm 0.15, 0.16, 0.22 and 0.23 run it (UnifyTerm's own
+client, `unifyterm-plugin` at the tag `v0.23.0`), against this machine's
 real processes: the tests start processes of their own, find them, and end them.

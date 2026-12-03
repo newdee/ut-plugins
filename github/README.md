@@ -106,4 +106,4 @@ line of the tool's own; what the text says is still the writer's.
 ## Tests
 
 `cargo test -p unifyterm-github` runs the plugin as UnifyTerm 0.14 runs it (UnifyTerm's own client,
-`unifyterm-plugin` at the tag `v0.22.0`), with a pretend gh (`examples/fake_gh.rs`).
+`unifyterm-plugin` at the tag `v0.23.0`), with a pretend gh (`examples/fake_gh.rs`).
