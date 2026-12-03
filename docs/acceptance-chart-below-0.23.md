@@ -33,3 +33,22 @@ What changed:
 - kit, procs and docker tests 3 times: exit 0 each; the same 78 lines, hash `1E-77-B9-5C-CD-DD`; no program of the tests left running after any.
 
 Accepted: rounds 1, 2 and 3 clean in a row. CI on the commit before the tags.
+
+## CI on `22d20ca`, and rounds 4 to 6
+
+- macOS passed. Windows and Linux: **found**: the procs 0.23 test listed a process's row, and the chart's answer for it had the machine's series only. `rows/list` may sample by itself (before the window's run watches), and only that run records samples into the charts: a row can be shown before the charts know it, and 0.23 drops the points of a series the first answer did not list. One place (docker's row chart gives a series with no point already), an edge between two samplers. Fixed: a row the charts have not recorded is given a series with no point, titled as the table names it (`charts::title_of`, which the charts' own record uses too), and followed, so its first point is told as it comes. Test `a_row_the_charts_have_not_seen_yet_is_given_and_told_from_its_first_point`.
+
+### Round 4 (clean 1): the mechanism alive
+
+- Mutations 9 made (the 8, and C10: a row not recorded given no series), 9 caught. No program of the tests left running.
+- fmt 0; clippy 0; the workspace 221 passed, 0 failed, 7 ignored.
+
+### Round 5 (clean 2): static consistency
+
+- `cargo xtask check` passed for both tags. Private scan of the commit and the change: 1260 lines, 0 found. The change is procs's charts and main; its words say what it does.
+
+### Round 6 (clean 3): the same output again
+
+- kit, procs and docker tests 3 times: exit 0 each, 79 lines, hash `3E-92-E2-43-94-13`; no program of the tests left running.
+
+Accepted again: rounds 4, 5 and 6 clean in a row.

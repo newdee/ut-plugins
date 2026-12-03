@@ -129,6 +129,11 @@ pub struct Charts {
     told: Told,
 }
 
+/// A process's series' title: its name and pid.
+pub fn title_of(proc: &crate::sample::Proc) -> String {
+    format!("{} ({})", one_line(&proc.name), proc.pid)
+}
+
 /// The processes view's chart (UnifyTerm 0.23, below the table): the machine's CPU and the process
 /// at the cursor's, as the CPU chart draws them.
 pub fn row_chart(words: &Words) -> Value {
@@ -186,12 +191,10 @@ impl Charts {
             self.rates.push(now, io);
         }
         for proc in &sample.procs {
-            let track = self.procs.entry(proc.id()).or_insert_with(|| {
-                Track::new(
-                    format!("{} ({})", one_line(&proc.name), proc.pid),
-                    PROCESS_SPAN,
-                )
-            });
+            let track = self
+                .procs
+                .entry(proc.id())
+                .or_insert_with(|| Track::new(title_of(proc), PROCESS_SPAN));
             track.cpu.push(now, share(proc.cpu_percent));
             #[allow(clippy::cast_precision_loss)]
             track.memory.push(now, proc.memory as f64);
@@ -247,30 +250,35 @@ impl Charts {
             );
             return json!({"series": series});
         }
-        self.usage(view, view, item, from, to, false)
+        self.usage(view, view, item, None, from, to, false)
     }
 
     /// `series/list` of the processes view's chart (UnifyTerm 0.23, below the table, following
-    /// the row at the cursor): the machine's CPU, and the process at the cursor's before it (its
-    /// series given even with no point yet, so the points told after are drawn). Read whole each
-    /// time the cursor moves: the view has what this answer gives, and no other process's.
+    /// the row at the cursor): the machine's CPU, and the process at the cursor's before it. Its
+    /// series is given even with no point yet (one the table sampled before the charts did:
+    /// titled `title`), so the points told after are drawn. Read whole each time the cursor
+    /// moves: the view has what this answer gives, and no other process's.
     pub fn row_series(
         &mut self,
         view: &str,
         item: Option<&str>,
+        title: Option<&str>,
         from: Option<i64>,
         to: Option<i64>,
     ) -> Value {
-        self.usage(view, CPU, item, from, to, true)
+        self.usage(view, CPU, item, title, from, to, true)
     }
 
-    /// The machine's series of `kind` (CPU or memory) and `item`'s before it; what `view` has
-    /// been given is kept (anew: only this).
+    /// The machine's series of `kind` (CPU or memory) and `item`'s before it (one with no track
+    /// yet, given `unseen` as its title: no point); what `view` has been given is kept (anew:
+    /// only this).
+    #[allow(clippy::too_many_arguments)]
     fn usage(
         &mut self,
         view: &str,
         kind: &str,
         item: Option<&str>,
+        unseen: Option<&str>,
         from: Option<i64>,
         to: Option<i64>,
         anew: bool,
@@ -280,13 +288,22 @@ impl Charts {
             MACHINE.to_owned(),
             self.machine.of(kind).last_time_until(to),
         )];
-        if let Some((id, track)) = item.and_then(|id| self.procs.get_key_value(id)) {
-            series.push(
-                json!({"id": id, "title": track.title, "color": PROCESS_COLOR,
-                               "points": track.of(kind).between(from, to)}),
-            );
-            given.push((id.clone(), track.of(kind).last_time_until(to)));
-            let id = id.clone();
+        let row = match item.and_then(|id| self.procs.get_key_value(id)) {
+            Some((id, track)) => Some((
+                id.clone(),
+                track.title.clone(),
+                track.of(kind).between(from, to),
+                track.of(kind).last_time_until(to),
+            )),
+            None => item
+                .zip(unseen)
+                .map(|(id, title)| (id.to_owned(), title.to_owned(), Vec::new(), None)),
+        };
+        if let Some((id, title, points, newest)) = row {
+            series
+                .push(json!({"id": id, "title": title, "color": PROCESS_COLOR, "points": points}));
+            given.push((id.clone(), newest));
+            // Followed: its points are told as they come (one not recorded yet, from its first).
             self.followed.retain(|followed| *followed != id);
             self.followed.push_back(id);
             if self.followed.len() > FOLLOWED_MOST {
@@ -529,6 +546,36 @@ mod tests {
         );
         assert!(of(CPU).is_none(), "the CPU chart was never read");
         assert_eq!(charts.take_pending(), Vec::<Value>::new(), "told once");
+    }
+
+    #[test]
+    fn a_row_the_charts_have_not_seen_yet_is_given_and_told_from_its_first_point() {
+        let mut charts = Charts::new(Words::of(false));
+        charts.record(&sample(10.0, 1, vec![]), 1_000, f64::from);
+        // The table sampled process 7 before the charts did: listed with no point.
+        let answer = charts.row_series("processes", Some("7:1"), Some("node (7)"), None, None);
+        assert_eq!(
+            answer["series"][0],
+            json!({"id": "7:1", "title": "node (7)", "color": "blue", "points": []})
+        );
+        assert_eq!(answer["series"][1]["id"], "machine");
+        charts.record(
+            &sample(20.0, 1, vec![proc(7, 1, 40.0, 5)]),
+            3_000,
+            f64::from,
+        );
+        let told = charts.take_pending();
+        assert_eq!(
+            told,
+            [json!({"view": "processes", "series": [
+                {"id": "machine", "points": [[3_000.0, 0.2]]},
+                {"id": "7:1", "points": [[3_000.0, 40.0]]}
+            ]})],
+            "its first point told as it comes"
+        );
+        // Not a process at all, or no title given: the machine's only.
+        let none = charts.row_series("processes", Some("9:9"), None, None, None);
+        assert_eq!(none["series"].as_array().map(Vec::len), Some(1));
     }
 
     #[test]

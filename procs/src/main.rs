@@ -178,7 +178,19 @@ impl Plugin {
         let from = params.get("from").and_then(Value::as_i64);
         let to = params.get("to").and_then(Value::as_i64);
         if below {
-            return Ok(self.charts().row_series(view, item, from, to));
+            // As the table names it: a process the table sampled before the charts did has no
+            // series yet, and is given one with no point.
+            let title = item.and_then(|item| {
+                self.last
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_ref()
+                    .and_then(|(_, sample)| sample.procs.iter().find(|proc| proc.id() == item))
+                    .map(charts::title_of)
+            });
+            return Ok(self
+                .charts()
+                .row_series(view, item, title.as_deref(), from, to));
         }
         Ok(self.charts().series(view, item, from, to))
     }
