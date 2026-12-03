@@ -52,3 +52,9 @@ Accepted: rounds 1, 2 and 3 clean in a row. CI on the commit before the tags.
 - procs, rss, feishu and github tests 3 times: exit 0 each, 154 lines, hash `F0-71-A8-45-5C-FB`; no program of the tests left running.
 
 Accepted again: rounds 4, 5 and 6 clean in a row.
+
+## Release
+
+- CI on `60fffc3`: Windows, macOS, Linux passed. Tags `rss-v0.5.0`, `feishu-v0.4.0`, `github-v0.2.0`, `procs-v0.4.1`, each pushed alone.
+- rss and github: a macOS job never had a runner; rerun once each. All four released: not drafts, 5 assets each, 4 of 4 hashes as `SHA256SUMS.txt` says, the notes in place; `plugins.json` names them.
+- rss's first check gave 0 of 4: each download was cut short by the network (4102080 bytes of 6758096, and so on), while GitHub's own digest of each file equals `SHA256SUMS.txt`. The check's fault: it now downloads each file until it has the size GitHub lists, and says so when it cannot. Checked again: 4 of 4.
