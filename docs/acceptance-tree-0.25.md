@@ -70,21 +70,36 @@ What changed:
 - Seen on Windows meanwhile, not changed: sysinfo gives 146 of 331 processes no start and 155 no user (the system's services); 32 at the top, mostly processes whose parent ended (`git`, `conhost`).
 - A gap closed before round 1, found while writing the mutations: the table's start taken from sysinfo again would name both a row and its parent `pid:0`, still matching, and no test would fail: the 0.25 test now says no row is named `pid:0` on macOS. Ending another user's process is not tested (a test run as root would end it): the start it compares comes from the same `family`.
 
-## Round 1 (clean 1): the mechanism
+## First count, ended by CI (not counted)
 
-- On Windows, 5 mutations: K1 to K3 (the kernel's parent not taken, a parent pid of 0 kept, the kernel's start over sysinfo's), X1 (unsafe allowed in `net.rs` too), X2 (the workspace back to `forbid`). 5 caught, by `kinfo`'s and xtask's tests; every original text back once after.
-- On the Mac, 6 mutations of the code compiled there only (a shell script, each put back with git): M1, M2 (the parent's or the start's offset wrong), M3 (this process's entry not checked), M4 (the table's start from sysinfo), M5 (`family` not reading the kernel's table), M6 (no table read). 6 caught: M1 to M3 and M6 by the kernel table's test, M4 and M5 by the plugin's 0.25 test. The folder clean after (`git status`).
+Three rounds were run and recorded clean, and the change pushed to main (e7898bd): CI's macOS clippy (Rust 1.100.1) refused `kinfo.rs`: `using chunks_exact with a constant chunk size` (`clippy::chunks_exact_to_as_chunks`). The code's fault: the macOS part is compiled on the Mac only, whose clippy here is 1.96 and 1.98, which do not have this lint; Windows's clippy, 1.100.1, does not compile it. No tag was made; nothing was released.
 
-## Round 2 (clean 2): against another source, and edges
+- One-off in the code (the one `chunks_exact` in the workspace); the gap is in the checking: code compiled on macOS only is linted by CI's Rust only on CI. Linting it from Windows (`--target aarch64-apple-darwin`) was tried: it needs a C compiler and bindgen for `ring`, `blake3`, `libsqlite3-sys`, `netstat2`, not here. Installing 1.100.1 on the Mac is not done without asking. So CI is the gate for it: no tag until CI passes on the commit tagged.
+- Fixed (95dccd1): `as_chunks::<SIZE>()`, with the rest checked empty. CI passed on it.
+- The count started again. Its round 1 found a second problem, below.
 
-- The Mac: every process's parent as the plugin gives it, against `ps -axo pid,ppid` read just after: 550 and 555 processes, 546 in both, the parent the same for 546 (the others started or ended between the two reads).
-- Reading the kernel's table: 0.26 ms for 555 processes (100 reads, C, `-O2`), once a sample.
-- Windows reads as 0.6.0: the kernel's table is empty there; 331 processes, 32 at the top, as before the change.
+## Second count
 
-## Round 3 (clean 3): static consistency
+### Round (found): the mechanism
 
-- `cargo xtask check --tag procs-v0.6.1` passed. Private scan of the change: 10 files, 8090 lines, nothing found. `allow(unsafe_code)` in `procs/src/kinfo.rs` only (and xtask's test, which names it).
-- The README's and the notes' claims held: 571 of 572 (round 0's measure on the Mac); Windows and Linux as before (no table there; `family` gives sysinfo's values when the table is empty).
-- fmt 0; clippy 0 (workspace, every target, `--locked`); the workspace 241 passed, 0 failed, 7 ignored. On the Mac: clippy of procs and xtask 0, procs 25 + 10 and xtask 10 passed. The Mac's folders removed and its pane closed.
+- On the Mac (1.98), M1 to M6 again, and M7 (the cut table taken: the check of the rest removed): 6 caught, M7 not. The test's cut table was all zeros, which does not hold this process, so it was refused for that reason, not for being cut. A gap in the test.
+- Fixed (4e7ac6b): the cut is tested with the same entry that is taken whole: that entry alone taken; a byte more refused; no bytes refused. CI passed on it.
 
-Accepted: rounds 1, 2 and 3 clean in a row.
+### Round 1 (clean 1): the mechanism
+
+- On the Mac (1.98): clippy of procs and xtask 0. M1 to M7: 7 caught (M1 to M3, M6, M7 by the kernel table's test; M4, M5 by the plugin's 0.25 test); the folder clean after.
+- On Windows: K1 to K3, X1, X2: 5 caught; every original text back once after.
+
+### Round 2 (clean 2): against another source, three times
+
+- The Mac, the plugin's parents against `ps -axo pid,ppid` read just after, three runs: 537 and 541 processes, the parent the same for all 532 in both; 536 and 540, 531 of 531; 532 and 535, 526 of 526. Each run: 1 at the top (launchd), none without a start, 166 without a user; listed in 402 to 414 ms.
+- Reading the kernel's table (measured in the first count): 0.26 ms for 555 processes.
+
+### Round 3 (clean 3): static consistency
+
+- `cargo xtask check --tag procs-v0.6.1` passed; fmt 0; clippy 0 (workspace, every target, `--locked`); the workspace 241 passed, 0 failed, 7 ignored.
+- `as_chunks` is Rust 1.88; the workspace's `rust-version` is 1.93.
+- Private scan of the change since 0.6.0: 391 lines added, nothing found. `allow(unsafe_code)` in `procs/src/kinfo.rs` only (and xtask's test, which names it).
+- The README's and the notes' claims held: every process but launchd under its parent (571 of 572 in the first count; 1 at the top in each run of round 2); Windows and Linux as before (no table there).
+
+Accepted: rounds 1, 2 and 3 of the second count clean in a row; CI passed on the commit to be tagged (4e7ac6b plus this record).
