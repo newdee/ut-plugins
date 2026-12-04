@@ -103,14 +103,15 @@ mod macos {
     /// The table in `bytes`, if it is whole entries and gives this process (`me`) its parent
     /// (`parent`) and a start: else the layout is not the one read here, and nothing is taken.
     pub(super) fn parsed(bytes: &[u8], me: u32, parent: u32) -> Option<Table> {
-        if bytes.is_empty() || !bytes.len().is_multiple_of(SIZE) {
+        let (entries, rest) = bytes.as_chunks::<SIZE>();
+        if entries.is_empty() || !rest.is_empty() {
             return None;
         }
-        let int = |entry: &[u8], at: usize| {
+        let int = |entry: &[u8; SIZE], at: usize| {
             i32::from_ne_bytes(entry[at..at + 4].try_into().expect("four bytes"))
         };
-        let table: Table = bytes
-            .chunks_exact(SIZE)
+        let table: Table = entries
+            .iter()
             .filter_map(|entry| {
                 let start = i64::from_ne_bytes(entry[START..START + 8].try_into().expect("eight"));
                 Some((
