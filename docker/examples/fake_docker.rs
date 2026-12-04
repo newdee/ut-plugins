@@ -72,14 +72,19 @@ fn main() {
             }
         }
         [verb @ ("restart" | "stop" | "start"), id] => {
-            let mut world = read_world(&dir);
-            if world["refuse"]
+            // Refused before the lock: it changes nothing, and `exit` would leave the lock held
+            // (it runs no `Drop`).
+            if read_world(&dir)["refuse"]
                 .as_array()
                 .is_some_and(|ids| ids.iter().any(|r| r == *id))
             {
                 eprintln!("Error response from daemon: cannot {verb} container {id}: refused");
                 std::process::exit(1);
             }
+            // Actions on many containers run at once: each changes the world under the lock, or
+            // one would write back a world read before another's change, and undo it.
+            let _lock = Lock::take(&dir);
+            let mut world = read_world(&dir);
             let state = if *verb == "stop" { "exited" } else { "running" };
             if let Some(rows) = world["containers"].as_array_mut() {
                 for row in rows.iter_mut().filter(|row| row["Id"] == *id) {
@@ -90,7 +95,15 @@ fn main() {
             println!("{id}");
         }
         ["stats", "--format", _] => loop {
-            // Each round: the screen cleared, then a line a running container.
+            // Its test gone (its folder removed, also when it failed): it ends. Else, with no
+            // container running it writes nothing, never learns its reader is gone, and holds the
+            // test's error output open for ever.
+            if !dir.exists() {
+                return;
+            }
+            // Each round as Docker 27 writes it: the screen cleared, a line a running container,
+            // each ended by clearing the rest of the line, then a line cleared and the rest of the
+            // screen.
             let world = read_world(&dir);
             // As docker: with no container running it writes nothing, not even the clearing.
             let mut out = String::new();
@@ -111,7 +124,10 @@ fn main() {
                             "MemUsage": stats["mem"].as_str().unwrap_or("0B / 1GiB")})
                     .to_string(),
                 );
-                out.push('\n');
+                out.push_str("\u{1b}[K\n");
+            }
+            if cleared {
+                out.push_str("\u{1b}[K\n\u{1b}[J");
             }
             let mut stdout = std::io::stdout().lock();
             if stdout
@@ -172,6 +188,9 @@ fn main() {
             }
             loop {
                 std::thread::sleep(Duration::from_millis(150));
+                if !dir.exists() {
+                    return;
+                }
                 let world = read_world(&dir);
                 let now = rows(&world);
                 for row in now.iter().skip(shown) {
@@ -207,6 +226,47 @@ fn print_row(row: &Value) {
         let mut out = std::io::stdout().lock();
         let _ = out.write_all(line.as_bytes());
         let _ = out.flush();
+    }
+}
+
+/// The world's lock, held while it is read, changed and written back: a file made only when it is
+/// not there, naming who holds it. One not let go (a call that died holding it) is not taken: the
+/// next call says so after 5 s, and fails.
+struct Lock(PathBuf);
+
+impl Lock {
+    fn take(dir: &Path) -> Self {
+        let path = dir.join("world.lock");
+        for _ in 0..TRIES * 10 {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                // Who holds it, for the message of one that waits too long.
+                let _ = write!(
+                    file,
+                    "{} {:?}",
+                    std::process::id(),
+                    std::env::args().collect::<Vec<_>>()
+                );
+                return Self(path);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Not taken: said, not gone on without it (and another's lock not removed after).
+        let holder = std::fs::read_to_string(&path).unwrap_or_default();
+        eprintln!(
+            "fake docker: {} still held after 5 s, by {holder}",
+            path.display()
+        );
+        std::process::exit(1)
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 

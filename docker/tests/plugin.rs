@@ -11,10 +11,10 @@ use unifyterm_plugin::manifest::{ChartKind, ColumnKind, Opened, Place, ViewKind,
 use unifyterm_plugin::types::{
     ActionDone, ActionRunParams, Color, HostInfo, InitializeParams, ItemsListParams, Level,
     LogCloseParams, LogLine, LogOpenParams, Row, RowGetParams, RowTone, SeriesList,
-    SeriesListParams, StartedFor, Tone, ToolCallParams,
+    SeriesListParams, StartedFor, Stat, StatsGetParams, Tone, ToolCallParams,
 };
 use unifyterm_plugin::wire::{
-    CallTool, CloseLog, GetRow, ListRows, ListSeries, Notice, OpenLog, RunAction,
+    CallTool, CloseLog, GetRow, GetStats, ListRows, ListSeries, Notice, OpenLog, RunAction,
 };
 
 const WAIT: Duration = Duration::from_secs(15);
@@ -519,6 +519,323 @@ fn unifyterm_0_23_draws_the_container_at_the_cursor_below_the_table() {
     // docker it started would be left running.
     let client = fixture.start_as(StartedFor::Window, "0.22.0");
     assert_eq!(client.manifest.views[0].components, Vec::new());
+    client.shutdown();
+}
+
+fn stats(client: &mut Client, filter: Option<&str>) -> anyhow::Result<Vec<Stat>> {
+    client
+        .call::<GetStats>(&StatsGetParams {
+            view: "containers".into(),
+            filter: filter.map(str::to_owned),
+            item: None,
+        })
+        .map(|list| list.stats)
+}
+
+/// The manifest as the plugin writes it, before UnifyTerm's client reads it into its types (which
+/// drop what they do not keep): one `initialize` line in, one line out.
+fn raw_manifest(fixture: &Fixture, version: &str) -> Value {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let params = InitializeParams {
+        protocol: unifyterm_plugin::PROTOCOL,
+        host: HostInfo {
+            name: "UnifyTerm".into(),
+            version: version.into(),
+            os: std::env::consts::OS.into(),
+        },
+        data_dir: fixture.folder.path().join("data"),
+        settings: json!({"docker": [fake_docker().to_string_lossy(), "--fake-dir", fixture.dir().to_string_lossy()]}),
+        proxy: None,
+        locale: "en".into(),
+        started_for: StartedFor::Tools,
+    };
+    let mut child = std::process::Command::new(plugin())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut stdin = child.stdin.take().expect("its input");
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params});
+    writeln!(stdin, "{request}").expect("written");
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().expect("its output"))
+        .read_line(&mut line)
+        .expect("read");
+    drop(stdin);
+    let _ = child.wait();
+    serde_json::from_str::<Value>(&line).expect("JSON")["result"].clone()
+}
+
+/// Each row's name and the id of the row above it.
+fn tree_of(rows: &[Row]) -> Vec<(&str, Option<&str>)> {
+    rows.iter()
+        .map(|row| {
+            (
+                row.cells["name"].as_str().unwrap_or_default(),
+                row.parent.as_deref(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_25_puts_the_containers_under_their_projects_under_their_numbers() {
+    use unifyterm_plugin::manifest::{Component, Follows, Tree};
+    const SHOP: &str = "compose:shop";
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start_as(StartedFor::Window, "0.25.0");
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(clashes, Vec::<String>::new(), "o, O and t are free");
+    assert_eq!(
+        client.manifest.views[0].components,
+        [
+            Component::Stats {
+                follows: Follows::View
+            },
+            Component::Table { tree: Tree::Shown },
+            Component::Detail,
+            Component::Chart {
+                follows: Follows::Row
+            }
+        ]
+    );
+
+    // The project's row before the first of its containers, each of them under it.
+    let all = rows_with_usage(&mut client);
+    assert_eq!(
+        tree_of(&all),
+        [
+            ("grafana", None),
+            ("shop", None),
+            ("shop-api-1", Some(SHOP)),
+            ("shop-db-1", Some(SHOP)),
+            ("shop-worker-1", Some(SHOP))
+        ]
+    );
+    let shop = &all[1];
+    assert_eq!(shop.id, SHOP);
+    assert_eq!(
+        shop.cells["state"],
+        json!({"text": "2/3 running", "color": "red"}),
+        "of its three, two run, one unhealthy"
+    );
+    assert!(
+        (shop.cells["cpu"].as_f64().expect("a share") - 0.39).abs() < 1e-9,
+        "152% and 4% of one core, of 4 cores"
+    );
+    assert_eq!(shop.cells["memory"], 412 * 1024 * 1024 + 1_610_612_736_u64);
+    assert_eq!(shop.tone, None);
+
+    // Filtered or searched: the project's row with the containers shown, its state of all.
+    let running = rows(&mut client, None, None).expect("listed");
+    assert_eq!(
+        tree_of(&running),
+        [
+            ("grafana", None),
+            ("shop", None),
+            ("shop-api-1", Some(SHOP)),
+            ("shop-db-1", Some(SHOP))
+        ]
+    );
+    assert_eq!(running[1].cells["state"]["text"], "2/3 running");
+    assert_eq!(
+        tree_of(&rows(&mut client, Some("Stopped"), None).expect("listed")),
+        [("shop", None), ("shop-worker-1", Some(SHOP))]
+    );
+    assert_eq!(
+        names(&rows(&mut client, Some("shop"), None).expect("listed")),
+        ["shop", "shop-api-1", "shop-db-1", "shop-worker-1"]
+    );
+    assert_eq!(
+        names(&rows(&mut client, Some("All"), Some("API")).expect("listed")),
+        ["shop", "shop-api-1"],
+        "a container found comes with its project's row"
+    );
+    assert_eq!(
+        names(&rows(&mut client, Some("All"), Some("shop")).expect("listed")),
+        ["shop", "shop-api-1", "shop-db-1", "shop-worker-1"]
+    );
+    assert_eq!(
+        names(&rows(&mut client, Some("All"), Some("graf")).expect("listed")),
+        ["grafana"]
+    );
+
+    // The numbers: every container's, or the project's filtered on.
+    let numbers = stats(&mut client, Some("All")).expect("the numbers");
+    let labels: Vec<&str> = numbers.iter().map(|stat| stat.label.as_str()).collect();
+    assert_eq!(labels, ["Running", "Stopped", "CPU", "Memory"]);
+    assert_eq!(
+        (numbers[0].value.clone(), numbers[1].value.clone()),
+        (json!(3), json!(1))
+    );
+    assert!(
+        (numbers[2].value.as_f64().expect("a share") - 1.565 / 4.0).abs() < 1e-9,
+        "152%, 4% and 0.5% of one core, of 4 cores: {:?}",
+        numbers[2]
+    );
+    assert_eq!(
+        numbers[3].value,
+        json!(412 * 1024 * 1024 + 1_610_612_736_u64 + 96 * 1024 * 1024)
+    );
+    let of_shop = stats(&mut client, Some("shop")).expect("the numbers");
+    assert_eq!(
+        (of_shop[0].value.clone(), of_shop[1].value.clone()),
+        (json!(2), json!(1))
+    );
+    assert_eq!(
+        of_shop[3].value,
+        json!(412 * 1024 * 1024 + 1_610_612_736_u64)
+    );
+    assert!(
+        client
+            .call::<GetStats>(&StatsGetParams {
+                view: "logs".into(),
+                filter: None,
+                item: None,
+            })
+            .is_err(),
+        "the containers' only"
+    );
+
+    // The project's details: its containers' states.
+    let details = client
+        .call::<GetRow>(&RowGetParams {
+            view: "containers".into(),
+            id: SHOP.into(),
+        })
+        .expect("details");
+    assert_eq!(details.title, "shop");
+    assert_eq!(details.fields[0].value, "2/3 running");
+    assert_eq!(
+        details.text,
+        "Containers:\nshop-api-1  running\nshop-db-1  unhealthy\nshop-worker-1  exited (1)"
+    );
+
+    // Below the table: each of its containers' CPU.
+    let below = series(&mut client, "containers", Some(SHOP)).expect("listed");
+    let ids: Vec<&str> = below.series.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [&API[..12], &DB[..12], &WORKER[..12]]);
+
+    // One container's actions refuse a project; restart, stop and start take each of its own.
+    let refused = act(&mut client, "logs", SHOP, None).expect_err("a project");
+    assert!(
+        format!("{refused:#}").contains("shop: a Compose project"),
+        "{refused:#}"
+    );
+    // A project no longer there: no container, not a project's.
+    for said in [
+        act(&mut client, "restart", "compose:gone", None).expect_err("gone"),
+        client
+            .call::<GetRow>(&RowGetParams {
+                view: "containers".into(),
+                id: "compose:gone".into(),
+            })
+            .expect_err("gone"),
+    ] {
+        assert!(
+            format!("{said:#}").contains("no such container: compose:gone"),
+            "{said:#}"
+        );
+    }
+    let done = act(&mut client, "stop", SHOP, Some(&[SHOP, API])).expect("stopped");
+    assert_eq!(done.note.as_deref(), Some("Done (3)"), "the api once");
+    let stopped: Vec<String> = fixture
+        .calls_with("stop")
+        .iter()
+        .map(|call| call["args"][1].as_str().expect("id").to_owned())
+        .collect();
+    assert_eq!(stopped.len(), 3);
+    for id in [API, DB, WORKER] {
+        assert!(
+            stopped.contains(&id.to_owned()),
+            "{id} stopped: {stopped:?}"
+        );
+    }
+    let after = fixture.world();
+    let states: Vec<&str> = after["containers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| row["State"]["Status"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        states,
+        ["running", "exited", "exited", "exited"],
+        "grafana not; the project's three, each"
+    );
+
+    // A project some of whose run, none in trouble: yellow; one all of whose run: green. A search
+    // finds a container by its project's name alone.
+    let mut changed = world();
+    changed["containers"][0]["Config"]["Labels"]["com.docker.compose.project"] =
+        json!("monitoring");
+    changed["containers"][2]["State"]["Health"] = json!({"Status": "healthy"});
+    fixture.set_world(&changed);
+    let until = Instant::now() + WAIT;
+    let shown = loop {
+        let shown = rows(&mut client, Some("All"), None).expect("listed");
+        if names(&shown).contains(&"monitoring") {
+            break shown;
+        }
+        assert!(Instant::now() < until, "not read again in time: {shown:?}");
+        client.notices(Duration::from_millis(200));
+    };
+    let state_of = |name: &str| {
+        shown
+            .iter()
+            .find(|row| row.cells["name"] == name)
+            .map(|row| row.cells["state"].clone())
+    };
+    assert_eq!(
+        state_of("shop"),
+        Some(json!({"text": "2/3 running", "color": "yellow"}))
+    );
+    assert_eq!(
+        state_of("monitoring"),
+        Some(json!({"text": "1/1 running", "color": "green"}))
+    );
+    assert_eq!(
+        names(&rows(&mut client, Some("All"), Some("monitor")).expect("listed")),
+        ["monitoring", "grafana"],
+        "by its project's name, which is not in its own"
+    );
+    client.shutdown();
+    // UnifyTerm 0.24: no project rows, no parent, no numbers (it would draw them as containers).
+    let mut client = fixture.start_as(StartedFor::Window, "0.24.0");
+    assert_eq!(
+        client.manifest.views[0].components,
+        [
+            Component::Table { tree: Tree::No },
+            Component::Detail,
+            Component::Chart {
+                follows: Follows::Row
+            }
+        ]
+    );
+    // As 0.3.0 wrote it: no `tree` at all.
+    assert_eq!(
+        raw_manifest(&fixture, "0.24.0")["views"][0]["components"],
+        json!([{"type": "table"}, {"type": "detail"}, {"type": "chart", "follows": "row"}])
+    );
+    assert_eq!(
+        raw_manifest(&fixture, "0.25.0")["views"][0]["components"][1],
+        json!({"type": "table", "tree": true})
+    );
+    let flat = rows(&mut client, Some("All"), None).expect("listed");
+    assert_eq!(
+        tree_of(&flat),
+        [
+            ("grafana", None),
+            ("shop-api-1", None),
+            ("shop-db-1", None),
+            ("shop-worker-1", None)
+        ]
+    );
+    assert!(stats(&mut client, None).is_err());
     client.shutdown();
 }
 
@@ -1090,27 +1407,40 @@ fn agents_read_the_containers_and_their_lines_set_apart() {
 
 #[test]
 fn the_same_containers_give_the_same_rows_and_details_byte_for_byte() {
-    let mut runs = Vec::new();
-    for _ in 0..3 {
-        let fixture = Fixture::new(&world());
-        let mut client = fixture.start();
-        let rows = rows_with_usage(&mut client);
-        let mut said = serde_json::to_string(&rows).expect("json");
-        for id in [API, DB, WORKER, GRAFANA] {
-            let details = client
-                .call::<GetRow>(&RowGetParams {
-                    view: "containers".into(),
-                    id: id.into(),
-                })
-                .expect("details");
-            said.push_str(&serde_json::to_string(&details).expect("json"));
+    // As UnifyTerm 0.15, and as 0.25 (the projects' rows and details, and the numbers too).
+    for (version, least) in [("0.15.0", 1500), ("0.25.0", 2500)] {
+        let mut runs = Vec::new();
+        for _ in 0..3 {
+            let fixture = Fixture::new(&world());
+            let mut client = fixture.start_as(StartedFor::Window, version);
+            let rows = rows_with_usage(&mut client);
+            let mut said = serde_json::to_string(&rows).expect("json");
+            let mut ids = vec![API, DB, WORKER, GRAFANA];
+            if version == "0.25.0" {
+                ids.push("compose:shop");
+                let numbers = stats(&mut client, Some("All")).expect("the numbers");
+                said.push_str(&serde_json::to_string(&numbers).expect("json"));
+            }
+            for id in ids {
+                let details = client
+                    .call::<GetRow>(&RowGetParams {
+                        view: "containers".into(),
+                        id: id.into(),
+                    })
+                    .expect("details");
+                said.push_str(&serde_json::to_string(&details).expect("json"));
+            }
+            client.shutdown();
+            runs.push(said);
         }
-        client.shutdown();
-        runs.push(said);
+        assert!(
+            runs[0].len() > least,
+            "{version}: enough to compare: {}",
+            runs[0].len()
+        );
+        assert_eq!(runs[0], runs[1], "{version}");
+        assert_eq!(runs[1], runs[2], "{version}");
     }
-    assert!(runs[0].len() > 1500, "enough to compare: {}", runs[0].len());
-    assert_eq!(runs[0], runs[1]);
-    assert_eq!(runs[1], runs[2]);
 }
 
 #[test]

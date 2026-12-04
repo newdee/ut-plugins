@@ -2,7 +2,8 @@
 //! started) with each one's details beside it, a container's output as a log that keeps coming,
 //! a shell in a container in a tab of its own, and restart, stop and start of the containers
 //! marked (each asked first). It needs UnifyTerm 0.15 (tables, logs, tabs); with UnifyTerm 0.16
-//! the containers' CPU and memory are charts too.
+//! the containers' CPU and memory are charts too; with UnifyTerm 0.25 each Compose project is a row
+//! with its containers under it, under a line of the containers' numbers.
 //!
 //! It does all its work through the docker command, in its own context. The containers are read
 //! every few seconds in the background; their CPU and memory come from `docker stats` left
@@ -81,6 +82,9 @@ pub struct Plugin {
     /// UnifyTerm draws a chart below a table (0.23): the containers view has the CPU of the
     /// container at the cursor below its rows.
     chart_below: bool,
+    /// UnifyTerm draws a tree and a line of numbers (0.25): each Compose project is a row, its
+    /// containers under it, and the containers' numbers are above the table.
+    grouped: bool,
     charts: Mutex<Charts>,
 }
 
@@ -113,6 +117,7 @@ impl Plugin {
             usage_feed: Mutex::new(None),
             charted: hello.host_at_least(0, 16),
             chart_below: hello.host_at_least(0, 23),
+            grouped: hello.host_at_least(0, 25),
             charts: Mutex::new(Charts::default()),
         }
     }
@@ -173,8 +178,19 @@ impl Plugin {
         if self.chart_below {
             // A table, the row chosen beside it, and a chart below following the row (0.23);
             // `kind: table` stays for an older UnifyTerm. The side column draws the rows only.
-            manifest["views"][0]["components"] = json!([{"type": "table"}, {"type": "detail"},
-                                                         {"type": "chart", "follows": "row"}]);
+            // The containers under their Compose projects, under the containers' numbers (0.25
+            // only: an older UnifyTerm would draw the projects' rows as containers, and would not
+            // draw the view as its components say).
+            let mut components = vec![
+                json!({"type": "table"}),
+                json!({"type": "detail"}),
+                json!({"type": "chart", "follows": "row"}),
+            ];
+            if self.grouped {
+                components[0]["tree"] = json!(true);
+                components.insert(0, json!({"type": "stats"}));
+            }
+            manifest["views"][0]["components"] = json!(components);
             manifest["views"][0]["chart"] = charts::row_chart(words);
         }
         if self.charted {
@@ -289,56 +305,141 @@ impl Plugin {
             bail!("{}: {failed}", self.words.cannot_reach);
         }
         let words = self.words;
-        let cores = f64::from(state.cores.max(1));
-        let rows: Vec<Value> = state
-            .containers
-            .iter()
-            .filter(|container| match filter {
+        let shown = state.containers.iter().filter(|container| {
+            let kept = match filter {
                 None => container.running(),
                 Some(name) if name == words.filters[0] => container.running(),
                 Some(name) if name == words.filters[1] => true,
                 Some(name) if name == words.filters[2] => !container.running(),
                 Some(project) => container.project.as_deref() == Some(project),
+            };
+            // Its project's name too: a search for the project finds its containers.
+            kept && query.as_ref().is_none_or(|query| {
+                container.name.to_lowercase().contains(query)
+                    || container.image.to_lowercase().contains(query)
+                    || (self.grouped
+                        && container
+                            .project
+                            .as_ref()
+                            .is_some_and(|project| project.to_lowercase().contains(query)))
             })
-            .filter(|container| {
-                query.as_ref().is_none_or(|query| {
-                    container.name.to_lowercase().contains(query)
-                        || container.image.to_lowercase().contains(query)
-                })
-            })
-            .map(|container| {
-                let (word, color, tone) = self.state_of(container);
-                let usage = state
-                    .usage
-                    .get(container.short_id())
-                    .filter(|_| container.running());
-                let mut cells = json!({
-                    "name": one_line(&container.name),
-                    "image": one_line(&container.image),
-                    "state": match color {
-                        Some(color) => json!({"text": word, "color": color}),
-                        None => json!(word),
-                    },
-                    "ports": one_line(&container.ports.join(", ")),
-                });
-                if let Some(usage) = usage {
-                    cells["cpu"] = json!(share(usage.cpu_percent, cores));
-                    cells["memory"] = json!(usage.memory);
+        });
+        let mut rows = Vec::new();
+        let mut projects: Vec<&str> = Vec::new();
+        for container in shown {
+            let mut row = self.container_row(container, &state);
+            if let (true, Some(project)) = (self.grouped, container.project.as_deref()) {
+                // Its project's row before the first of its containers shown (each container
+                // found comes with the row above it, as UnifyTerm 0.25 asks of a search).
+                if !projects.contains(&project) {
+                    projects.push(project);
+                    rows.push(self.project_row(project, &state));
                 }
-                if container.started > 0 {
-                    cells["started"] = json!(container.started);
-                }
-                let mut row = json!({"id": container.id, "cells": cells});
-                if let Some(tone) = tone {
-                    row["tone"] = json!(tone);
-                }
-                row
-            })
-            .collect();
+                row["parent"] = json!(project_row_id(project));
+            }
+            rows.push(row);
+        }
         Ok(json!({"rows": rows}))
     }
 
+    /// A container's row.
+    fn container_row(&self, container: &Container, state: &State) -> Value {
+        let (word, color, tone) = self.state_of(container);
+        let mut cells = json!({
+            "name": one_line(&container.name),
+            "image": one_line(&container.image),
+            "state": match color {
+                Some(color) => json!({"text": word, "color": color}),
+                None => json!(word),
+            },
+            "ports": one_line(&container.ports.join(", ")),
+        });
+        if let Some(usage) = usage_of(state, container) {
+            cells["cpu"] = json!(share(usage.cpu_percent, cores_of(state)));
+            cells["memory"] = json!(usage.memory);
+        }
+        if container.started > 0 {
+            cells["started"] = json!(container.started);
+        }
+        let mut row = json!({"id": container.id, "cells": cells});
+        if let Some(tone) = tone {
+            row["tone"] = json!(tone);
+        }
+        row
+    }
+
+    /// A Compose project's row (0.25): how many of its containers run (of all of them, whatever
+    /// the filter), red when one is unhealthy or dead, and their CPU and memory added up.
+    fn project_row(&self, project: &str, state: &State) -> Value {
+        let members = members_of(&state.containers, project);
+        let running = members.iter().filter(|member| member.running()).count();
+        let troubled = members
+            .iter()
+            .any(|member| self.state_of(member).1 == Some("red"));
+        let color = if troubled {
+            Some("red")
+        } else if running == members.len() {
+            Some("green")
+        } else if running > 0 {
+            Some("yellow")
+        } else {
+            None
+        };
+        let word = format!("{running}/{} {}", members.len(), self.words.running);
+        let mut cells = json!({
+            "name": one_line(project),
+            "state": match color {
+                Some(color) => json!({"text": word, "color": color}),
+                None => json!(word),
+            },
+        });
+        let usages: Vec<&Usage> = members
+            .iter()
+            .filter_map(|member| usage_of(state, member))
+            .collect();
+        if !usages.is_empty() {
+            let cpu = usages
+                .iter()
+                .fold(0.0, |sum, usage| sum + usage.cpu_percent);
+            cells["cpu"] = json!(share(cpu, cores_of(state)));
+            cells["memory"] = json!(usages.iter().map(|usage| usage.memory).sum::<u64>());
+        }
+        let mut row = json!({"id": project_row_id(project), "cells": cells});
+        if running == 0 {
+            row["tone"] = json!("faint");
+        }
+        row
+    }
+
+    /// `stats/get` (0.25): the containers' numbers, of the Compose project filtered on, else of
+    /// every container: how many run, how many do not, their CPU and memory added up.
+    fn stats(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if !self.grouped || view != CONTAINERS {
+            bail!("no stats {view:?}");
+        }
+        self.fresh().ok();
+        let state = self.state();
+        if let (Some(failed), true) = (&state.failed, state.containers.is_empty()) {
+            bail!("{}: {failed}", self.words.cannot_reach);
+        }
+        let project = params
+            .get("filter")
+            .and_then(Value::as_str)
+            .filter(|filter| !self.words.filters.contains(filter));
+        Ok(stats_of(&state, project, self.words))
+    }
+
     pub fn container(&self, id: &str) -> Result<Container> {
+        if let Some(project) = id.strip_prefix(PROJECT_ROW) {
+            if self
+                .project_members(id)
+                .is_some_and(|members| !members.is_empty())
+            {
+                bail!("{project}: {}", self.words.a_project);
+            }
+            bail!("{}: {id}", self.words.no_container);
+        }
         self.fresh().ok();
         self.state()
             .containers
@@ -354,9 +455,45 @@ impl Plugin {
             .with_context(|| format!("{}: {id}", self.words.no_container))
     }
 
+    /// The containers of a Compose project's row (0.25), none when it has none now.
+    fn project_members(&self, id: &str) -> Option<Vec<Container>> {
+        let project = id.strip_prefix(PROJECT_ROW)?;
+        self.fresh().ok();
+        let state = self.state();
+        Some(
+            members_of(&state.containers, project)
+                .into_iter()
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// A Compose project's details (0.25): how many run, and each of its containers' state.
+    fn project_detail(&self, project: &str, members: &[Container]) -> Value {
+        let words = self.words;
+        let running = members.iter().filter(|member| member.running()).count();
+        let lines: Vec<String> = members
+            .iter()
+            .map(|member| format!("{}  {}", member.name, self.state_of(member).0))
+            .collect();
+        json!({
+            "title": one_line(project),
+            "fields": [{"label": words.status,
+                        "value": format!("{running}/{} {}", members.len(), words.running)}],
+            "text": format!("{}:\n{}", words.containers, lines.join("\n")),
+        })
+    }
+
     fn row(&self, params: &Value) -> Result<Value> {
         let words = self.words;
-        let container = self.container(rpc::text(params, "id")?)?;
+        let id = rpc::text(params, "id")?;
+        if let (Some(project), Some(members)) =
+            (id.strip_prefix(PROJECT_ROW), self.project_members(id))
+            && !members.is_empty()
+        {
+            return Ok(self.project_detail(project, &members));
+        }
+        let container = self.container(id)?;
         let usage = self.state().usage.get(container.short_id()).copied();
         let (word, _, _) = self.state_of(&container);
         let mut fields = vec![
@@ -433,10 +570,19 @@ impl Plugin {
         if ids.is_empty() {
             ids.push(rpc::text(params, "item")?.to_owned());
         }
-        let containers: Vec<Container> = ids
-            .iter()
-            .map(|id| self.container(id))
-            .collect::<Result<_>>()?;
+        // A Compose project's row: each of its containers; each container once.
+        let mut containers: Vec<Container> = Vec::new();
+        for id in &ids {
+            let found = match self.project_members(id) {
+                Some(members) if !members.is_empty() => members,
+                _ => vec![self.container(id)?],
+            };
+            for container in found {
+                if !containers.iter().any(|kept| kept.id == container.id) {
+                    containers.push(container);
+                }
+            }
+        }
         let docker = self.docker()?.clone();
         let within = self.action_within;
         let jobs: Vec<_> = containers
@@ -767,6 +913,24 @@ impl Plugin {
 }
 
 impl Plugin {
+    /// The containers of a row, each with its name as the list has it: a Compose project's row
+    /// (0.25), each of its own; else the container (its name unknown when not listed).
+    fn containers_of_row(&self, item: &str) -> Vec<(String, Option<String>)> {
+        let state = self.state();
+        if let Some(project) = item.strip_prefix(PROJECT_ROW) {
+            return members_of(&state.containers, project)
+                .into_iter()
+                .map(|member| (member.id.clone(), Some(member.name.clone())))
+                .collect();
+        }
+        let name = state
+            .containers
+            .iter()
+            .find(|container| container.id == item || container.short_id() == item)
+            .map(|container| container.name.clone());
+        vec![(item.to_owned(), name)]
+    }
+
     /// `series/list`: a chart's series, of every container or of the one named (the containers
     /// view's chart, 0.23: the container at the cursor).
     fn series(&self, params: &Value) -> Result<Value> {
@@ -782,17 +946,15 @@ impl Plugin {
         let from = params.get("from").and_then(Value::as_i64);
         let to = params.get("to").and_then(Value::as_i64);
         if below {
-            // Its name as the list has it: a container never seen running has no series yet.
-            let name = item.and_then(|item| {
-                self.state()
-                    .containers
-                    .iter()
-                    .find(|container| container.id == item || container.short_id() == item)
-                    .map(|container| container.name.clone())
-            });
-            return Ok(self
-                .charts()
-                .row_series(view, item, name.as_deref(), from, to));
+            // The row's containers (a Compose project's: each of its own, 0.25), named as the
+            // list has them: a container never seen running has no series yet.
+            let rows = item.map_or_else(Vec::new, |item| self.containers_of_row(item));
+
+            let rows: Vec<(&str, Option<&str>)> = rows
+                .iter()
+                .map(|(id, name)| (id.as_str(), name.as_deref()))
+                .collect();
+            return Ok(self.charts().row_series(view, &rows, from, to));
         }
         Ok(self.charts().series(view, item, from, to))
     }
@@ -810,6 +972,60 @@ fn now_millis() -> i64 {
 /// A container's CPU as a share of the engine's: `docker stats` gives a percentage of one core.
 fn share(cpu_percent: f64, cores: f64) -> f64 {
     (cpu_percent / 100.0 / cores).clamp(0.0, 1.0)
+}
+
+/// The id of a Compose project's row (0.25): no container's id or name has a colon.
+const PROJECT_ROW: &str = "compose:";
+
+fn project_row_id(project: &str) -> String {
+    format!("{PROJECT_ROW}{project}")
+}
+
+/// The containers of a Compose project.
+fn members_of<'a>(containers: &'a [Container], project: &str) -> Vec<&'a Container> {
+    containers
+        .iter()
+        .filter(|container| container.project.as_deref() == Some(project))
+        .collect()
+}
+
+/// A running container's usage, as `docker stats` last said it.
+fn usage_of<'a>(state: &'a State, container: &Container) -> Option<&'a Usage> {
+    state
+        .usage
+        .get(container.short_id())
+        .filter(|_| container.running())
+}
+
+fn cores_of(state: &State) -> f64 {
+    f64::from(state.cores.max(1))
+}
+
+/// The line of numbers above the containers (0.25), of `project`'s, else of every container.
+fn stats_of(state: &State, project: Option<&str>, words: &Words) -> Value {
+    let counted: Vec<&Container> = match project {
+        Some(project) => members_of(&state.containers, project),
+        None => state.containers.iter().collect(),
+    };
+    let running = counted
+        .iter()
+        .filter(|container| container.running())
+        .count();
+    let usages: Vec<&Usage> = counted
+        .iter()
+        .filter_map(|container| usage_of(state, container))
+        .collect();
+    // Not `sum`: added up from nothing, it gives -0.0, which is written so.
+    let cpu = usages
+        .iter()
+        .fold(0.0, |sum, usage| sum + usage.cpu_percent);
+    let memory: u64 = usages.iter().map(|usage| usage.memory).sum();
+    json!({"stats": [
+        {"label": words.filters[0], "value": running, "kind": "number"},
+        {"label": words.filters[2], "value": counted.len() - running, "kind": "number"},
+        {"label": words.cpu, "value": share(cpu, cores_of(state)), "kind": "share"},
+        {"label": words.memory, "value": memory, "kind": "bytes"},
+    ]})
 }
 
 /// Lets go of the usage of containers no longer there (a machine that makes and removes
@@ -836,6 +1052,7 @@ impl rpc::Plugin for Shared {
             "log/open" => Ok(plugin.open_log(params)?),
             "log/close" => Ok(plugin.close_log(params)?),
             "series/list" => Ok(plugin.series(params)?),
+            "stats/get" => Ok(plugin.stats(params)?),
             "tool/call" => Ok(tools::call(plugin, params)),
             other => Err(Refusal::no_method(other)),
         }
@@ -895,5 +1112,33 @@ mod tests {
         keep_usage_of(&mut usage, &[container(&"a".repeat(64))]);
         let left: Vec<&String> = usage.keys().collect();
         assert_eq!(left, ["aaaaaaaaaaaa"]);
+    }
+
+    #[test]
+    fn the_numbers_of_containers_none_running_are_zero_not_minus_zero() {
+        let stopped = Container {
+            id: "a".repeat(64),
+            state: "exited".into(),
+            project: Some("shop".into()),
+            ..Container::default()
+        };
+        let state = State {
+            containers: vec![stopped],
+            cores: 4,
+            ..State::default()
+        };
+        let words = Words::of(false);
+        for project in [None, Some("shop"), Some("gone")] {
+            let written = stats_of(&state, project, words).to_string();
+            assert!(
+                written.contains(r#"{"kind":"share","label":"CPU","value":0.0}"#),
+                "{project:?}: {written}"
+            );
+        }
+        assert_eq!(
+            stats_of(&state, Some("gone"), words)["stats"][1]["value"],
+            0,
+            "a project with none: nothing stopped"
+        );
     }
 }

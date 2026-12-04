@@ -214,52 +214,65 @@ impl Charts {
                 )
             })
             .collect();
-        json!({"series": series, "marks": self.marks_of(wanted, from, to)})
+        let marks = self.marks_of(|id| wanted.is_none_or(|wanted| wanted == id), from, to);
+        json!({"series": series, "marks": marks})
     }
 
     /// `series/list` of the containers view's chart (UnifyTerm 0.23, below the table, following
-    /// the row at the cursor): that container's CPU, given even with no point yet (one never seen
-    /// running: named `name`, as the containers' list has it), so the points told after are
-    /// drawn. Read whole each time the cursor moves: the view has this container's series, and no
-    /// other's.
+    /// the row at the cursor): the CPU of the containers of that row (a container's row: it; a
+    /// Compose project's, 0.25: each of its containers), each `(id, name)`. Each is given even with
+    /// no point yet (one never seen running: named `name`, as the containers' list has it), so the
+    /// points told after are drawn. Read whole each time the cursor moves: the view has these
+    /// series, and no other's.
     pub fn row_series(
         &mut self,
         view: &str,
-        item: Option<&str>,
-        name: Option<&str>,
+        rows: &[(&str, Option<&str>)],
         from: Option<i64>,
         to: Option<i64>,
     ) -> Value {
-        let Some(item) = item else {
-            self.told.read_anew(view, []);
-            return json!({"series": [], "marks": []});
-        };
-        let id = item.get(..12).unwrap_or(item).to_owned();
-        let named = |title: &str| -> String {
-            if title.is_empty() {
-                name.map_or_else(|| id.clone(), one_line)
-            } else {
-                title.to_owned()
+        let mut series = Vec::new();
+        let mut read: Vec<(String, Option<i64>)> = Vec::new();
+        for &(item, name) in rows {
+            let id = item.get(..12).unwrap_or(item).to_owned();
+            if read.iter().any(|(seen, _)| *seen == id) {
+                continue;
             }
-        };
-        let (title, points, newest) = match self.tracks.get(&id) {
-            Some(track) => (
-                named(&track.title),
-                track.cpu.between(from, to),
-                track.cpu.last_time_until(to),
-            ),
-            None => (named(""), Vec::new(), None),
-        };
-        self.told.read_anew(view, [(id.as_str(), newest)]);
-        json!({"series": [{"id": id, "title": title, "color": color_for(&id), "points": points}],
-               "marks": self.marks_of(Some(&id), from, to)})
+            let named = |title: &str| -> String {
+                if title.is_empty() {
+                    name.map_or_else(|| id.clone(), one_line)
+                } else {
+                    title.to_owned()
+                }
+            };
+            let (title, points, newest) = match self.tracks.get(&id) {
+                Some(track) => (
+                    named(&track.title),
+                    track.cpu.between(from, to),
+                    track.cpu.last_time_until(to),
+                ),
+                None => (named(""), Vec::new(), None),
+            };
+            series
+                .push(json!({"id": id, "title": title, "color": color_for(&id), "points": points}));
+            read.push((id, newest));
+        }
+        self.told
+            .read_anew(view, read.iter().map(|(id, newest)| (id.as_str(), *newest)));
+        let ids: Vec<&str> = read.iter().map(|(id, _)| id.as_str()).collect();
+        json!({"series": series, "marks": self.marks_of(|id| ids.contains(&id), from, to)})
     }
 
-    /// The marks of `wanted` (all when none) from `from` to `to`.
-    fn marks_of(&self, wanted: Option<&str>, from: Option<i64>, to: Option<i64>) -> Vec<Value> {
+    /// The marks of the containers `wanted` from `from` to `to`.
+    fn marks_of(
+        &self,
+        wanted: impl Fn(&str) -> bool,
+        from: Option<i64>,
+        to: Option<i64>,
+    ) -> Vec<Value> {
         self.marks
             .iter()
-            .filter(|mark| wanted.is_none_or(|wanted| wanted == mark.id))
+            .filter(|mark| wanted(&mark.id))
             .filter(|mark| {
                 from.is_none_or(|from| mark.at >= from) && to.is_none_or(|to| mark.at <= to)
             })
@@ -552,8 +565,7 @@ mod tests {
         // Below the table (0.23): the row's own marks, its series named though it has no point.
         let row = charts.row_series(
             "containers",
-            Some(&"b".repeat(64)),
-            Some("db"),
+            &[(&"b".repeat(64), Some("db"))],
             Some(0),
             Some(9_000),
         );
@@ -564,15 +576,14 @@ mod tests {
                    "marks": [{"x": 7_000, "text": "db started", "color": "green"}]})
         );
         assert_eq!(
-            charts.row_series("containers", None, None, None, None),
+            charts.row_series("containers", &[], None, None),
             json!({"series": [], "marks": []}),
             "no row: nothing"
         );
         assert_eq!(
             charts.row_series(
                 "containers",
-                Some("bbbbbbbbbbbb"),
-                None,
+                &[("bbbbbbbbbbbb", None)],
                 Some(0),
                 Some(9_000)
             )["series"][0]["id"],
@@ -580,7 +591,7 @@ mod tests {
             "a short id: the same series (named by the name given; none given, by its id)"
         );
         assert_eq!(
-            charts.row_series("containers", Some("zz"), None, None, None)["series"][0],
+            charts.row_series("containers", &[("zz", None)], None, None)["series"][0],
             json!({"id": "zz", "title": "zz", "color": color_for("zz"), "points": []}),
             "an id it never saw and no name: by its id"
         );
@@ -589,6 +600,48 @@ mod tests {
         assert_eq!(
             charts.series(CPU, None, None, None),
             json!({"series": [], "marks": []})
+        );
+    }
+
+    #[test]
+    fn a_compose_project_s_row_charts_each_of_its_containers_with_their_marks() {
+        let words = Words::of(false);
+        let mut charts = Charts::default();
+        let first = [
+            container("a", "web", "running", 1_000),
+            container("b", "db", "exited", 0),
+            container("c", "job", "running", 1_000),
+        ];
+        charts.notice(&[], &first, 5_000, words);
+        let later = [
+            container("a", "web", "running", 6_000),
+            container("b", "db", "running", 7_000),
+            container("c", "job", "exited", 1_000),
+        ];
+        charts.notice(&first, &later, 8_000, words);
+        // Each container once (by its id, short or not), with the marks of each, no other's.
+        let project = charts.row_series(
+            "containers",
+            &[
+                (&"b".repeat(64), Some("db")),
+                ("aaaaaaaaaaaa", Some("web")),
+                ("bbbbbbbbbbbb", None),
+            ],
+            None,
+            None,
+        );
+        let ids: Vec<&str> = project["series"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|series| series["id"].as_str())
+            .collect();
+        assert_eq!(ids, ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]);
+        assert_eq!(
+            project["marks"],
+            json!([{"x": 6_000, "text": "web restarted", "color": "yellow"},
+                   {"x": 7_000, "text": "db started", "color": "green"}]),
+            "theirs, not job's (stopped at 8000)"
         );
     }
 }

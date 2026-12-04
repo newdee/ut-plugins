@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use chrono::DateTime;
 use serde_json::Value;
 use ut_plugin_kit::command::{Following, Program};
-use ut_plugin_kit::text::shortened;
+use ut_plugin_kit::text::{one_line, shortened};
 
 /// The most of an error kept for the status line.
 const ERROR_MOST: usize = 200;
@@ -116,10 +116,12 @@ pub fn containers(data: &Value) -> Vec<Container> {
                     .and_then(Value::as_i64)
                     .unwrap_or(0),
                 started: millis(row.pointer("/State/StartedAt")),
+                // On one line, as its filter and its row show it; a blank one is none.
                 project: row
                     .pointer("/Config/Labels/com.docker.compose.project")
                     .and_then(Value::as_str)
-                    .map(str::to_owned),
+                    .map(|project| one_line(project).trim().to_owned())
+                    .filter(|project| !project.is_empty()),
                 ports,
                 command,
                 restart: text(row, "/HostConfig/RestartPolicy/Name"),
@@ -233,10 +235,14 @@ pub fn bytes(text: &str) -> Option<u64> {
 }
 
 /// A line of `docker stats --format "{{json .}}"`: whose (the short id) and its usage. Docker
-/// may clear the screen between rounds (`ESC[2J ESC[H`) on the same line: what comes before the
-/// JSON is passed over.
+/// writes the terminal's codes around the JSON on the same line, as on a screen: before it, a
+/// round's clearing (`ESC[2J ESC[H`, or `ESC[J ESC[H`); after it, the line's (`ESC[K`, Docker 27).
+/// The first JSON value on the line is read; what comes before and after it is passed over.
 pub fn usage_line(line: &str) -> Option<(String, Usage)> {
-    let json: Value = serde_json::from_str(&line[line.find('{')?..]).ok()?;
+    let json: Value = serde_json::Deserializer::from_str(&line[line.find('{')?..])
+        .into_iter::<Value>()
+        .next()?
+        .ok()?;
     let id = json.get("ID").and_then(Value::as_str)?;
     let cpu_percent = json
         .get("CPUPerc")
@@ -458,9 +464,31 @@ mod tests {
                         {"Type": "volume", "Name": "cache", "Source": "", "Destination": "/cache"}],
              "NetworkSettings": {"Ports": {"8080/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8080"}], "9229/tcp": null},
                                  "Networks": {"shop_default": {"IPAddress": "172.18.0.2"}}}},
-            {"Name": "no id"}
+            {"Name": "no id"},
+            {"Id": "c".repeat(64), "Name": "/blank", "State": {"Status": "running"},
+             "Config": {"Labels": {"com.docker.compose.project": "  "}}},
+            {"Id": "e".repeat(64), "Name": "/odd", "State": {"Status": "running"},
+             "Config": {"Labels": {"com.docker.compose.project": " two\nlines "}}}
         ]);
         let found = containers(&data);
+        let projects: Vec<(&str, Option<&str>)> = found
+            .iter()
+            .map(|container| (container.name.as_str(), container.project.as_deref()))
+            .collect();
+        assert_eq!(
+            projects,
+            [
+                ("blank", None),
+                ("odd", Some("two lines")),
+                ("shop-api-1", Some("shop")),
+                ("web", None)
+            ],
+            "a blank project is none; one on many lines on one"
+        );
+        let found: Vec<Container> = found
+            .into_iter()
+            .filter(|container| container.name != "blank" && container.name != "odd")
+            .collect();
         assert_eq!(found.len(), 2);
         let api = &found[0];
         assert_eq!(api.name, "shop-api-1", "running first");
@@ -494,6 +522,11 @@ mod tests {
         assert!((usage.cpu_percent - 152.5).abs() < 1e-9);
         assert_eq!(usage.memory, 412 * 1024 * 1024);
         assert_eq!(usage_line("--"), None);
+        // As Docker 27 writes it: a round's clearing before, the line's after.
+        let line = "\u{1b}[J\u{1b}[H{\"ID\":\"3f9a2c71e0b4\",\"CPUPerc\":\"0.50%\",\"MemUsage\":\"512KiB / 31.22GiB\"}\u{1b}[K";
+        let (id, usage) = usage_line(line).expect("read, the codes after it passed over");
+        assert_eq!((id.as_str(), usage.memory), ("3f9a2c71e0b4", 512 * 1024));
+        assert_eq!(usage_line("\u{1b}[K"), None, "a round's last line");
         for odd in ["NaN%", "inf%", "-inf%", "--"] {
             let line = format!(
                 "{{\"ID\":\"3f9a2c71e0b4\",\"CPUPerc\":\"{odd}\",\"MemUsage\":\"1MiB / 2GiB\"}}"
