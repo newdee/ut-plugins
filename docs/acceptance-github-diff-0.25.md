@@ -78,3 +78,4 @@ What changed:
 - The Mac (aaacd81, Rust 1.100.1): clippy 0 errors or warnings; github's tests 5 runs, 16 + 16 passed each (8.91 to 9.01 s).
 
 Accepted: three clean rounds in a row (static consistency, the mechanism, reproducibility).
+Released: `github-v0.3.0` (37c3134, 2026-12-04), after CI passed on main (run 47346663860). Release run 47348190584 passed; the release: not a draft, 5 files, the 4 programs' hashes as `SHA256SUMS.txt` says, the notes in place (36 lines); `plugins.json` at 0.3.0 (7a92e2f, by the release run).
