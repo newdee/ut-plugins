@@ -337,10 +337,14 @@ fn unifyterm_0_16_charts_the_machine_and_a_process_beside_it() {
         ]
     );
     for action in &manifest.actions {
+        let tables: &[&str] = if action.id.ends_with("_chart") {
+            &["processes"]
+        } else {
+            &["processes", "connections", "listening"]
+        };
         assert_eq!(
-            action.views,
-            ["processes"],
-            "{}: only on the table, not the charts",
+            action.views, tables,
+            "{}: only on the tables, not the charts",
             action.id
         );
     }
@@ -521,10 +525,18 @@ fn the_processes_are_a_table_the_busiest_first() {
         (view.kind, view.place, view.refresh, view.details),
         (ViewKind::Table, Place::Side, Some(2), true)
     );
+    let ids: Vec<&str> = manifest.views.iter().map(|view| view.id.as_str()).collect();
     assert_eq!(
-        manifest.views.len(),
-        1,
+        ids,
+        ["processes", "connections", "listening"],
         "UnifyTerm 0.15 is offered no chart"
+    );
+    assert!(
+        manifest
+            .views
+            .iter()
+            .all(|view| view.kind == ViewKind::Table && view.components.is_empty()),
+        "nor components (0.21)"
     );
     assert!(
         client
@@ -575,7 +587,10 @@ fn the_processes_are_a_table_the_busiest_first() {
         })
         .expect("a status");
     assert!(
-        status.starts_with("CPU ") && status.contains(" GiB · ") && status.ends_with(" processes"),
+        status.starts_with("CPU ")
+            && status.contains(" GiB · ")
+            && status.contains(" processes · ")
+            && status.ends_with(" connections"),
         "{status}"
     );
     // A sample later (two readings of the network and the disks), their rates too.
@@ -593,12 +608,13 @@ fn the_processes_are_a_table_the_busiest_first() {
     let (_, after) = rated.split_once(" GiB · ↓ ").expect("after the memory");
     let parts: Vec<&str> = after.split(" · ").collect();
     assert!(
-        parts.len() == 3
+        parts.len() == 4
             && parts[0].contains("/s ↑ ")
             && parts[0].ends_with("/s")
             && parts[1].starts_with("disks read ")
             && parts[1].contains("/s written ")
-            && parts[2].ends_with(" processes"),
+            && parts[2].ends_with(" processes")
+            && parts[3].ends_with(" connections"),
         "{rated}"
     );
 
@@ -700,6 +716,15 @@ fn the_marked_processes_are_ended_but_never_unifyterm() {
         format!("{refused:#}").contains("UnifyTerm itself"),
         "{refused:#}"
     );
+    // Windows's System process (pid 4) cannot be ended by anyone: the system's refusal is said.
+    if cfg!(windows) {
+        let system = row_of(&mut client, 4).id;
+        let refused = act(&mut client, "force", &[system]).expect_err("refused");
+        assert!(
+            format!("{refused:#}").contains("refused by the system"),
+            "{refused:#}"
+        );
+    }
     // A pid given to a later process is not the one shown.
     let mut third = Spin::start("idle", "ut-procs-end-3");
     let real = row_of(&mut client, third.pid()).id;
@@ -840,5 +865,444 @@ fn odd_ids_and_every_process_listed_quickly() {
         all.len()
     );
     eprintln!("{} processes listed in {took:?}", all.len());
+    client.shutdown();
+}
+
+/// A port no one holds now, for TCP nor for UDP (spin binds both): the system gives a TCP port, and
+/// another is asked for while that one's UDP port is taken. Both are let go.
+fn free_port() -> u16 {
+    for _ in 0..100 {
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = tcp.local_addr().expect("its address").port();
+        if std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no port free for both TCP and UDP in 100 tries")
+}
+
+/// The connection `spin` makes to `listener`, within the wait. A spin that ends first (it could not
+/// bind its port) fails the test with how it ended, instead of the test waiting for ever.
+fn connection_from(
+    listener: &std::net::TcpListener,
+    spin: &mut Spin,
+) -> (std::net::TcpStream, std::net::SocketAddr) {
+    listener.set_nonblocking(true).expect("not blocking");
+    let until = Instant::now() + WAIT;
+    loop {
+        match listener.accept() {
+            Ok((stream, from)) => {
+                stream.set_nonblocking(false).expect("blocking");
+                return (stream, from);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) => panic!("accepting: {error}"),
+        }
+        if let Some(ended) = spin.0.try_wait().expect("looked at") {
+            panic!("the spin ended before it connected: {ended}");
+        }
+        assert!(Instant::now() < until, "the spin did not connect in time");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn rows_in(client: &mut Client, view: &str, filter: Option<&str>, query: Option<&str>) -> Vec<Row> {
+    client
+        .call::<ListRows>(&ItemsListParams {
+            view: view.into(),
+            filter: filter.map(str::to_owned),
+            query: query.map(str::to_owned),
+            cursor: None,
+        })
+        .expect("listed")
+        .rows
+}
+
+/// The row of `view` with this id, once the plugin has sampled it.
+fn socket_row(client: &mut Client, view: &str, id: &str) -> Row {
+    let until = Instant::now() + WAIT;
+    loop {
+        if let Some(row) = rows_in(client, view, None, None)
+            .into_iter()
+            .find(|row| row.id == id)
+        {
+            return row;
+        }
+        assert!(Instant::now() < until, "{id} not in {view}");
+        client.notices(Duration::from_millis(300));
+    }
+}
+
+fn act_in(
+    client: &mut Client,
+    view: &str,
+    action: &str,
+    items: &[String],
+) -> anyhow::Result<Option<String>> {
+    client
+        .call::<RunAction>(&ActionRunParams {
+            action: action.into(),
+            view: view.into(),
+            item: items.first().cloned(),
+            items: Some(items.to_vec()),
+            ..ActionRunParams::default()
+        })
+        .map(|done| done.note)
+}
+
+fn field(details: &unifyterm_plugin::types::RowDetails, label: &str) -> String {
+    details
+        .fields
+        .iter()
+        .find(|field| field.label == label)
+        .map(|field| field.value.clone())
+        .unwrap_or_default()
+}
+
+fn ids(rows: &[Row]) -> Vec<&str> {
+    rows.iter().map(|row| row.id.as_str()).collect()
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn the_connections_and_the_listening_name_their_processes_and_end_them() {
+    use unifyterm_plugin::manifest::{Component, Follows, ViewAgents};
+    // The test is UnifyTerm's side: it listens, and a process of its own connects to it.
+    let ours = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let ours_port = ours.local_addr().expect("its address").port();
+    let port = free_port();
+    let mut spin = Spin(
+        Command::new(spin_program())
+            .args([
+                "listen",
+                "60",
+                "ut-procs-net-secret",
+                &port.to_string(),
+                &ours_port.to_string(),
+            ])
+            .spawn()
+            .expect("spin started"),
+    );
+    let (accepted, spin_end) = connection_from(&ours, &mut spin);
+    let spin_end = spin_end.port();
+    let mut client = start_as(StartedFor::Window, "0.23.0");
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(clashes, Vec::<String>::new());
+
+    // The views: two tables more, read by agents; the connections with a chart below.
+    let manifest = client.manifest.clone();
+    let view = |id: &str| {
+        manifest
+            .views
+            .iter()
+            .find(|view| view.id == id)
+            .expect("a view")
+    };
+    let (connections, listening) = (view("connections"), view("listening"));
+    assert_eq!(
+        (
+            view("processes").agents,
+            connections.agents,
+            listening.agents
+        ),
+        (ViewAgents::None, ViewAgents::Read, ViewAgents::Read),
+        "never the processes: their details hold command lines"
+    );
+    assert_eq!(
+        connections.components,
+        [
+            Component::Table,
+            Component::Detail,
+            Component::Chart {
+                follows: Follows::Row
+            }
+        ]
+    );
+    assert_eq!(
+        listening.components,
+        Vec::new(),
+        "a table and its details, as before"
+    );
+    assert!(connections.details && listening.details);
+    assert_eq!(
+        connections.filters,
+        ["All", "Established", "Mine", "Outside"]
+    );
+    assert_eq!(listening.filters, ["All", "TCP", "UDP", "Mine", "Open"]);
+    let kinds = |view: &unifyterm_plugin::manifest::View| -> Vec<ColumnKind> {
+        view.columns.iter().map(|column| column.kind).collect()
+    };
+    assert_eq!(
+        kinds(connections),
+        [
+            ColumnKind::Text,
+            ColumnKind::Number,
+            ColumnKind::Text,
+            ColumnKind::Text,
+            ColumnKind::Tag,
+            ColumnKind::Text
+        ]
+    );
+    assert_eq!(
+        kinds(listening),
+        [
+            ColumnKind::Text,
+            ColumnKind::Number,
+            ColumnKind::Text,
+            ColumnKind::Text,
+            ColumnKind::Number,
+            ColumnKind::Text,
+            ColumnKind::Tag
+        ]
+    );
+
+    // The listening: the spin's TCP and UDP on its port, this test's TCP.
+    let tcp = socket_row(&mut client, "listening", &format!("tcp:127.0.0.1:{port}"));
+    let udp = socket_row(&mut client, "listening", &format!("udp:127.0.0.1:{port}"));
+    let mine = socket_row(
+        &mut client,
+        "listening",
+        &format!("tcp:127.0.0.1:{ours_port}"),
+    );
+    assert_eq!(tcp.cells["pid"], spin.pid());
+    assert_eq!(udp.cells["pid"], spin.pid());
+    assert_eq!(mine.cells["pid"], std::process::id());
+    assert_eq!(
+        (
+            &tcp.cells["protocol"],
+            &tcp.cells["address"],
+            &tcp.cells["port"]
+        ),
+        (&json!("TCP"), &json!("127.0.0.1"), &json!(port))
+    );
+    assert_eq!(udp.cells["protocol"], "UDP");
+    assert!(
+        tcp.cells["process"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("spin")),
+        "{tcp:?}"
+    );
+    assert!(
+        !tcp.cells.contains_key("reach"),
+        "loopback is not open to other machines"
+    );
+    let found = |client: &mut Client, filter: &str, query: &str| -> Vec<String> {
+        rows_in(client, "listening", Some(filter), Some(query))
+            .into_iter()
+            .map(|row| row.id)
+            .collect()
+    };
+    let port_text = port.to_string();
+    assert_eq!(
+        found(&mut client, "All", &port_text),
+        [tcp.id.clone(), udp.id.clone()],
+        "by port, TCP first"
+    );
+    assert_eq!(
+        found(&mut client, "TCP", &port_text),
+        std::slice::from_ref(&tcp.id)
+    );
+    assert_eq!(
+        found(&mut client, "UDP", &port_text),
+        std::slice::from_ref(&udp.id)
+    );
+    assert_eq!(
+        found(&mut client, "Mine", &port_text),
+        [tcp.id.clone(), udp.id.clone()]
+    );
+    assert_eq!(found(&mut client, "Open", &port_text), Vec::<String>::new());
+    assert_eq!(
+        found(&mut client, "All", "surely-no-such-process"),
+        Vec::<String>::new()
+    );
+
+    // The connections: the spin's to the test, and the test's end of it.
+    let theirs = format!("tcp:127.0.0.1:{spin_end}-127.0.0.1:{ours_port}");
+    let ours_end = format!("tcp:127.0.0.1:{ours_port}-127.0.0.1:{spin_end}");
+    let row = socket_row(&mut client, "connections", &theirs);
+    assert_eq!(row.cells["pid"], spin.pid());
+    assert_eq!(row.cells["state"]["text"], "ESTABLISHED");
+    assert_eq!(row.cells["remote"], format!("127.0.0.1:{ours_port}"));
+    assert_eq!(row.tone, None, "an open connection is not faint");
+    assert_eq!(
+        socket_row(&mut client, "connections", &ours_end).cells["pid"],
+        std::process::id()
+    );
+    let spin_pid = spin.pid().to_string();
+    let established = rows_in(
+        &mut client,
+        "connections",
+        Some("Established"),
+        Some(&spin_pid),
+    );
+    assert_eq!(ids(&established), [theirs.as_str()], "found by its pid");
+    assert_eq!(
+        rows_in(&mut client, "connections", Some("Outside"), Some(&spin_pid)).len(),
+        0,
+        "the machine speaking to itself is not outside"
+    );
+
+    // Its details: the ends, the process, its path; never its command line.
+    let details = client
+        .call::<GetRow>(&RowGetParams {
+            view: "connections".into(),
+            id: theirs.clone(),
+        })
+        .expect("details");
+    assert_eq!(
+        details.title,
+        format!("TCP 127.0.0.1:{spin_end} → 127.0.0.1:{ours_port}")
+    );
+    assert_eq!(field(&details, "State"), "ESTABLISHED");
+    assert_eq!(field(&details, "Remote"), format!("127.0.0.1:{ours_port}"));
+    assert!(
+        field(&details, "Process").ends_with(&format!(" ({})", spin.pid())),
+        "{details:?}"
+    );
+    assert!(field(&details, "Path").contains("spin"), "{details:?}");
+    assert!(
+        !format!("{details:?}").contains("ut-procs-net-secret"),
+        "no command line: {details:?}"
+    );
+    let listen_details = client
+        .call::<GetRow>(&RowGetParams {
+            view: "listening".into(),
+            id: tcp.id.clone(),
+        })
+        .expect("details");
+    assert_eq!(field(&listen_details, "Reach"), "this machine only");
+    assert_eq!(field(&listen_details, "Remote"), "", "none: not written");
+    // The process's details count its sockets.
+    let process = row_of(&mut client, spin.pid());
+    let its = client
+        .call::<GetRow>(&RowGetParams {
+            view: "processes".into(),
+            id: process.id.clone(),
+        })
+        .expect("details");
+    assert_eq!(field(&its, "Sockets"), "3 (2 listening)");
+
+    // The chart below a connection: its process's CPU before the machine's.
+    let chart = series(&mut client, "connections", Some(&theirs));
+    let series_ids: Vec<&str> = chart
+        .series
+        .iter()
+        .map(|series| series.id.as_str())
+        .collect();
+    assert_eq!(series_ids, [process.id.as_str(), "machine"]);
+    let alone = series(
+        &mut client,
+        "connections",
+        Some("tcp:127.0.0.1:1-127.0.0.1:2"),
+    );
+    assert_eq!(
+        alone.series.len(),
+        1,
+        "a socket not there: the machine's only"
+    );
+
+    // Ending from a socket ends its process; never the test's (UnifyTerm's side).
+    let refused = act_in(
+        &mut client,
+        "listening",
+        "force",
+        std::slice::from_ref(&mine.id),
+    )
+    .expect_err("refused");
+    assert!(
+        format!("{refused:#}").contains("UnifyTerm itself"),
+        "{refused:#}"
+    );
+    let gone = act_in(
+        &mut client,
+        "connections",
+        "end",
+        &["tcp:127.0.0.1:1-127.0.0.1:2".into()],
+    )
+    .expect_err("not there");
+    assert!(
+        format!("{gone:#}").contains("that socket is gone"),
+        "{gone:#}"
+    );
+    assert_eq!(
+        act_in(
+            &mut client,
+            "listening",
+            "force",
+            &[tcp.id.clone(), udp.id.clone()]
+        )
+        .expect("ended")
+        .as_deref(),
+        Some("Ended (1)"),
+        "two sockets of one process: it is ended once"
+    );
+    assert!(spin.ended(), "its process ended");
+    let until = Instant::now() + WAIT;
+    while rows_in(&mut client, "listening", None, Some(&port_text))
+        .iter()
+        .any(|row| row.id == tcp.id)
+    {
+        assert!(Instant::now() < until, "its socket stays listed");
+        client.notices(Duration::from_millis(300));
+    }
+    drop(accepted);
+    client.shutdown();
+
+    // UnifyTerm 0.21: the views, no agents (UnifyTerm makes their tool from 0.22).
+    let client = start_as(StartedFor::Window, "0.21.0");
+    assert!(
+        client
+            .manifest
+            .views
+            .iter()
+            .all(|view| view.agents == ViewAgents::None)
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_run_for_agents_lists_the_sockets() {
+    let ours = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = ours.local_addr().expect("its address").port();
+    let mut client = start_as(StartedFor::Tools, "0.22.0");
+    let names: Vec<&str> = client
+        .manifest
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect();
+    assert_eq!(names, ["top"], "its own tool, not named read");
+    let id = format!("tcp:127.0.0.1:{port}");
+    let row = socket_row(&mut client, "listening", &id);
+    assert_eq!(row.cells["pid"], std::process::id());
+    let details = client
+        .call::<GetRow>(&RowGetParams {
+            view: "listening".into(),
+            id,
+        })
+        .expect("details");
+    assert_eq!(field(&details, "Protocol"), "TCP");
+    for bad in ["", "tcp:", "udp:999.1.1.1:5", "nonsense"] {
+        for view in ["connections", "listening"] {
+            let refused =
+                act_in(&mut client, view, "force", &[bad.to_owned()]).expect_err("nothing ended");
+            assert!(
+                format!("{refused:#}").contains("that socket is gone"),
+                "{view} {bad:?}: {refused:#}"
+            );
+        }
+        assert!(
+            client
+                .call::<GetRow>(&RowGetParams {
+                    view: "connections".into(),
+                    id: bad.into()
+                })
+                .is_err(),
+            "{bad:?}"
+        );
+    }
     client.shutdown();
 }

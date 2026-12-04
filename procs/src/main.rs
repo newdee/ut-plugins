@@ -9,6 +9,7 @@
 //! details give it of one core too (as `top`).
 
 mod charts;
+mod net;
 mod sample;
 mod tools;
 mod words;
@@ -25,10 +26,16 @@ use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::text::one_line;
 
 use crate::charts::Charts;
+use crate::net::{Net, Socket};
 use crate::sample::{End, Proc, Sample, Sampler};
 use crate::words::Words;
+use netstat2::TcpState;
 
 pub const VIEW: &str = "processes";
+/// The TCP connections, and the processes holding them.
+pub const CONNECTIONS: &str = "connections";
+/// The sockets listening (TCP) or bound (UDP), and the processes holding them.
+pub const LISTENING: &str = "listening";
 const REFRESH_DEFAULT: u64 = 2;
 /// A process using this share of the whole machine's CPU is busy (its row red, tagged).
 const HIGH_CPU: f64 = 0.10;
@@ -51,6 +58,9 @@ pub struct Plugin {
     /// UnifyTerm draws a chart below a table (0.23): the processes view has the machine's CPU,
     /// and the process at the cursor's, below its rows.
     chart_below: bool,
+    /// UnifyTerm makes agents' tools of the views (0.22): the connections and the listening are
+    /// read by its `procs_read` (never the processes: their details hold command lines).
+    made_tools: bool,
     charts: Mutex<Charts>,
 }
 
@@ -60,12 +70,15 @@ impl Plugin {
             peer,
             words: Words::of(hello.chinese()),
             refresh: hello.number("refresh_seconds", REFRESH_DEFAULT, 2, 600),
-            sampler: Sampler::new().map(Mutex::new),
+            sampler: Sampler::new()
+                .map(Mutex::new)
+                .map_err(|why| format!("{}: {why}", Words::of(hello.chinese()).cannot_read_system)),
             last: Mutex::new(None),
             wake: Mutex::new(None),
             watching: AtomicBool::new(false),
             charted: hello.host_at_least(0, 16),
             chart_below: hello.host_at_least(0, 23),
+            made_tools: hello.host_at_least(0, 22),
             charts: Mutex::new(Charts::new(Words::of(hello.chinese()))),
         }
     }
@@ -124,14 +137,36 @@ impl Plugin {
                      {"id": "user", "title": words.user, "kind": "text"},
                      {"id": "started", "title": words.started, "kind": "time"},
                      {"id": "load", "title": words.load, "kind": "tag"}
+                 ]},
+                {"id": CONNECTIONS, "kind": "table", "title": words.connections_view,
+                 "filters": words.connection_filters, "details": true, "refresh": self.refresh,
+                 "columns": [
+                     {"id": "process", "title": words.process, "kind": "text", "grow": true},
+                     {"id": "pid", "title": words.pid, "kind": "number"},
+                     {"id": "local", "title": words.local, "kind": "text"},
+                     {"id": "remote", "title": words.remote, "kind": "text"},
+                     {"id": "state", "title": words.state, "kind": "tag"},
+                     {"id": "user", "title": words.user, "kind": "text"}
+                 ]},
+                {"id": LISTENING, "kind": "table", "title": words.listening_view,
+                 "filters": words.listening_filters, "details": true, "refresh": self.refresh,
+                 "columns": [
+                     {"id": "process", "title": words.process, "kind": "text", "grow": true},
+                     {"id": "pid", "title": words.pid, "kind": "number"},
+                     {"id": "protocol", "title": words.protocol, "kind": "text"},
+                     {"id": "address", "title": words.address, "kind": "text"},
+                     {"id": "port", "title": words.port, "kind": "number"},
+                     {"id": "user", "title": words.user, "kind": "text"},
+                     {"id": "reach", "title": words.reach, "kind": "tag"}
                  ]}
             ],
-            // `k` is the table's own (up): `x` ends, as Docker's stops.
+            // `k` is the table's own (up): `x` ends, as Docker's stops. On a socket, its
+            // processes are ended.
             "actions": [
                 {"id": "end", "title": words.end, "key": "x", "on": "item", "many": true,
-                 "views": [VIEW], "confirm": words.end_confirm},
+                 "views": [VIEW, CONNECTIONS, LISTENING], "confirm": words.end_confirm},
                 {"id": "force", "title": words.force, "key": "X", "on": "item", "many": true,
-                 "views": [VIEW], "confirm": words.force_confirm}
+                 "views": [VIEW, CONNECTIONS, LISTENING], "confirm": words.force_confirm}
             ],
             "tools": tools::offered(),
         });
@@ -141,6 +176,13 @@ impl Plugin {
             manifest["views"][0]["components"] = json!([{"type": "table"}, {"type": "detail"},
                                                          {"type": "chart", "follows": "row"}]);
             manifest["views"][0]["chart"] = charts::row_chart(words);
+            // The connections: the CPU of the process holding the one at the cursor.
+            manifest["views"][1]["components"] = manifest["views"][0]["components"].clone();
+            manifest["views"][1]["chart"] = charts::row_chart(words);
+        }
+        if self.made_tools {
+            manifest["views"][1]["agents"] = json!("read");
+            manifest["views"][2]["agents"] = json!("read");
         }
         if self.charted {
             if let Some(views) = manifest["views"].as_array_mut() {
@@ -167,36 +209,55 @@ impl Plugin {
     /// view's chart, 0.23: the process at the cursor).
     fn series(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        let below = self.chart_below && view == VIEW;
+        let below = self.chart_below && (view == VIEW || view == CONNECTIONS);
         if !below && (!self.charted || !charts::ALL.contains(&view)) {
             bail!("no chart {view:?}");
         }
-        let item = params
+        let mut item = params
             .get("item")
             .and_then(Value::as_str)
-            .filter(|item| !item.is_empty());
+            .filter(|item| !item.is_empty())
+            .map(str::to_owned);
         let from = params.get("from").and_then(Value::as_i64);
         let to = params.get("to").and_then(Value::as_i64);
         if below {
+            let last = self
+                .last
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .map(|(_, sample)| sample.clone());
+            if view == CONNECTIONS {
+                // A connection's chart is its first process's (none: the machine's only).
+                item = item.and_then(|id| {
+                    last.as_ref()?
+                        .net
+                        .sockets()
+                        .iter()
+                        .find(|socket| socket.id == id)?
+                        .owners
+                        .first()
+                        .map(|owner| owner.id.clone())
+                });
+            }
             // As the table names it: a process the table sampled before the charts did has no
             // series yet, and is given one with no point.
-            let title = item.and_then(|item| {
-                self.last
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .as_ref()
-                    .and_then(|(_, sample)| sample.procs.iter().find(|proc| proc.id() == item))
+            let title = item.as_deref().and_then(|item| {
+                last.as_ref()?
+                    .procs
+                    .iter()
+                    .find(|proc| proc.id() == item)
                     .map(charts::title_of)
             });
+            let item = item.as_deref();
             return Ok(self
                 .charts()
                 .row_series(view, item, title.as_deref(), from, to));
         }
-        Ok(self.charts().series(view, item, from, to))
+        Ok(self.charts().series(view, item.as_deref(), from, to))
     }
 
     fn rows(&self, params: &Value) -> Result<Value> {
-        let words = self.words;
         let sample = self.sample()?;
         let filter = params.get("filter").and_then(Value::as_str);
         let query = params
@@ -204,6 +265,38 @@ impl Plugin {
             .and_then(Value::as_str)
             .map(|query| query.trim().to_lowercase())
             .filter(|query| !query.is_empty());
+        match params.get("view").and_then(Value::as_str) {
+            Some(CONNECTIONS) => self.socket_rows(&sample, false, filter, query.as_deref()),
+            Some(LISTENING) => self.socket_rows(&sample, true, filter, query.as_deref()),
+            _ => Ok(self.process_rows(&sample, filter, query.as_ref())),
+        }
+    }
+
+    /// The sockets view's rows: the connections, or the listening.
+    fn socket_rows(
+        &self,
+        sample: &Sample,
+        listening: bool,
+        filter: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<Value> {
+        let words = self.words;
+        let sockets = match &sample.net {
+            Net::Failed(why) => bail!("{}: {why}", words.cannot_read_sockets),
+            net => net.sockets(),
+        };
+        let rows: Vec<Value> = sockets
+            .iter()
+            .filter(|socket| socket.listening == listening)
+            .filter(|socket| socket_kept(socket, words, filter, sample.me.as_deref()))
+            .filter(|socket| query.is_none_or(|query| socket_matches(socket, query)))
+            .map(|socket| socket_row(socket, words))
+            .collect();
+        Ok(json!({"rows": rows}))
+    }
+
+    fn process_rows(&self, sample: &Sample, filter: Option<&str>, query: Option<&String>) -> Value {
+        let words = self.words;
         let rows: Vec<Value> = sample
             .procs
             .iter()
@@ -220,7 +313,7 @@ impl Plugin {
                 }
             })
             .filter(|proc| {
-                query.as_ref().is_none_or(|query| {
+                query.is_none_or(|query| {
                     proc.name.to_lowercase().contains(query) || proc.pid.to_string() == *query
                 })
             })
@@ -250,7 +343,7 @@ impl Plugin {
                 row
             })
             .collect();
-        Ok(json!({"rows": rows}))
+        json!({"rows": rows})
     }
 
     fn find(&self, id: &str) -> Result<(Proc, usize)> {
@@ -265,8 +358,108 @@ impl Plugin {
     }
 
     fn row(&self, params: &Value) -> Result<Value> {
+        let id = rpc::text(params, "id")?;
+        match params.get("view").and_then(Value::as_str) {
+            Some(CONNECTIONS | LISTENING) => self.socket_row_detail(id),
+            _ => self.process_detail(id),
+        }
+    }
+
+    /// The socket of this id, as the newest sample has it.
+    fn find_socket(&self, sample: &Sample, id: &str) -> Result<Socket> {
+        if let Net::Failed(why) = &sample.net {
+            bail!("{}: {why}", self.words.cannot_read_sockets);
+        }
+        sample
+            .net
+            .sockets()
+            .iter()
+            .find(|socket| socket.id == id)
+            .cloned()
+            .with_context(|| self.words.socket_gone.to_owned())
+    }
+
+    /// A socket's details: its ends, its state, its processes (never their command lines: agents
+    /// read these).
+    fn socket_row_detail(&self, id: &str) -> Result<Value> {
         let words = self.words;
-        let (proc, _) = self.find(rpc::text(params, "id")?)?;
+        let sample = self.sample()?;
+        let socket = self.find_socket(&sample, id)?;
+        let processes = if socket.owners.is_empty() {
+            words.no_owner.to_owned()
+        } else {
+            socket
+                .owners
+                .iter()
+                .map(|owner| format!("{} ({})", owner.name, owner.pid))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let path = socket
+            .owners
+            .first()
+            .and_then(|owner| sample.procs.iter().find(|proc| proc.id() == owner.id))
+            .map(|proc| proc.exe.clone())
+            .unwrap_or_default();
+        let reach = if !socket.listening {
+            String::new()
+        } else if socket.open() {
+            words.open.to_owned()
+        } else {
+            words.this_machine_only.to_owned()
+        };
+        let fields = [
+            (words.protocol, socket.proto.name().to_owned()),
+            (words.local, socket.local.to_string()),
+            (
+                words.remote,
+                socket
+                    .remote
+                    .map(|remote| remote.to_string())
+                    .unwrap_or_default(),
+            ),
+            (
+                words.state,
+                socket
+                    .state
+                    .map(|state| state.to_string())
+                    .unwrap_or_default(),
+            ),
+            (words.reach, reach),
+            (words.process, processes),
+            (words.user, socket.user.clone()),
+            (words.path, path),
+        ];
+        Ok(json!({
+            "title": socket_title(&socket),
+            "fields": fields.iter()
+                .filter(|(_, value)| !value.is_empty())
+                .map(|(label, value)| json!({"label": label, "value": one_line(value)}))
+                .collect::<Vec<_>>(),
+        }))
+    }
+
+    fn process_detail(&self, id: &str) -> Result<Value> {
+        let words = self.words;
+        let sample = self.sample()?;
+        let proc = sample
+            .procs
+            .iter()
+            .find(|proc| proc.id() == id)
+            .cloned()
+            .with_context(|| words.gone.to_owned())?;
+        let held: Vec<&Socket> = sample
+            .net
+            .sockets()
+            .iter()
+            .filter(|socket| socket.owners.iter().any(|owner| owner.id == id))
+            .collect();
+        let sockets = if held.is_empty() {
+            String::new()
+        } else {
+            let listening = held.iter().filter(|socket| socket.listening).count();
+            format!("{} ({} {})", held.len(), listening, words.listening_word)
+        };
         let started = Local
             .timestamp_opt(i64::try_from(proc.start).unwrap_or(0), 0)
             .single()
@@ -288,6 +481,7 @@ impl Plugin {
                 format!("{} / {}", size(proc.read), size(proc.written)),
             ),
             (words.started, started),
+            (words.sockets, sockets),
         ];
         Ok(json!({
             "title": format!("{} ({})", proc.name, proc.pid),
@@ -313,8 +507,26 @@ impl Plugin {
         if ids.is_empty() {
             ids.push(rpc::text(params, "item")?.to_owned());
         }
-        let ours = self.sample()?.ours;
+        let sample = self.sample()?;
+        let ours = &sample.ours;
         let mut failed = Vec::new();
+        let view = params.get("view").and_then(Value::as_str).unwrap_or(VIEW);
+        if matches!(view, CONNECTIONS | LISTENING) {
+            // A socket's processes, each once: two sockets of one process end it once.
+            let mut processes = Vec::new();
+            for id in &ids {
+                match self.find_socket(&sample, id) {
+                    Ok(socket) if socket.owners.is_empty() => {
+                        failed.push(format!("{id}: {}", words.no_process));
+                    }
+                    Ok(socket) => processes.extend(socket.owners.into_iter().map(|owner| owner.id)),
+                    Err(error) => failed.push(format!("{id}: {error:#}")),
+                }
+            }
+            let mut seen = std::collections::HashSet::new();
+            processes.retain(|id| seen.insert(id.clone()));
+            ids = processes;
+        }
         let mut count = 0;
         for id in &ids {
             let pid: Option<u32> = id.split(':').next().and_then(|pid| pid.parse().ok());
@@ -325,11 +537,14 @@ impl Plugin {
             match self.sampler()?.end(id, force) {
                 Ok(()) => count += 1,
                 Err(End::Gone) => failed.push(format!("{id}: {}", words.gone)),
-                Err(End::Refused) => failed.push(format!("{id}: refused by the system")),
+                Err(End::Refused) => failed.push(format!("{id}: {}", words.refused)),
             }
         }
         self.wake();
         self.peer.changed(VIEW, None);
+        if view != VIEW {
+            self.peer.changed(view, None);
+        }
         if failed.is_empty() {
             Ok(json!({"note": format!("{} ({count})", words.ended)}))
         } else {
@@ -432,7 +647,104 @@ fn status_of(sample: &Sample, words: &Words) -> String {
         ));
     }
     parts.push(format!("{} {}", sample.procs.len(), words.processes));
+    if let Net::Read(sockets) = &sample.net {
+        let connections = sockets.iter().filter(|socket| !socket.listening).count();
+        parts.push(format!("{connections} {}", words.connections_word));
+    }
     parts.join(" · ")
+}
+
+/// A socket's title: its protocol and ends.
+fn socket_title(socket: &Socket) -> String {
+    match socket.remote {
+        Some(remote) => format!("{} {} → {remote}", socket.proto.name(), socket.local),
+        None => format!("{} {}", socket.proto.name(), socket.local),
+    }
+}
+
+/// A socket kept by its view's filter (`me`: the user the plugin runs as). The connections':
+/// all, established, the person's own, to another machine; the listening's: all, TCP, UDP, the
+/// person's own, open to other machines.
+fn socket_kept(socket: &Socket, words: &Words, filter: Option<&str>, me: Option<&str>) -> bool {
+    let mine = me.is_some_and(|me| me == socket.user);
+    if socket.listening {
+        let filters = &words.listening_filters;
+        match filter {
+            Some(name) if name == filters[1] => socket.proto == net::Proto::Tcp,
+            Some(name) if name == filters[2] => socket.proto == net::Proto::Udp,
+            Some(name) if name == filters[3] => mine,
+            Some(name) if name == filters[4] => socket.open(),
+            _ => true,
+        }
+    } else {
+        let filters = &words.connection_filters;
+        match filter {
+            Some(name) if name == filters[1] => socket.state == Some(TcpState::Established),
+            Some(name) if name == filters[2] => mine,
+            Some(name) if name == filters[3] => socket.outside(),
+            _ => true,
+        }
+    }
+}
+
+/// A socket found by a search (lowercase): its process's name, a pid, or a part of an address
+/// (a port too: `:443`, or `443` alone).
+fn socket_matches(socket: &Socket, query: &str) -> bool {
+    socket
+        .owners
+        .iter()
+        .any(|owner| owner.name.to_lowercase().contains(query) || owner.pid.to_string() == query)
+        || socket.local.to_string().to_lowercase().contains(query)
+        || socket
+            .remote
+            .is_some_and(|remote| remote.to_string().to_lowercase().contains(query))
+}
+
+/// A row of the connections or the listening.
+fn socket_row(socket: &Socket, words: &Words) -> Value {
+    let mut cells = json!({
+        "process": one_line(&socket.owner_text()),
+        "user": one_line(&socket.user),
+    });
+    if let Some(pid) = socket.first_pid() {
+        cells["pid"] = json!(pid);
+    }
+    let mut row = json!({"id": socket.id});
+    if socket.listening {
+        cells["protocol"] = json!(socket.proto.name());
+        cells["address"] = json!(socket.local.ip().to_string());
+        cells["port"] = json!(socket.local.port());
+        if socket.open() {
+            cells["reach"] = json!({"text": words.open, "color": "yellow"});
+        }
+    } else {
+        cells["local"] = json!(socket.local.to_string());
+        if let Some(remote) = socket.remote {
+            cells["remote"] = json!(remote.to_string());
+        }
+        if let Some(state) = socket.state {
+            let color = match state {
+                TcpState::Established => Some("green"),
+                TcpState::SynSent | TcpState::SynReceived | TcpState::CloseWait => Some("yellow"),
+                _ => None,
+            };
+            cells["state"] = match color {
+                Some(color) => json!({"text": state.to_string(), "color": color}),
+                None => json!({"text": state.to_string()}),
+            };
+            if !matches!(
+                state,
+                TcpState::Established
+                    | TcpState::SynSent
+                    | TcpState::SynReceived
+                    | TcpState::CloseWait
+            ) {
+                row["tone"] = json!("faint");
+            }
+        }
+    }
+    row["cells"] = cells;
+    row
 }
 
 /// A share of the whole machine's CPU, from a percentage of one core.
@@ -528,6 +840,140 @@ mod tests {
             status_of(&sample, Words::of(false)),
             "CPU 23% · memory 3.0 / 8.0 GiB · ↓ 6.7 KiB/s ↑ 512 B/s · disks read 26.5 MiB/s written 0 B/s · 3 processes",
             "a line's words, not the charts' titles"
+        );
+    }
+
+    fn socket(id: &str, listening: bool, user: &str) -> Socket {
+        let (proto, rest) = id.split_once(':').expect("proto:");
+        let (local, remote) = match rest.split_once('-') {
+            Some((local, remote)) => (local, Some(remote.parse().expect("an address"))),
+            None => (rest, None),
+        };
+        Socket {
+            id: id.into(),
+            proto: if proto == "udp" {
+                net::Proto::Udp
+            } else {
+                net::Proto::Tcp
+            },
+            local: local.parse().expect("an address"),
+            remote,
+            state: (proto == "tcp").then_some(if listening {
+                TcpState::Listen
+            } else {
+                TcpState::Established
+            }),
+            owners: Vec::new(),
+            user: user.into(),
+            listening,
+        }
+    }
+
+    #[test]
+    fn each_filter_keeps_its_sockets_and_mine_is_by_user() {
+        let words = Words::of(false);
+        let kept = |sockets: &[Socket], filter: &str| -> Vec<String> {
+            sockets
+                .iter()
+                .filter(|s| socket_kept(s, words, Some(filter), Some("me")))
+                .map(|s| s.id.clone())
+                .collect()
+        };
+        let mut closing = socket("tcp:10.0.0.2:3-1.1.1.1:443", false, "other");
+        closing.state = Some(TcpState::TimeWait);
+        let connections = [
+            socket("tcp:10.0.0.2:1-1.1.1.1:443", false, "me"),
+            socket("tcp:127.0.0.1:2-127.0.0.1:80", false, "other"),
+            closing,
+        ];
+        assert_eq!(kept(&connections, "All").len(), 3);
+        assert_eq!(
+            kept(&connections, "Established"),
+            ["tcp:10.0.0.2:1-1.1.1.1:443", "tcp:127.0.0.1:2-127.0.0.1:80"]
+        );
+        assert_eq!(kept(&connections, "Mine"), ["tcp:10.0.0.2:1-1.1.1.1:443"]);
+        assert_eq!(
+            kept(&connections, "Outside"),
+            ["tcp:10.0.0.2:1-1.1.1.1:443", "tcp:10.0.0.2:3-1.1.1.1:443"]
+        );
+        let listening = [
+            socket("tcp:0.0.0.0:22", true, "root"),
+            socket("udp:127.0.0.1:53", true, "me"),
+        ];
+        assert_eq!(kept(&listening, "TCP"), ["tcp:0.0.0.0:22"]);
+        assert_eq!(kept(&listening, "UDP"), ["udp:127.0.0.1:53"]);
+        assert_eq!(kept(&listening, "Mine"), ["udp:127.0.0.1:53"]);
+        assert_eq!(kept(&listening, "Open"), ["tcp:0.0.0.0:22"]);
+        assert!(
+            listening
+                .iter()
+                .all(|s| !socket_kept(s, words, Some("Mine"), None)),
+            "no user known: none is mine"
+        );
+        assert!(socket_matches(&connections[0], "443") && socket_matches(&listening[0], ":22"));
+        assert!(!socket_matches(&listening[1], "22"));
+    }
+
+    #[test]
+    fn a_socket_row_says_its_state_and_reach() {
+        let words = Words::of(true);
+        let open = socket_row(&socket("tcp:10.0.0.2:1-1.1.1.1:443", false, ""), words);
+        assert_eq!(
+            open["cells"]["state"],
+            json!({"text": "ESTABLISHED", "color": "green"})
+        );
+        assert_eq!(open.get("tone"), None);
+        assert_eq!(open["cells"]["remote"], "1.1.1.1:443");
+        let mut closing = socket("tcp:10.0.0.2:3-1.1.1.1:443", false, "");
+        closing.state = Some(TcpState::TimeWait);
+        let closing = socket_row(&closing, words);
+        assert_eq!(closing["cells"]["state"], json!({"text": "TIME_WAIT"}));
+        assert_eq!(closing["tone"], "faint");
+        let mut waiting = socket("tcp:10.0.0.2:4-1.1.1.1:443", false, "");
+        waiting.state = Some(TcpState::CloseWait);
+        assert_eq!(
+            socket_row(&waiting, words)["cells"]["state"]["color"],
+            "yellow"
+        );
+        let reach = socket_row(&socket("udp:0.0.0.0:5353", true, ""), words);
+        assert_eq!(
+            reach["cells"]["reach"],
+            json!({"text": "对外开放", "color": "yellow"})
+        );
+        assert_eq!(
+            (
+                &reach["cells"]["protocol"],
+                &reach["cells"]["port"],
+                &reach["cells"]["address"]
+            ),
+            (&json!("UDP"), &json!(5353), &json!("0.0.0.0"))
+        );
+        assert!(reach["cells"].get("pid").is_none(), "no process: no pid");
+        let local = socket_row(&socket("tcp:127.0.0.1:8080", true, ""), words);
+        assert!(local["cells"].get("reach").is_none());
+    }
+
+    #[test]
+    fn the_status_line_counts_the_connections_not_the_listening() {
+        let sample = Sample {
+            memory_total: 1,
+            net: Net::Read(vec![
+                socket("tcp:10.0.0.2:1-1.1.1.1:443", false, ""),
+                socket("tcp:10.0.0.2:2-1.1.1.1:443", false, ""),
+                socket("tcp:10.0.0.2:3-1.1.1.1:443", false, ""),
+                socket("tcp:0.0.0.0:22", true, ""),
+                socket("udp:0.0.0.0:53", true, ""),
+            ]),
+            ..Sample::default()
+        };
+        assert!(status_of(&sample, Words::of(false)).ends_with(" · 0 processes · 3 connections"));
+        let failed = Sample {
+            net: Net::Failed("no".into()),
+            ..sample
+        };
+        assert!(
+            status_of(&failed, Words::of(true)).ends_with(" · 0 个进程"),
+            "not read: no count"
         );
     }
 

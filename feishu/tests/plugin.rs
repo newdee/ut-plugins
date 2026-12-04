@@ -1157,10 +1157,20 @@ fn a_line_that_is_no_request_is_answered_with_why() {
         "a line that is not UTF-8 is still read: {odd}"
     );
     drop(stdin);
-    assert!(
-        child.wait().expect("ended").success(),
-        "and it ends when its input does"
-    );
+    // And it ends when its input does: within the wait, or the test fails instead of hanging.
+    let until = std::time::Instant::now() + WAIT;
+    let ended = loop {
+        if let Some(ended) = child.try_wait().expect("looked at") {
+            break ended;
+        }
+        if std::time::Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("it did not end when its input did");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert!(ended.success(), "it ended badly: {ended}");
 }
 
 #[test]

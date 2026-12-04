@@ -11,6 +11,8 @@ use sysinfo::{
     System, UpdateKind, Users,
 };
 
+use crate::net::{self, Net};
+
 /// The second look of a run's first sample comes this long after the first (sysinfo needs 200 ms
 /// at least between two readings of the CPU).
 pub const SECOND_LOOK: Duration = Duration::from_millis(300);
@@ -63,6 +65,8 @@ pub struct Sample {
     pub ours: HashSet<u32>,
     /// The network and the disks, a second; none before two readings far enough apart.
     pub io: Option<Io>,
+    /// The sockets and the processes holding them.
+    pub net: Net,
 }
 
 /// What the machine moved a second, in bytes.
@@ -222,12 +226,11 @@ pub struct Sampler {
 }
 
 impl Sampler {
-    /// A sampler, or why the system cannot be read.
+    /// A sampler, or the system's error.
     pub fn new() -> Result<Self, String> {
         Ok(Self {
-            system: System::new().map_err(|error| format!("reading the system: {error}"))?,
-            users: Users::new_with_refreshed_list()
-                .map_err(|error| format!("reading the users: {error}"))?,
+            system: System::new().map_err(|error| error.to_string())?,
+            users: Users::new_with_refreshed_list().map_err(|error| error.to_string())?,
             io: IoReader::new(),
             looked: false,
         })
@@ -319,8 +322,14 @@ impl Sampler {
                 }
             })
             .collect();
+        let procs = sorted(procs);
+        let net = match net::read() {
+            Ok(reads) => Net::Read(net::owned(reads, &procs, |uid| self.user_named(uid))),
+            Err(why) => Net::Failed(why),
+        };
         Sample {
-            procs: sorted(procs),
+            net,
+            procs,
             cores: self.system.cpus().len().max(1),
             cpu_percent: self.system.global_cpu_usage(),
             memory_used: self.system.used_memory(),
@@ -329,6 +338,21 @@ impl Sampler {
             ours,
             io: self.io.as_mut().and_then(IoReader::read),
         }
+    }
+
+    /// The name of the user of this id, where the system gives sockets a user id (Linux).
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn user_named(&self, uid: u32) -> Option<String> {
+        self.users
+            .iter()
+            .find(|user| **user.id() == uid)
+            .map(|user| user.name().to_owned())
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[allow(clippy::unused_self)]
+    fn user_named(&self, _uid: u32) -> Option<String> {
+        None
     }
 
     /// Ends the process named by `id` (its pid and start): asked to end (SIGTERM where there is
