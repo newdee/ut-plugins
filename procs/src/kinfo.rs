@@ -183,9 +183,8 @@ mod tests {
             Some(0),
             "launchd, root's, has no parent"
         );
-        // Not whole entries, or not this layout (this process's parent wrong): nothing taken.
+        // Not this layout (this process's parent wrong), or not whole entries: nothing taken.
         let mut bytes = vec![0_u8; macos::SIZE * 2];
-        assert!(macos::parsed(&bytes[..=macos::SIZE], me, 1).is_none());
         bytes[macos::PID..macos::PID + 4]
             .copy_from_slice(&i32::try_from(me).expect("a pid").to_ne_bytes());
         bytes[..8].copy_from_slice(&5_i64.to_ne_bytes());
@@ -198,5 +197,9 @@ mod tests {
             macos::parsed(&bytes, me, 99).and_then(|t| t.get(&me).copied()),
             Some((99, 5))
         );
+        // The same entry, which is taken whole, cut: a byte more, or none.
+        assert!(macos::parsed(&bytes[..macos::SIZE], me, 99).is_some());
+        assert!(macos::parsed(&bytes[..=macos::SIZE], me, 99).is_none());
+        assert!(macos::parsed(&[], me, 99).is_none());
     }
 }
