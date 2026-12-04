@@ -4,28 +4,28 @@
     {
       "name": "docker",
       "title": "Docker",
-      "description": "Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15), their CPU and memory as charts (0.16), grouped by Compose project (0.25), through the docker command",
-      "version": "0.4.0",
+      "description": "Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15), their CPU and memory as charts (0.16), grouped by Compose project (0.25), CPU colored by its value with each container's last minute and the logs' bars (0.26), through the docker command",
+      "version": "0.5.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/docker",
       "needs": [
         "docker"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.4.0/unifyterm-docker-0.4.0-x86_64-unknown-linux-musl",
-          "sha256": "4a7c744422f89bfd56c39f088a84a0602bf263c96ce43b3b309839360858d258"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.5.0/unifyterm-docker-0.5.0-x86_64-unknown-linux-musl",
+          "sha256": "5be7bbd46ce2aec2c0294c63f1e73b3a4e82e1bc913ebc1f4d4a1fb27cc50ae5"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.4.0/unifyterm-docker-0.4.0-aarch64-apple-darwin",
-          "sha256": "3ed1e65b8d4fa066334c19bfb4c577e2d2ad97583d885c614680868f91464280"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.5.0/unifyterm-docker-0.5.0-aarch64-apple-darwin",
+          "sha256": "9394d373de7eb79de8c0fe3d74383e4863e1aec0a65e39fddebac1b1f764284e"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.4.0/unifyterm-docker-0.4.0-x86_64-apple-darwin",
-          "sha256": "24d6dc3351d891aff4908b747b7de875b1f83d6439fbbaa0f9cd09d5d8ac739e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.5.0/unifyterm-docker-0.5.0-x86_64-apple-darwin",
+          "sha256": "5b87b153cffe3681e4881bc114cb8da215f4d31076d0e96d1d49f5e5d69c69d1"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.4.0/unifyterm-docker-0.4.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "5364e636bf681bb683c589338391da627a2fc2df8178d8c74f0c1b00b5825d28"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.5.0/unifyterm-docker-0.5.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "d80fe6d0c415eee37a590a33c4533aaffb1ba95251d0ab83ff1c6e3e5bfcf562"
         }
       }
     },
