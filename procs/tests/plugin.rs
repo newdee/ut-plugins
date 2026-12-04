@@ -834,7 +834,7 @@ fn a_run_for_tools_samples_again() {
             Instant::now() < until,
             "the later process never shown: {after}"
         );
-        std::thread::sleep(Duration::from_millis(1000));
+        std::thread::sleep(Duration::from_secs(1));
     }
     client.shutdown();
 }
@@ -1398,6 +1398,19 @@ fn unifyterm_0_25_draws_the_processes_as_a_tree_under_the_machines_numbers() {
         "most are under one: {under_one} of {}",
         all.len()
     );
+    if cfg!(target_os = "macos") {
+        // The kernel gives every process its parent, another user's too: only launchd and the
+        // kernel's own have none (and one whose parent ended between two reads).
+        let tops = all.len() - under_one;
+        assert!(tops <= 5, "at the top: {tops} of {}", all.len());
+        // And its start, by which its row is named: none is named `pid:0`.
+        let unstarted: Vec<&str> = all
+            .iter()
+            .filter(|row| row.id.ends_with(":0"))
+            .map(|row| row.id.as_str())
+            .collect();
+        assert!(unstarted.len() <= 1, "with no start: {unstarted:?}");
+    }
 
     // Found by its pid: the spin and the line above it, nothing else.
     let found = rows(&mut client, Some("All"), Some(&spin.pid().to_string()));

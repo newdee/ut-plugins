@@ -68,11 +68,11 @@ not ended in its place.
 The CPU column is a share of the whole machine (as Windows's Task Manager shows it); the details
 give it of one core too (as `top` does).
 
-On macOS, sysinfo reads another user's process (root's and the system's daemons) without its user,
-its start and its parent: macOS lets a person who is not the administrator read them only through
-another call (`ps` uses it), which sysinfo does not use. So those processes have no user and no
-start in the table, and stand at the top of the tree (here 165 of 527); the person's own processes
-are under `launchd` as on any machine.
+Another user's process (root's, the system's services) is read with less: on macOS and Windows its
+user is not given, and on Windows often not its start either. On macOS, sysinfo gives it
+no parent nor start (macOS refuses sysinfo's call for it to one not the administrator); the plugin
+reads those two from the kernel's table of processes instead (`sysctl(KERN_PROC)`, as `ps` does), so
+every process but `launchd` is under its parent (here 571 of 572).
 
 ## Charts
 

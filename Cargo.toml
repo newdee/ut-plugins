@@ -9,7 +9,9 @@ license = "MIT"
 repository = "https://github.com/newdee/ut-plugins"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Deny, not forbid: procs's kinfo.rs reads macOS's sysctl, which no safe crate reads, and is the one
+# place allowed (xtask's test holds it so).
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

@@ -9,6 +9,7 @@
 //! details give it of one core too (as `top`).
 
 mod charts;
+mod kinfo;
 mod net;
 mod sample;
 mod tools;

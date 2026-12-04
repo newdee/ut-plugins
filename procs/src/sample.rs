@@ -11,6 +11,7 @@ use sysinfo::{
     System, UpdateKind, Users,
 };
 
+use crate::kinfo;
 use crate::net::{self, Net};
 
 /// The second look of a run's first sample comes this long after the first (sysinfo needs 200 ms
@@ -269,13 +270,16 @@ impl Sampler {
             .iter()
             .map(|(pid, process)| (*pid, process.name().to_string_lossy().into_owned()))
             .collect();
+        // Each process's parent and start: sysinfo's, the kernel's where sysinfo gave none (macOS:
+        // another user's process).
+        let kernel = kinfo::read();
+        let family = |pid: &Pid, process: &sysinfo::Process| family(*pid, process, &kernel);
         let mut ours = HashSet::new();
         let mut me = None;
         if let Ok(pid) = sysinfo::get_current_pid() {
             ours = ancestors(pid.as_u32(), |pid| {
-                processes
-                    .get(&Pid::from_u32(pid))
-                    .map(|process| (process.parent().map(Pid::as_u32), process.start_time()))
+                let pid = Pid::from_u32(pid);
+                processes.get(&pid).map(|process| family(&pid, process))
             });
             me = processes
                 .get(&pid)
@@ -288,9 +292,10 @@ impl Sampler {
             .map(|(pid, process)| {
                 let disk = process.disk_usage();
                 let status = process.status();
+                let (parent, start) = family(pid, process);
                 Proc {
                     pid: pid.as_u32(),
-                    start: process.start_time(),
+                    start,
                     name: names.get(pid).cloned().unwrap_or_default(),
                     cpu_percent: process.cpu_usage(),
                     memory: process.memory(),
@@ -309,10 +314,13 @@ impl Sampler {
                         .map(|arg| arg.to_string_lossy().into_owned())
                         .collect::<Vec<_>>()
                         .join(" "),
-                    parent: process.parent().map(|parent| {
+                    parent: parent.map(|parent| {
                         (
-                            parent.as_u32(),
-                            names.get(&parent).cloned().unwrap_or_default(),
+                            parent,
+                            names
+                                .get(&Pid::from_u32(parent))
+                                .cloned()
+                                .unwrap_or_default(),
                         )
                     }),
                     parent_id: None,
@@ -373,8 +381,15 @@ impl Sampler {
             ProcessRefreshKind::nothing(),
         );
         let process = self.system.process(pid).ok_or(End::Gone)?;
+        // Its start as the table has it: the kernel's where sysinfo gives none (macOS).
+        let kernel = if process.start_time() == 0 {
+            kinfo::read()
+        } else {
+            kinfo::Table::new()
+        };
+        let (_, now) = family(pid, process, &kernel);
         // The same pid given to a process started later is not the one shown.
-        if process.start_time() != start {
+        if now != start {
             return Err(End::Gone);
         }
         let ended = if force {
@@ -386,6 +401,16 @@ impl Sampler {
         };
         if ended { Ok(()) } else { Err(End::Refused) }
     }
+}
+
+/// A process's parent and start as the table shows them, the one place both are taken: sysinfo's,
+/// and the kernel's where sysinfo gave none (macOS: another user's process).
+fn family(pid: Pid, process: &sysinfo::Process, kernel: &kinfo::Table) -> (Option<u32>, u64) {
+    kinfo::filled(
+        process.parent().map(Pid::as_u32),
+        process.start_time(),
+        kernel.get(&pid.as_u32()),
+    )
 }
 
 /// Why a process was not ended.

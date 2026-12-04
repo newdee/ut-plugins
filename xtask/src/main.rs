@@ -642,4 +642,48 @@ mod tests {
             }]})
         );
     }
+
+    /// The Rust files under `folder` (not `target` nor hidden folders), by path from `root`.
+    fn rust_files(root: &Path, folder: &Path, found: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(folder).expect("a folder") {
+            let path = entry.expect("an entry").path();
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+            if path.is_dir() {
+                if name.is_some_and(|name| name != "target" && !name.starts_with('.')) {
+                    rust_files(root, &path, found);
+                }
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let from_root = path.strip_prefix(root).expect("under the root");
+                let text = std::fs::read_to_string(&path).expect("UTF-8");
+                found.push((from_root.to_string_lossy().replace('\\', "/"), text));
+            }
+        }
+    }
+
+    #[test]
+    fn unsafe_code_is_denied_and_allowed_in_one_place_only() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the workspace");
+        let manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("read");
+        assert!(
+            manifest.contains("unsafe_code = \"deny\""),
+            "denied for every crate"
+        );
+        let mut files = Vec::new();
+        rust_files(root, root, &mut files);
+        let allowed: Vec<(&str, usize)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.matches("allow(unsafe_code)").count()))
+            .filter(|(path, count)| *count > 0 && *path != "xtask/src/main.rs")
+            .collect();
+        assert_eq!(
+            allowed,
+            [("procs/src/kinfo.rs", 1)],
+            "macOS's sysctl only, of {} files",
+            files.len()
+        );
+    }
 }

@@ -2797,10 +2797,11 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-procs"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "chrono",
+ "libc",
  "netstat2",
  "serde_json",
  "sysinfo",

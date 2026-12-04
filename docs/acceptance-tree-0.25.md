@@ -52,3 +52,39 @@ Accepted: rounds 3, 4 and 5 clean in a row.
 
 - `f8207aa` on `main`; CI passed on Windows, macOS and Linux. Tag `procs-v0.6.0` pushed alone; the Release run passed at its first try.
 - The Release: not a draft, 5 files, the 4 programs' hashes as `SHA256SUMS.txt` says, its notes from `procs/docs/release-0.6.0.md` (35 lines). `plugins.json` (`302c09f`, by the Release run): procs 0.6.0, its 4 hashes those of the programs downloaded.
+# procs 0.6.1: on macOS, every process under its parent
+
+Put to the person after 0.6.0's round 2 (the cause in sysinfo; four ways); the person chose: procs reads `KERN_PROC` itself (2026-12-04). unifyterm (#115) had measured the same on its Mac: `ps` gives another user's processes their parent and start without the administrator.
+
+What changed:
+
+- `procs/src/kinfo.rs` (new): the kernel's table of processes on macOS, `sysctl(CTL_KERN, KERN_PROC, KERN_PROC_ALL)`, each process's parent pid and start; empty elsewhere. `struct kinfo_proc` is not in the libc crate: its size (648) and the three fields read (start at 0, an 8-byte `time_t`; pid at 40; parent at 560) were taken with clang's `offsetof` on the Mac and asserted the same for arm64 and x86_64 (`_Static_assert`, both compiled). Each read is checked against this process's own entry (its parent, a start): a table that does not give it is not taken.
+- `filled`: sysinfo's parent and start, the kernel's only where sysinfo gave none (no parent; a start of 0). `sample.rs`'s `family` is the one place both are taken, for the table, the line above UnifyTerm, and the start compared before ending a process.
+- unsafe code: the workspace's `unsafe_code` from `forbid` to `deny`, allowed on `kinfo.rs`'s macOS part only (two `sysctl` calls, each with its SAFETY reason). xtask's test holds it: `deny` in the workspace, and `allow(unsafe_code)` in `procs/src/kinfo.rs` once and nowhere else.
+- Tests: on macOS, the kernel's table holds this process with its parent and a start within the hour, launchd with none, more than 50 processes; a table of a wrong layout or cut is refused. The plugin's 0.25 test: on macOS at most 5 processes at the top, at most one named `pid:0`.
+- A test's `Duration::from_millis(1000)` is `from_secs(1)` (the Mac's clippy, 1.96, asked it).
+
+## Before the rounds
+
+- On the Mac, before any round: 572 processes, 1 at the top (launchd), none without a start (0.6.0: 165 of 527 at the top). Their user is still not given (181): not in this change.
+- Seen on Windows meanwhile, not changed: sysinfo gives 146 of 331 processes no start and 155 no user (the system's services); 32 at the top, mostly processes whose parent ended (`git`, `conhost`).
+- A gap closed before round 1, found while writing the mutations: the table's start taken from sysinfo again would name both a row and its parent `pid:0`, still matching, and no test would fail: the 0.25 test now says no row is named `pid:0` on macOS. Ending another user's process is not tested (a test run as root would end it): the start it compares comes from the same `family`.
+
+## Round 1 (clean 1): the mechanism
+
+- On Windows, 5 mutations: K1 to K3 (the kernel's parent not taken, a parent pid of 0 kept, the kernel's start over sysinfo's), X1 (unsafe allowed in `net.rs` too), X2 (the workspace back to `forbid`). 5 caught, by `kinfo`'s and xtask's tests; every original text back once after.
+- On the Mac, 6 mutations of the code compiled there only (a shell script, each put back with git): M1, M2 (the parent's or the start's offset wrong), M3 (this process's entry not checked), M4 (the table's start from sysinfo), M5 (`family` not reading the kernel's table), M6 (no table read). 6 caught: M1 to M3 and M6 by the kernel table's test, M4 and M5 by the plugin's 0.25 test. The folder clean after (`git status`).
+
+## Round 2 (clean 2): against another source, and edges
+
+- The Mac: every process's parent as the plugin gives it, against `ps -axo pid,ppid` read just after: 550 and 555 processes, 546 in both, the parent the same for 546 (the others started or ended between the two reads).
+- Reading the kernel's table: 0.26 ms for 555 processes (100 reads, C, `-O2`), once a sample.
+- Windows reads as 0.6.0: the kernel's table is empty there; 331 processes, 32 at the top, as before the change.
+
+## Round 3 (clean 3): static consistency
+
+- `cargo xtask check --tag procs-v0.6.1` passed. Private scan of the change: 10 files, 8090 lines, nothing found. `allow(unsafe_code)` in `procs/src/kinfo.rs` only (and xtask's test, which names it).
+- The README's and the notes' claims held: 571 of 572 (round 0's measure on the Mac); Windows and Linux as before (no table there; `family` gives sysinfo's values when the table is empty).
+- fmt 0; clippy 0 (workspace, every target, `--locked`); the workspace 241 passed, 0 failed, 7 ignored. On the Mac: clippy of procs and xtask 0, procs 25 + 10 and xtask 10 passed. The Mac's folders removed and its pane closed.
+
+Accepted: rounds 1, 2 and 3 clean in a row.
