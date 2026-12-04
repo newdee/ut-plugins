@@ -5,13 +5,15 @@ memory, user, when they started), the busiest first, each one's details beside i
 processes you mark, after you confirm. The table can stand in the side column, where the busiest
 show while you work. With UnifyTerm 0.16, the machine's CPU, memory, network and disks over time are
 charts too, and a process's CPU and memory beside the machine's. Two tables more list the TCP
-connections and the ports listened on, each with the process holding it.
+connections and the ports listened on, each with the process holding it. With UnifyTerm 0.25, the
+processes are a tree too (each under the process that started it), under a line of the machine's
+numbers.
 
 It needs nothing else: it reads Windows, macOS and Linux itself (the Rust library sysinfo).
 
 ## Needs
 
-- UnifyTerm 0.15.0 or later (tables); 0.16.0 or later for the charts; 0.23.0 for the chart below the table. `ut plugin install` needs
+- UnifyTerm 0.15.0 or later (tables); 0.16.0 or later for the charts; 0.23.0 for the chart below the table; 0.25.0 for the tree and the numbers over it. `ut plugin install` needs
   0.13.0.
 
 ## Install
@@ -41,6 +43,8 @@ locale = "zh-CN"             # over UnifyTerm's language
 | In UnifyTerm | What the plugin does |
 |---|---|
 | Processes (Ctrl-Alt-P) | A table: name, PID, CPU, memory, user, started, load. Most CPU first, then most memory. Filters: All (first), Mine (your user's), Busy (10% of the machine's CPU or more, or 1 GiB of memory or more). A process at 10% or more is red and tagged "high CPU"; one at 1 GiB or more is tagged "big memory". UnifyTerm sorts (`s`), searches (`/`, also by PID) and marks (`Space`). |
+| As a tree (UnifyTerm 0.25) | The table opens flat, the busiest first; `t` shows each process under the process that started it, and back. `o` folds or opens a row, `O` every row. A search (`/`) shows the processes found and the processes above them. A process whose parent has ended (or whose parent's PID was given to a newer process), or whose parent the filter leaves out, is at the top. |
+| Over the table (UnifyTerm 0.25) | The machine's numbers: CPU, memory (a share and the bytes used), how many processes, how many TCP connections. |
 | The side column | The first column and the load tag of the busiest processes (the rows only: no chart there). |
 | Below the table (UnifyTerm 0.23) | A chart of the machine's CPU and, as a second line, the process at the cursor's share of it; it follows the cursor. `Tab` goes rows, chart, list of views; `z` lets the part you are in fill the view. The chart's own keys work there (`1`-`9` hide or show a line). |
 | Details | Path, parent, status, CPU of one core, read and written, started, its sockets (`3 (2 listening)`), and the command line. |
@@ -63,6 +67,12 @@ not ended in its place.
 
 The CPU column is a share of the whole machine (as Windows's Task Manager shows it); the details
 give it of one core too (as `top` does).
+
+On macOS, sysinfo reads another user's process (root's and the system's daemons) without its user,
+its start and its parent: macOS lets a person who is not the administrator read them only through
+another call (`ps` uses it), which sysinfo does not use. So those processes have no user and no
+start in the table, and stand at the top of the tree (here 165 of 527); the person's own processes
+are under `launchd` as on any machine.
 
 ## Charts
 
@@ -122,7 +132,7 @@ details hold command lines.
 
 ## Tests
 
-`cargo test -p unifyterm-procs` runs the plugin as UnifyTerm 0.15, 0.16, 0.21, 0.22 and 0.23 run it (UnifyTerm's own
-client, `unifyterm-plugin` at the tag `v0.24.0`), against this machine's
+`cargo test -p unifyterm-procs` runs the plugin as UnifyTerm 0.15, 0.16, 0.21, 0.22, 0.23, 0.24 and 0.25 run it (UnifyTerm's
+own client, `unifyterm-plugin` at the tag `v0.25.0`), against this machine's
 real processes: the tests start processes of their own, find them, and end them; one holds TCP and
-UDP sockets and a connection to the test, found in both tables and ended from them.
+UDP sockets and a connection to the test, found in both tables and ended from them; one is found under the test, the process that started it.

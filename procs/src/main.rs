@@ -14,6 +14,7 @@ mod sample;
 mod tools;
 mod words;
 
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -53,14 +54,8 @@ pub struct Plugin {
     wake: Mutex<Option<Sender<()>>>,
     /// Samples are taken by themselves (a window's run): the newest is always fresh enough.
     watching: AtomicBool,
-    /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
-    charted: bool,
-    /// UnifyTerm draws a chart below a table (0.23): the processes view has the machine's CPU,
-    /// and the process at the cursor's, below its rows.
-    chart_below: bool,
-    /// UnifyTerm makes agents' tools of the views (0.22): the connections and the listening are
-    /// read by its `procs_read` (never the processes: their details hold command lines).
-    made_tools: bool,
+    /// UnifyTerm's hello: what it draws goes by its version.
+    hello: Hello,
     charts: Mutex<Charts>,
 }
 
@@ -76,11 +71,32 @@ impl Plugin {
             last: Mutex::new(None),
             wake: Mutex::new(None),
             watching: AtomicBool::new(false),
-            charted: hello.host_at_least(0, 16),
-            chart_below: hello.host_at_least(0, 23),
-            made_tools: hello.host_at_least(0, 22),
+            hello: hello.clone(),
+
             charts: Mutex::new(Charts::new(Words::of(hello.chinese()))),
         }
+    }
+
+    /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
+    fn charted(&self) -> bool {
+        self.hello.host_at_least(0, 16)
+    }
+
+    /// UnifyTerm makes agents' tools of the views (0.22): the connections and the listening are
+    /// read by its `procs_read` (never the processes: their details hold command lines).
+    fn made_tools(&self) -> bool {
+        self.hello.host_at_least(0, 22)
+    }
+
+    /// UnifyTerm draws a chart below a table (0.23): the processes view has the machine's CPU,
+    /// and the process at the cursor's, below its rows.
+    fn chart_below(&self) -> bool {
+        self.hello.host_at_least(0, 23)
+    }
+
+    /// UnifyTerm draws a line of numbers over a view (0.25): the processes view has the machine's.
+    fn stats_drawn(&self) -> bool {
+        self.hello.host_at_least(0, 25)
     }
 
     fn charts(&self) -> MutexGuard<'_, Charts> {
@@ -170,21 +186,32 @@ impl Plugin {
             ],
             "tools": tools::offered(),
         });
-        if self.chart_below {
+        if self.chart_below() {
             // A table, the row chosen beside it, and a chart below following the row (0.23);
             // `kind: table` stays for an older UnifyTerm. The side column draws the rows only.
-            manifest["views"][0]["components"] = json!([{"type": "table"}, {"type": "detail"},
-                                                         {"type": "chart", "follows": "row"}]);
+            // The processes are a tree opened flat, the busiest first (0.25; an older UnifyTerm
+            // does not read `tree`), under the machine's numbers (0.25 only: an older one would
+            // not draw the view as its components say).
+            let mut processes = vec![
+                json!({"type": "table", "tree": "flat"}),
+                json!({"type": "detail"}),
+                json!({"type": "chart", "follows": "row"}),
+            ];
+            if self.stats_drawn() {
+                processes.insert(0, json!({"type": "stats"}));
+            }
+            manifest["views"][0]["components"] = json!(processes);
             manifest["views"][0]["chart"] = charts::row_chart(words);
             // The connections: the CPU of the process holding the one at the cursor.
-            manifest["views"][1]["components"] = manifest["views"][0]["components"].clone();
+            manifest["views"][1]["components"] = json!([{"type": "table"}, {"type": "detail"},
+                                                         {"type": "chart", "follows": "row"}]);
             manifest["views"][1]["chart"] = charts::row_chart(words);
         }
-        if self.made_tools {
+        if self.made_tools() {
             manifest["views"][1]["agents"] = json!("read");
             manifest["views"][2]["agents"] = json!("read");
         }
-        if self.charted {
+        if self.charted() {
             if let Some(views) = manifest["views"].as_array_mut() {
                 views.extend(charts::views(words));
             }
@@ -209,8 +236,8 @@ impl Plugin {
     /// view's chart, 0.23: the process at the cursor).
     fn series(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        let below = self.chart_below && (view == VIEW || view == CONNECTIONS);
-        if !below && (!self.charted || !charts::ALL.contains(&view)) {
+        let below = self.chart_below() && (view == VIEW || view == CONNECTIONS);
+        if !below && (!self.charted() || !charts::ALL.contains(&view)) {
             bail!("no chart {view:?}");
         }
         let mut item = params
@@ -257,6 +284,15 @@ impl Plugin {
         Ok(self.charts().series(view, item.as_deref(), from, to))
     }
 
+    /// `stats/get` (0.25): the processes view's line, the machine's.
+    fn stats(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if !self.stats_drawn() || view != VIEW {
+            bail!("no stats {view:?}");
+        }
+        Ok(stats_of(&self.sample()?, self.words))
+    }
+
     fn rows(&self, params: &Value) -> Result<Value> {
         let sample = self.sample()?;
         let filter = params.get("filter").and_then(Value::as_str);
@@ -295,9 +331,12 @@ impl Plugin {
         Ok(json!({"rows": rows}))
     }
 
+    /// The processes the filter keeps, each under its parent (UnifyTerm 0.25's tree). With a
+    /// query, the ones found and the processes above them (among the kept), so that each found
+    /// one has its line of parents to hang under.
     fn process_rows(&self, sample: &Sample, filter: Option<&str>, query: Option<&String>) -> Value {
         let words = self.words;
-        let rows: Vec<Value> = sample
+        let kept: Vec<&Proc> = sample
             .procs
             .iter()
             .filter(|proc| {
@@ -312,11 +351,15 @@ impl Plugin {
                     _ => true,
                 }
             })
-            .filter(|proc| {
-                query.is_none_or(|query| {
-                    proc.name.to_lowercase().contains(query) || proc.pid.to_string() == *query
-                })
-            })
+            .collect();
+        let shown = match query {
+            None => kept,
+            Some(query) => with_ancestors(&kept, |proc| {
+                proc.name.to_lowercase().contains(query) || proc.pid.to_string() == *query
+            }),
+        };
+        let rows: Vec<Value> = shown
+            .into_iter()
             .map(|proc| {
                 let share = Self::share(proc, sample.cores);
                 let mut cells = json!({
@@ -335,6 +378,10 @@ impl Plugin {
                     cells["load"] = json!({"text": words.big_memory, "color": "yellow"});
                 }
                 let mut row = json!({"id": proc.id(), "cells": cells});
+                // Sent to every UnifyTerm: one before 0.25 does not read it.
+                if let Some(parent) = &proc.parent_id {
+                    row["parent"] = json!(parent);
+                }
                 if share >= HIGH_CPU {
                     row["tone"] = json!("red");
                 } else if proc.idle {
@@ -523,7 +570,7 @@ impl Plugin {
                     Err(error) => failed.push(format!("{id}: {error:#}")),
                 }
             }
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = HashSet::new();
             processes.retain(|id| seen.insert(id.clone()));
             ids = processes;
         }
@@ -561,7 +608,7 @@ impl Plugin {
         match rpc::text(params, "action")? {
             "end" => self.end(params, false),
             "force" => self.end(params, true),
-            chart @ ("cpu_chart" | "memory_chart") if self.charted => {
+            chart @ ("cpu_chart" | "memory_chart") if self.charted() => {
                 let (proc, _) = self.find(rpc::text(params, "item")?)?;
                 let view = if chart == "cpu_chart" {
                     charts::CPU
@@ -597,7 +644,7 @@ impl Plugin {
                 }
             };
             self.peer.status(&status_of(&sample, self.words), "fine");
-            if self.charted {
+            if self.charted() {
                 let told = {
                     let mut charts = self.charts();
                     charts.record(&sample, now_millis(), |cpu| share_of(cpu, sample.cores));
@@ -652,6 +699,50 @@ fn status_of(sample: &Sample, words: &Words) -> String {
         parts.push(format!("{connections} {}", words.connections_word));
     }
     parts.join(" · ")
+}
+
+/// The processes `found` takes and every process above each (by [`Proc::parent_id`], among
+/// `kept`), in `kept`'s order. A loop of parents ends the line.
+fn with_ancestors<'a>(kept: &[&'a Proc], found: impl Fn(&Proc) -> bool) -> Vec<&'a Proc> {
+    let by_id: HashMap<String, &Proc> = kept.iter().map(|proc| (proc.id(), *proc)).collect();
+    let mut shown = HashSet::new();
+    for proc in kept.iter().filter(|proc| found(proc)) {
+        let mut at = Some(*proc);
+        // One shown already has its line shown (a loop comes back to one shown).
+        while let Some(proc) = at.filter(|proc| shown.insert(proc.id())) {
+            at = proc
+                .parent_id
+                .as_ref()
+                .and_then(|id| by_id.get(id).copied());
+        }
+    }
+    kept.iter()
+        .filter(|proc| shown.contains(&proc.id()))
+        .copied()
+        .collect()
+}
+
+/// The processes view's line of numbers (UnifyTerm 0.25's `stats`): the whole machine's, as the
+/// status line says it, whatever the filter.
+fn stats_of(sample: &Sample, words: &Words) -> Value {
+    #[allow(clippy::cast_precision_loss)]
+    let memory = if sample.memory_total == 0 {
+        0.0
+    } else {
+        sample.memory_used as f64 / sample.memory_total as f64
+    };
+    let mut stats = vec![
+        json!({"label": words.cpu, "value": f64::from(sample.cpu_percent) / 100.0, "kind": "share"}),
+        json!({"label": words.memory, "value": memory, "kind": "share"}),
+        json!({"label": words.memory_used, "value": sample.memory_used, "kind": "bytes"}),
+        json!({"label": words.view, "value": sample.procs.len(), "kind": "number"}),
+    ];
+    if let Net::Read(sockets) = &sample.net {
+        let connections = sockets.iter().filter(|socket| !socket.listening).count();
+        stats
+            .push(json!({"label": words.connections_view, "value": connections, "kind": "number"}));
+    }
+    json!({"stats": stats})
 }
 
 /// A socket's title: its protocol and ends.
@@ -789,6 +880,7 @@ impl rpc::Plugin for Plugin {
             "row/get" => Ok(self.row(params)?),
             "action/run" => Ok(self.action(params)?),
             "series/list" => Ok(self.series(params)?),
+            "stats/get" => Ok(self.stats(params)?),
             "tool/call" => Ok(tools::call(self, params)),
             other => Err(Refusal::no_method(other)),
         }
@@ -975,6 +1067,82 @@ mod tests {
             status_of(&failed, Words::of(true)).ends_with(" · 0 个进程"),
             "not read: no count"
         );
+    }
+
+    #[test]
+    fn a_process_found_comes_with_the_processes_above_it_in_the_tables_order() {
+        let proc = |pid: u32, name: &str, parent: Option<&str>| Proc {
+            pid,
+            start: 1,
+            name: name.into(),
+            parent_id: parent.map(str::to_owned),
+            ..sample::tests_proc()
+        };
+        // 1 ← 2 ← 3 (node), 1 ← 4 (node), 5 alone, 6 ↔ 7 a loop (7 is node), 8 under one not kept.
+        let all = [
+            proc(3, "node", Some("2:1")),
+            proc(5, "sh", None),
+            proc(2, "shell", Some("1:1")),
+            proc(4, "node", Some("1:1")),
+            proc(1, "init", None),
+            proc(7, "node", Some("6:1")),
+            proc(6, "x", Some("7:1")),
+            proc(8, "node", Some("99:1")),
+        ];
+        let kept: Vec<&Proc> = all.iter().collect();
+        let pids = |shown: Vec<&Proc>| shown.iter().map(|proc| proc.pid).collect::<Vec<_>>();
+        assert_eq!(
+            pids(with_ancestors(&kept, |proc| proc.name == "node")),
+            [3, 2, 4, 1, 7, 6, 8],
+            "each found one and its line, once each, in the table's order; 5 not"
+        );
+        assert_eq!(pids(with_ancestors(&kept, |proc| proc.pid == 5)), [5]);
+        assert_eq!(pids(with_ancestors(&kept, |_| false)), Vec::<u32>::new());
+        // Above among the kept only: 2 left out by the filter, so 3 has no line.
+        let filtered: Vec<&Proc> = all.iter().filter(|proc| proc.pid != 2).collect();
+        assert_eq!(pids(with_ancestors(&filtered, |proc| proc.pid == 3)), [3]);
+    }
+
+    #[test]
+    fn the_numbers_over_the_processes_are_the_machines() {
+        let sample = Sample {
+            procs: vec![sample::tests_proc(), sample::tests_proc()],
+            cpu_percent: 25.0,
+            memory_used: 3,
+            memory_total: 4,
+            net: Net::Read(vec![
+                socket("tcp:10.0.0.2:1-1.1.1.1:443", false, ""),
+                socket("tcp:10.0.0.2:2-1.1.1.1:443", false, ""),
+                socket("tcp:0.0.0.0:22", true, ""),
+            ]),
+            ..Sample::default()
+        };
+        assert_eq!(
+            stats_of(&sample, Words::of(false)),
+            json!({"stats": [
+                {"label": "CPU", "value": 0.25, "kind": "share"},
+                {"label": "Memory", "value": 0.75, "kind": "share"},
+                {"label": "Memory used", "value": 3, "kind": "bytes"},
+                {"label": "Processes", "value": 2, "kind": "number"},
+                {"label": "Connections", "value": 2, "kind": "number"}
+            ]})
+        );
+        let unread = Sample {
+            memory_total: 0,
+            net: Net::Failed("no".into()),
+            ..sample
+        };
+        let stats = stats_of(&unread, Words::of(true));
+        assert_eq!(
+            stats["stats"][1]["value"], 0.0,
+            "no memory known: none used"
+        );
+        assert_eq!(
+            stats["stats"].as_array().map(Vec::len),
+            Some(4),
+            "sockets not read: no count"
+        );
+        assert_eq!(stats["stats"][3]["label"], "进程");
     }
 
     #[test]

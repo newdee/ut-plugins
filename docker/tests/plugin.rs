@@ -1,5 +1,5 @@
 //! The plugin as UnifyTerm 0.15 and 0.16 run it: started and spoken to by UnifyTerm's own client
-//! (`unifyterm-plugin` v0.24.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
+//! (`unifyterm-plugin` v0.25.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -447,7 +447,7 @@ fn points_told(client: &mut Client, view: &str, wait: Duration) -> Vec<(String, 
 #[test]
 #[allow(clippy::too_many_lines)]
 fn unifyterm_0_23_draws_the_container_at_the_cursor_below_the_table() {
-    use unifyterm_plugin::manifest::{Component, Follows};
+    use unifyterm_plugin::manifest::{Component, Follows, Tree};
     let fixture = Fixture::new(&world());
     let mut client = fixture.start_as(StartedFor::Window, "0.23.0");
     let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
@@ -460,7 +460,7 @@ fn unifyterm_0_23_draws_the_container_at_the_cursor_below_the_table() {
     assert_eq!(
         view.components,
         [
-            Component::Table,
+            Component::Table { tree: Tree::No },
             Component::Detail,
             Component::Chart {
                 follows: Follows::Row

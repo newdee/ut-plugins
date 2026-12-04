@@ -130,5 +130,5 @@ an article, so nothing in one reads as a line of the tool's own.
 ## Tests
 
 `cargo test -p unifyterm-rss` runs the plugin as UnifyTerm 0.14, 0.20, 0.21 and 0.22 run it (UnifyTerm's
-own client, `unifyterm-plugin` at the tag `v0.24.0`), with its feeds served by a small web server
+own client, `unifyterm-plugin` at the tag `v0.25.0`), with its feeds served by a small web server
 of the tests' own.

@@ -36,6 +36,9 @@ pub struct Proc {
     pub exe: String,
     pub command: String,
     pub parent: Option<(u32, String)>,
+    /// Its parent's id ([`Proc::id`]), when the parent runs and is its parent ([`is_parent`]): the
+    /// row it is under in UnifyTerm 0.25's tree.
+    pub parent_id: Option<String>,
     pub read: u64,
     pub written: u64,
     pub status: String,
@@ -312,6 +315,7 @@ impl Sampler {
                             names.get(&parent).cloned().unwrap_or_default(),
                         )
                     }),
+                    parent_id: None,
                     read: disk.total_read_bytes,
                     written: disk.total_written_bytes,
                     status: status.to_string(),
@@ -322,7 +326,7 @@ impl Sampler {
                 }
             })
             .collect();
-        let procs = sorted(procs);
+        let procs = sorted(linked(procs));
         let net = match net::read() {
             Ok(reads) => Net::Read(net::owned(reads, &procs, |uid| self.user_named(uid))),
             Err(why) => Net::Failed(why),
@@ -407,13 +411,37 @@ pub fn ancestors(me: u32, look: impl Fn(u32) -> Option<(Option<u32>, u64)>) -> H
             }
             break;
         };
-        if start > child_start || !ours.insert(pid) {
+        if !is_parent(start, child_start) || !ours.insert(pid) {
             break;
         }
         child_start = start;
         at = parent;
     }
     ours
+}
+
+/// The process of a child's parent pid is its parent only if it started no later than the child
+/// (seconds): one that started after it was given the pid of the child's parent, which ended
+/// (Windows keeps the old pid as the parent).
+pub fn is_parent(parent_start: u64, child_start: u64) -> bool {
+    parent_start <= child_start
+}
+
+/// Each process with its parent's id: the process of its parent pid, if that one runs, is not the
+/// process itself, and [`is_parent`].
+fn linked(mut procs: Vec<Proc>) -> Vec<Proc> {
+    let starts: HashMap<u32, u64> = procs.iter().map(|proc| (proc.pid, proc.start)).collect();
+    for proc in &mut procs {
+        proc.parent_id = proc
+            .parent
+            .as_ref()
+            .map(|(pid, _)| *pid)
+            .filter(|pid| *pid != proc.pid)
+            .and_then(|pid| Some((pid, *starts.get(&pid)?)))
+            .filter(|(_, start)| is_parent(*start, proc.start))
+            .map(|(pid, start)| format!("{pid}:{start}"));
+    }
+    procs
 }
 
 /// Most CPU first, then most memory, then by pid.
@@ -440,6 +468,7 @@ pub fn tests_proc() -> Proc {
         exe: String::new(),
         command: String::new(),
         parent: None,
+        parent_id: None,
         read: 0,
         written: 0,
         status: String::new(),
@@ -487,6 +516,43 @@ mod tests {
         assert_eq!(
             ancestors(9, |pid| parent_gone.get(&pid).copied()),
             HashSet::from([9])
+        );
+    }
+
+    #[test]
+    fn a_process_is_under_its_parent_if_the_parent_runs_and_started_first() {
+        let child = |pid: u32, start: u64, parent: Option<u32>| Proc {
+            pid,
+            start,
+            parent: parent.map(|pid| (pid, String::new())),
+            ..tests_proc()
+        };
+        let linked = linked(vec![
+            child(10, 1, None),
+            child(20, 5, Some(10)),
+            child(30, 5, Some(20)),
+            child(40, 9, Some(50)),
+            child(50, 12, Some(10)),
+            child(60, 3, Some(99)),
+            child(70, 4, Some(70)),
+        ]);
+        let parents: Vec<(u32, Option<&str>)> = linked
+            .iter()
+            .map(|proc| (proc.pid, proc.parent_id.as_deref()))
+            .collect();
+        assert_eq!(
+            parents,
+            [
+                (10, None),
+                (20, Some("10:1")),
+                (30, Some("20:5")),
+                (40, None),
+                (50, Some("10:1")),
+                (60, None),
+                (70, None),
+            ],
+            "the same second is a parent still; 50 started after 40: not its parent; 99 runs not; \
+             70 is not its own"
         );
     }
 

@@ -2746,8 +2746,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-history"
-version = "0.24.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.24.0#d9769fb3977fe3099ff3d68640760f654c120de8"
+version = "0.25.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2773,8 +2773,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-plugin"
-version = "0.24.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.24.0#d9769fb3977fe3099ff3d68640760f654c120de8"
+version = "0.25.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
 dependencies = [
  "anyhow",
  "serde",
@@ -2789,15 +2789,15 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-process"
-version = "0.24.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.24.0#d9769fb3977fe3099ff3d68640760f654c120de8"
+version = "0.25.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "unifyterm-procs"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2811,8 +2811,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-rich"
-version = "0.24.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.24.0#d9769fb3977fe3099ff3d68640760f654c120de8"
+version = "0.25.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
 dependencies = [
  "ego-tree",
  "pulldown-cmark",
@@ -2838,8 +2838,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-secrets"
-version = "0.24.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.24.0#d9769fb3977fe3099ff3d68640760f654c120de8"
+version = "0.25.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

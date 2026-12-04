@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-procs"
-description = "The machine's processes in UnifyTerm: CPU, memory, user, the busiest first, their connections and listening ports, and ending them (asked first)."
-version = "0.5.0"
+description = "The machine's processes in UnifyTerm: CPU, memory, user, the busiest first, their connections and listening ports, as a tree, and ending them (asked first)."
+version = "0.6.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ publish = false
 [package.metadata.ut-plugin]
 name = "procs"
 title = "Processes"
-description = "The machine's processes as a table, the busiest first (UnifyTerm 0.15), the CPU, memory, network and disks as charts (0.16), the connections and listening ports with their processes"
+description = "The machine's processes as a table, the busiest first (UnifyTerm 0.15), the CPU, memory, network and disks as charts (0.16), the connections and listening ports with their processes, and (0.25) the processes as a tree under the machine's numbers"
 needs = []
 
 [lints]
@@ -32,5 +32,5 @@ ut-plugin-kit = { path = "../kit" }
 
 [dev-dependencies]
 # UnifyTerm's own reading of the protocol (0.16: tables, charts).
-unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.24.0" }
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.25.0" }
 tempfile = "3"

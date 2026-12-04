@@ -11,9 +11,9 @@ use unifyterm_plugin::host::Host;
 use unifyterm_plugin::manifest::{ChartKind, ColumnKind, Place, ViewKind, YKind};
 use unifyterm_plugin::types::{
     ActionRunParams, HostInfo, InitializeParams, ItemsListParams, Row, RowGetParams, SeriesList,
-    SeriesListParams, StartedFor, Tone, ToolCallParams,
+    SeriesListParams, StartedFor, Stat, StatsGetParams, Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, GetRow, ListRows, ListSeries, Notice, RunAction};
+use unifyterm_plugin::wire::{CallTool, GetRow, GetStats, ListRows, ListSeries, Notice, RunAction};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -165,7 +165,7 @@ fn points_told(client: &mut Client, view: &str, wait: Duration) -> Vec<(String, 
 #[test]
 #[allow(clippy::too_many_lines)]
 fn unifyterm_0_23_draws_the_machine_and_the_process_at_the_cursor_below_the_table() {
-    use unifyterm_plugin::manifest::{Component, Follows};
+    use unifyterm_plugin::manifest::{Component, Follows, Tree};
     let busy = Spin::start("busy", "ut-procs-test-below");
     let other = Spin::start("sleep", "ut-procs-test-below-other");
     let mut client = start_as(StartedFor::Window, "0.23.0");
@@ -179,7 +179,7 @@ fn unifyterm_0_23_draws_the_machine_and_the_process_at_the_cursor_below_the_tabl
     assert_eq!(
         view.components,
         [
-            Component::Table,
+            Component::Table { tree: Tree::Flat },
             Component::Detail,
             Component::Chart {
                 follows: Follows::Row
@@ -654,8 +654,19 @@ fn the_processes_are_a_table_the_busiest_first() {
         !busy_list.iter().any(|row| row.cells["pid"] == idle.pid()),
         "an idle process is not busy"
     );
+    // Found with the processes above it that are the person's too (0.25's tree: see below).
     let mine = rows(&mut client, Some("Mine"), Some(&busy.pid().to_string()));
-    assert_eq!(mine.len(), 1, "the test's own process is the person's");
+    assert!(
+        mine.iter().any(|row| row.id == busy_row.id),
+        "the test's own process is the person's"
+    );
+    let mut shown: Vec<&str> = mine.iter().map(|row| row.id.as_str()).collect();
+    shown.sort_unstable();
+    assert_eq!(
+        shown,
+        line_of(&mine, &busy_row.id),
+        "anything more is the line above it"
+    );
     assert_eq!(
         rows(
             &mut client,
@@ -966,7 +977,7 @@ fn ids(rows: &[Row]) -> Vec<&str> {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn the_connections_and_the_listening_name_their_processes_and_end_them() {
-    use unifyterm_plugin::manifest::{Component, Follows, ViewAgents};
+    use unifyterm_plugin::manifest::{Component, Follows, Tree, ViewAgents};
     // The test is UnifyTerm's side: it listens, and a process of its own connects to it.
     let ours = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
     let ours_port = ours.local_addr().expect("its address").port();
@@ -1014,7 +1025,7 @@ fn the_connections_and_the_listening_name_their_processes_and_end_them() {
     assert_eq!(
         connections.components,
         [
-            Component::Table,
+            Component::Table { tree: Tree::No },
             Component::Detail,
             Component::Chart {
                 follows: Follows::Row
@@ -1304,5 +1315,125 @@ fn a_run_for_agents_lists_the_sockets() {
             "{bad:?}"
         );
     }
+    client.shutdown();
+}
+
+/// The row `id` and the rows above it among `rows` (by `parent`, a loop ended), sorted.
+fn line_of<'a>(rows: &'a [Row], id: &'a str) -> Vec<&'a str> {
+    let by_id: std::collections::HashMap<&str, &Row> =
+        rows.iter().map(|row| (row.id.as_str(), row)).collect();
+    let mut line = vec![id];
+    while let Some(parent) = by_id
+        .get(line[line.len() - 1])
+        .and_then(|row| row.parent.as_deref())
+    {
+        if !by_id.contains_key(parent) || line.contains(&parent) {
+            break;
+        }
+        line.push(parent);
+    }
+    line.sort_unstable();
+    line
+}
+
+/// `stats/get` of `view`.
+fn stats(client: &mut Client, view: &str) -> anyhow::Result<Vec<Stat>> {
+    client
+        .call::<GetStats>(&StatsGetParams {
+            view: view.into(),
+            filter: None,
+            item: None,
+        })
+        .map(|list| list.stats)
+}
+
+#[test]
+fn unifyterm_0_25_draws_the_processes_as_a_tree_under_the_machines_numbers() {
+    use unifyterm_plugin::manifest::{Component, Follows, Tree};
+    let spin = Spin::start("idle", "ut-procs-test-tree");
+    let mut client = start_as(StartedFor::Window, "0.25.0");
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(clashes, Vec::<String>::new(), "o, O and t are free");
+    let view = &client.manifest.views[0];
+    assert_eq!(
+        view.components,
+        [
+            Component::Stats {
+                follows: Follows::View
+            },
+            Component::Table { tree: Tree::Flat },
+            Component::Detail,
+            Component::Chart {
+                follows: Follows::Row
+            }
+        ]
+    );
+    assert!(view.tree() && view.opens_flat(), "a tree, opened flat");
+    assert_eq!(view.stats(), Some(Follows::View));
+    let connections = &client.manifest.views[1];
+    assert!(!connections.tree() && connections.stats().is_none());
+
+    // The spin is under this test, the process that started it.
+    let row = row_of(&mut client, spin.pid());
+    let all = rows(&mut client, Some("All"), None);
+    let me = all
+        .iter()
+        .find(|row| row.cells["pid"] == std::process::id())
+        .expect("this test's row");
+    assert_eq!(row.parent.as_deref(), Some(me.id.as_str()));
+    let ids: std::collections::HashSet<&str> = all.iter().map(|row| row.id.as_str()).collect();
+    let under_one = all
+        .iter()
+        .filter(|row| {
+            row.parent
+                .as_deref()
+                .is_some_and(|parent| ids.contains(parent))
+        })
+        .count();
+    assert!(
+        under_one * 2 > all.len(),
+        "most are under one: {under_one} of {}",
+        all.len()
+    );
+
+    // Found by its pid: the spin and the line above it, nothing else.
+    let found = rows(&mut client, Some("All"), Some(&spin.pid().to_string()));
+    let line = line_of(&found, &row.id);
+    assert!(
+        line.contains(&row.id.as_str()) && line.contains(&me.id.as_str()),
+        "the spin and this test at least: {line:?}"
+    );
+    let mut shown: Vec<&str> = found.iter().map(|row| row.id.as_str()).collect();
+    shown.sort_unstable();
+    assert_eq!(shown, line, "the found one and its line only");
+
+    // The machine's numbers, whatever the filter.
+    let numbers = stats(&mut client, "processes").expect("the numbers");
+    let labels: Vec<&str> = numbers.iter().map(|stat| stat.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        ["CPU", "Memory", "Memory used", "Processes", "Connections"]
+    );
+    let cpu = numbers[0].value.as_f64().expect("a number");
+    assert!((0.0..=1.0).contains(&cpu), "a share: {cpu}");
+    assert!(numbers[2].value.as_u64().expect("bytes") > 0);
+    let count = numbers[3].value.as_u64().expect("a count");
+    assert!(count >= 2, "this test and its spin at least: {count}");
+    assert!(
+        stats(&mut client, "connections").is_err(),
+        "the processes only"
+    );
+    client.shutdown();
+
+    // UnifyTerm 0.24: no numbers asked for nor given; the parent sent all the same.
+    let mut client = start_as(StartedFor::Window, "0.24.0");
+    let view = &client.manifest.views[0];
+    assert!(view.stats().is_none());
+    assert!(stats(&mut client, "processes").is_err());
+    let row = row_of(&mut client, spin.pid());
+    assert!(row.parent.is_some(), "an older one does not read it");
     client.shutdown();
 }
