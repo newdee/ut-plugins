@@ -91,3 +91,4 @@ What changed:
 - Tests: docker's built for release, 14 + 16 passed; the workspace 244 passed, 0 failed, 7 ignored.
 
 Accepted: three clean rounds in a row (reproducibility, the mechanism, the code's correctness).
+Released: `docker-v0.4.0` (6cbd603, 2026-12-04), after CI passed on main (run 47328900798). Release run 47329550915 passed; the release: not a draft, 5 files, the 4 programs' hashes as `SHA256SUMS.txt` says, the notes in place (41 lines); `plugins.json` at 0.4.0 (578fac1).
