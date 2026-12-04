@@ -103,3 +103,5 @@ Three rounds were run and recorded clean, and the change pushed to main (e7898bd
 - The README's and the notes' claims held: every process but launchd under its parent (571 of 572 in the first count; 1 at the top in each run of round 2); Windows and Linux as before (no table there).
 
 Accepted: rounds 1, 2 and 3 of the second count clean in a row; CI passed on the commit to be tagged (4e7ac6b plus this record).
+
+Released: tag `procs-v0.6.1` on 8975607; the Release run passed; 5 files, 4 of 4 hashes matched, the notes 32 lines; `plugins.json` gives procs 0.6.1 (54b766f).
