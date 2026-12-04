@@ -47,3 +47,7 @@ Found when checked: those charts draw two lines, the process at the cursor and t
 - The private scan of the diff from main: 0 hits. Tests: the workspace 258 passed, 0 failed, 7 ignored.
 
 Accepted: three clean rounds in a row (the mechanism, reproducibility, edges).
+
+Released: `procs-v0.7.1` (245720e, 2026-12-05).
+- **Not as the steps say: tagged before CI on main was green.** CI run 47411820777 had failed: its macOS job waited 15 minutes for a runner and was cancelled, no step run (Ubuntu and Windows passed). My wait for it ended on a later command that succeeded, so it reported success; I did not read the run's conclusion. Found right after the tag. The tag was kept: the release run tests on the three systems first and builds nothing if they fail. The cancelled CI job run again: passed, so CI on main is green (all three).
+- Release run 47414467842: the tests passed on the three systems; the two macOS builds waited 15 minutes and were cancelled (no step run), run again: passed. The release: not a draft, 5 files, the 4 programs' hashes as `SHA256SUMS.txt` says, the notes in place (32 lines); `plugins.json` at 0.7.1 (0ce7621, by the release run).
