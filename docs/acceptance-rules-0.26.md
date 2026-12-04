@@ -79,3 +79,7 @@ Bytes take no rule: the same gigabytes mean another thing on another machine.
 - Tests: the workspace 257 passed, 0 failed, 7 ignored.
 
 Accepted: three clean rounds in a row (reproducibility, the mechanism, static consistency).
+
+Released: `procs-v0.7.0` and `docker-v0.5.0` (8ef705f, 2026-12-05), after CI passed on main (run 47387537555).
+- procs: release run 47388234876 passed; the release: not a draft, 5 files, the 4 programs' hashes as `SHA256SUMS.txt` says, the notes in place (34 lines); `plugins.json` at 0.7.0 (3409adf, by the release run).
+- docker: release run 47389252265. Its x86_64-apple-darwin build waited 15 minutes for a runner and was cancelled (no step ran: GitHub's capacity, not the code); that job alone run again: passed. The release: not a draft, 5 files, the 4 hashes as `SHA256SUMS.txt` says, the notes in place (36 lines); `plugins.json` at 0.5.0 (6a68a5f, by the release run).
