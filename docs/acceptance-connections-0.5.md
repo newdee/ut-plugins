@@ -78,3 +78,9 @@ What changed:
 - fmt 0; clippy 0 (workspace, every target); the workspace 235 passed, 0 failed, 7 ignored. No program left.
 
 Accepted: rounds 8, 9 and 10 clean in a row.
+
+## Released
+
+- `aed28d5` on `main`; CI passed on Windows, macOS and Linux (Linux compiles the uid test of a socket no one holds).
+- Tag `procs-v0.5.0` pushed alone (the first push failed at TLS, the network's, before reaching GitHub; pushed again). The Release run passed at its first try, the macOS x86_64 build (libproc's bindings made by bindgen for that target) included.
+- The Release: not a draft, 5 files, the 4 programs' hashes as `SHA256SUMS.txt` says, its notes from `procs/docs/release-0.5.0.md` (52 lines). `plugins.json` (`abbc6b4`, by the Release run): procs 0.5.0, its 4 hashes those of the programs downloaded.
