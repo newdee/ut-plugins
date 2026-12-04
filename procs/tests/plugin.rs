@@ -1100,10 +1100,14 @@ fn the_connections_and_the_listening_name_their_processes_and_end_them() {
         !tcp.cells.contains_key("reach"),
         "loopback is not open to other machines"
     );
+    // Of the test's own sockets only: a search finds a part of any address, and another
+    // program's socket may hold the same digits (`:14321` for 4321).
+    let ours = [tcp.id.clone(), udp.id.clone()];
     let found = |client: &mut Client, filter: &str, query: &str| -> Vec<String> {
         rows_in(client, "listening", Some(filter), Some(query))
             .into_iter()
             .map(|row| row.id)
+            .filter(|id| ours.contains(id))
             .collect()
     };
     let port_text = port.to_string();
@@ -1142,17 +1146,22 @@ fn the_connections_and_the_listening_name_their_processes_and_end_them() {
         socket_row(&mut client, "connections", &ours_end).cells["pid"],
         std::process::id()
     );
+    // The spin's rows only: its pid's digits may be in another connection's address too.
     let spin_pid = spin.pid().to_string();
-    let established = rows_in(
-        &mut client,
-        "connections",
-        Some("Established"),
-        Some(&spin_pid),
-    );
-    assert_eq!(ids(&established), [theirs.as_str()], "found by its pid");
+    let spins = |client: &mut Client, filter: &str| -> Vec<Row> {
+        rows_in(client, "connections", Some(filter), Some(&spin_pid))
+            .into_iter()
+            .filter(|row| row.cells["pid"] == spin.pid())
+            .collect()
+    };
     assert_eq!(
-        rows_in(&mut client, "connections", Some("Outside"), Some(&spin_pid)).len(),
-        0,
+        ids(&spins(&mut client, "Established")),
+        [theirs.as_str()],
+        "found by its pid"
+    );
+    assert_eq!(
+        ids(&spins(&mut client, "Outside")),
+        Vec::<&str>::new(),
         "the machine speaking to itself is not outside"
     );
 
