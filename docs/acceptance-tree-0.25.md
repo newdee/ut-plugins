@@ -48,3 +48,7 @@ What changed:
 - In each: every id `pid:start` with the row's PID (0 wrong); every parent named started no later than its child, none its own (297 to 303 parents, 0 wrong); every row one the filter keeps (0 not); with Mine, every row the person's (0 not); every row found or above one found, among the rows given (0 not). Busy kept none here (no process that busy): its search is held by the unit tests only.
 
 Accepted: rounds 3, 4 and 5 clean in a row.
+## Released
+
+- `f8207aa` on `main`; CI passed on Windows, macOS and Linux. Tag `procs-v0.6.0` pushed alone; the Release run passed at its first try.
+- The Release: not a draft, 5 files, the 4 programs' hashes as `SHA256SUMS.txt` says, its notes from `procs/docs/release-0.6.0.md` (35 lines). `plugins.json` (`302c09f`, by the Release run): procs 0.6.0, its 4 hashes those of the programs downloaded.
