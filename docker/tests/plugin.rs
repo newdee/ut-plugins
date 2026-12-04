@@ -1807,3 +1807,149 @@ fn docker_stats_with_nothing_running_ends_with_it_too() {
         "ended with the plugin, though it never wrote"
     );
 }
+
+/// Each chart's view and the rule of its y.
+fn chart_rules(client: &Client) -> Vec<(String, Option<String>)> {
+    client
+        .manifest
+        .views
+        .iter()
+        .filter_map(|view| {
+            view.chart
+                .as_ref()
+                .map(|chart| (view.id.clone(), chart.y.rule.clone()))
+        })
+        .collect()
+}
+#[test]
+fn unifyterm_0_26_colors_the_cpu_by_rules_with_a_last_minute_and_the_logs_volume() {
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        clashes,
+        Vec::<String>::new(),
+        "H and L of the logs are free"
+    );
+
+    // The rules: the machine's CPU (the containers added up), a row's CPU red from 10 %.
+    let rules = &client.manifest.rules;
+    assert_eq!(rules.keys().collect::<Vec<_>>(), ["cpu", "row_cpu"]);
+    let row_cpu: Vec<(f64, Value)> = rules["row_cpu"]
+        .steps
+        .iter()
+        .map(|step| {
+            (
+                step.from,
+                serde_json::to_value(step.color).expect("a color"),
+            )
+        })
+        .collect();
+    assert_eq!(row_cpu, [(0.1, json!("red"))]);
+    let columns = &client.manifest.views[0].columns;
+    let column_rules: Vec<(&str, Option<&str>)> = columns
+        .iter()
+        .map(|column| (column.id.as_str(), column.rule.as_deref()))
+        .collect();
+    assert_eq!(
+        column_rules,
+        [
+            ("name", None),
+            ("image", None),
+            ("state", None),
+            ("cpu", Some("row_cpu")),
+            ("trend", Some("row_cpu")),
+            ("memory", None),
+            ("ports", None),
+            ("started", None)
+        ]
+    );
+    assert_eq!(columns[4].kind, ColumnKind::Trend);
+    // Each CPU chart's lines are containers'; memory none.
+    let row_cpu = Some("row_cpu".to_owned());
+    assert_eq!(
+        chart_rules(&client),
+        [
+            ("containers".to_owned(), row_cpu.clone()),
+            ("cpu".to_owned(), row_cpu),
+            ("memory".to_owned(), None)
+        ]
+    );
+    let logs = client
+        .manifest
+        .views
+        .iter()
+        .find(|view| view.id == "logs")
+        .expect("the logs");
+    assert!(logs.log_volume(), "their volume over them");
+
+    // A container's last minute: its CPU as `docker stats` gave it (152 % of 4 cores, each
+    // time), a point each 2 s; a project's row none (its containers' points are not at one time).
+    let until = Instant::now() + WAIT;
+    let (api, shop) = loop {
+        let rows = rows_with_usage(&mut client);
+        let named = |name: &str| rows.iter().find(|row| row.cells["name"] == name).cloned();
+        let api = named("shop-api-1").expect("the api");
+        if api.cells["trend"].as_array().map_or(0, Vec::len) >= 2 {
+            break (api, named("shop").expect("its project"));
+        }
+        assert!(Instant::now() < until, "no line in time: {api:?}");
+        client.notices(Duration::from_millis(500));
+    };
+    let line = api.cells["trend"].as_array().expect("numbers");
+    assert!(line.len() <= 31, "a minute of 2 s points: {}", line.len());
+    assert!(
+        line.iter().all(|share| share == &api.cells["cpu"]),
+        "{line:?} against {}",
+        api.cells["cpu"]
+    );
+    assert!(!shop.cells.contains_key("trend"));
+    // A container's line beside its CPU only: a stopped one has neither.
+    let all = rows(&mut client, Some("All"), None).expect("listed");
+    let stopped: Vec<&Row> = all
+        .iter()
+        .filter(|row| !row.id.starts_with("compose:") && !row.cells.contains_key("cpu"))
+        .collect();
+    assert!(!stopped.is_empty(), "a stopped one to look at");
+    assert!(stopped.iter().all(|row| !row.cells.contains_key("trend")));
+
+    // The numbers: the CPU added up by the machine's rule, lines kept by UnifyTerm.
+    let numbers = stats(&mut client, Some("All")).expect("the numbers");
+    let said: Vec<(&str, Option<&str>, bool)> = numbers
+        .iter()
+        .map(|stat| (stat.label.as_str(), stat.rule.as_deref(), stat.trend))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Running", None, false),
+            ("Stopped", None, false),
+            ("CPU", Some("cpu"), true),
+            ("Memory", None, true)
+        ]
+    );
+    client.shutdown();
+}
+
+#[test]
+fn unifyterm_0_25_is_given_nothing_of_0_26() {
+    let fixture = Fixture::new(&world());
+    let raw = raw_manifest(&fixture, "0.25.0");
+    assert!(raw.get("rules").is_none());
+    assert!(!raw.to_string().contains("\"rule\""));
+    assert!(!raw.to_string().contains("trend"));
+    assert!(!raw.to_string().contains("volume"));
+    let mut client = fixture.start_as(StartedFor::Window, "0.25.0");
+    let rows = rows_with_usage(&mut client);
+    assert!(rows.iter().all(|row| !row.cells.contains_key("trend")));
+    let numbers = stats(&mut client, Some("All")).expect("the numbers");
+    assert!(
+        numbers
+            .iter()
+            .all(|stat| stat.rule.is_none() && !stat.trend)
+    );
+    client.shutdown();
+}

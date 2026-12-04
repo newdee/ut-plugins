@@ -53,6 +53,21 @@ impl History {
             .collect()
     }
 
+    /// The values of the last `span` milliseconds back from `now`, oldest first, the newest `most`
+    /// of them at most: a table cell's line (UnifyTerm 0.26's `trend` column). Back from now, not
+    /// from the newest point: a series that stopped an hour ago has no last minute.
+    #[must_use]
+    pub fn recent(&self, now: i64, span: i64, most: usize) -> Vec<f64> {
+        let mut values: Vec<f64> = self
+            .between(Some(now - span), None)
+            .into_iter()
+            .map(|[_, value]| value)
+            .collect();
+        let over = values.len().saturating_sub(most);
+        values.drain(..over);
+        values
+    }
+
     /// The newest point's time.
     #[must_use]
     pub fn last_time(&self) -> Option<i64> {
@@ -198,6 +213,38 @@ mod tests {
         assert!(History::new(1).is_empty());
     }
 
+    #[test]
+    fn a_trend_is_the_last_span_back_from_now_the_newest_most() {
+        let mut history = History::new(1_000_000);
+        assert_eq!(
+            history.recent(0, 60_000, 120),
+            Vec::<f64>::new(),
+            "none yet"
+        );
+        for (time, value) in [(1_000, 1.0), (30_000, 2.0), (61_000, 3.0), (90_000, 4.0)] {
+            history.push(time, value);
+        }
+        assert_eq!(
+            history.recent(90_000, 60_000, 120),
+            [2.0, 3.0, 4.0],
+            "60 s back: kept"
+        );
+        assert_eq!(
+            history.recent(90_000, 60_000, 2),
+            [3.0, 4.0],
+            "the newest two"
+        );
+        assert_eq!(
+            history.recent(120_000, 60_000, 120),
+            [3.0, 4.0],
+            "back from now"
+        );
+        assert_eq!(
+            history.recent(151_000, 60_000, 120),
+            Vec::<f64>::new(),
+            "none for a minute: none"
+        );
+    }
     #[test]
     fn a_chart_is_told_each_series_points_once_after_its_read() {
         let mut told = Told::default();

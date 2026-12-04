@@ -8,6 +8,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
+use ut_plugin_kit::rules;
 use ut_plugin_kit::series::{History, Told};
 use ut_plugin_kit::text::one_line;
 
@@ -205,6 +206,14 @@ impl Charts {
         self.procs.retain(|_, track| track.seen >= oldest);
         let procs = &self.procs;
         self.followed.retain(|id| procs.contains_key(id));
+    }
+
+    /// A process's last minute of CPU back from `now` (UnifyTerm 0.26's `trend` cell); none kept:
+    /// none.
+    pub fn trend(&self, id: &str, now: i64) -> Value {
+        self.procs
+            .get(id)
+            .map_or_else(|| json!([]), |track| rules::trend(&track.cpu, now))
     }
 
     /// `series/list` of the chart `view`: the machine's, and, with `item` (a process's id), that

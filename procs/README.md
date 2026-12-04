@@ -7,13 +7,14 @@ show while you work. With UnifyTerm 0.16, the machine's CPU, memory, network and
 charts too, and a process's CPU and memory beside the machine's. Two tables more list the TCP
 connections and the ports listened on, each with the process holding it. With UnifyTerm 0.25, the
 processes are a tree too (each under the process that started it), under a line of the machine's
-numbers.
+numbers. With UnifyTerm 0.26, CPU and memory take colors by their value, and each process has its
+last minute of CPU beside it as a small line.
 
 It needs nothing else: it reads Windows, macOS and Linux itself (the Rust library sysinfo).
 
 ## Needs
 
-- UnifyTerm 0.15.0 or later (tables); 0.16.0 or later for the charts; 0.23.0 for the chart below the table; 0.25.0 for the tree and the numbers over it. `ut plugin install` needs
+- UnifyTerm 0.15.0 or later (tables); 0.16.0 or later for the charts; 0.23.0 for the chart below the table; 0.25.0 for the tree and the numbers over it; 0.26.0 for the colors and the lines. `ut plugin install` needs
   0.13.0.
 
 ## Install
@@ -45,6 +46,7 @@ locale = "zh-CN"             # over UnifyTerm's language
 | Processes (Ctrl-Alt-P) | A table: name, PID, CPU, memory, user, started, load. Most CPU first, then most memory. Filters: All (first), Mine (your user's), Busy (10% of the machine's CPU or more, or 1 GiB of memory or more). A process at 10% or more is red and tagged "high CPU"; one at 1 GiB or more is tagged "big memory". UnifyTerm sorts (`s`), searches (`/`, also by PID) and marks (`Space`). |
 | As a tree (UnifyTerm 0.25) | The table opens flat, the busiest first; `t` shows each process under the process that started it, and back. `o` folds or opens a row, `O` every row. A search (`/`) shows the processes found and the processes above them. A process whose parent has ended (or whose parent's PID was given to a newer process), or whose parent the filter leaves out, is at the top. |
 | Over the table (UnifyTerm 0.25) | The machine's numbers: CPU, memory (a share and the bytes used), how many processes, how many TCP connections. |
+| Colors and lines (UnifyTerm 0.26) | A process's CPU is red from 10% of the machine, as its row and its "high CPU" tag. A column "Last minute" beside it draws its CPU of the last 60 seconds (a point each sample: 30 or 31 at 2 seconds). Over the table, the machine's CPU is yellow from 60% and red from 85%, its memory share yellow from 80% and red from 90%; CPU, memory and memory used each have a small line of their last 30 readings (UnifyTerm keeps them). The CPU charts draw the 60% and 85% lines. Bytes take no color: the same gigabytes mean another thing on another machine. |
 | The side column | The first column and the load tag of the busiest processes (the rows only: no chart there). |
 | Below the table (UnifyTerm 0.23) | A chart of the machine's CPU and, as a second line, the process at the cursor's share of it; it follows the cursor. `Tab` goes rows, chart, list of views; `z` lets the part you are in fill the view. The chart's own keys work there (`1`-`9` hide or show a line). |
 | Details | Path, parent, status, CPU of one core, read and written, started, its sockets (`3 (2 listening)`), and the command line. |
@@ -132,7 +134,7 @@ details hold command lines.
 
 ## Tests
 
-`cargo test -p unifyterm-procs` runs the plugin as UnifyTerm 0.15, 0.16, 0.21, 0.22, 0.23, 0.24 and 0.25 run it (UnifyTerm's
-own client, `unifyterm-plugin` at the tag `v0.25.0`), against this machine's
+`cargo test -p unifyterm-procs` runs the plugin as UnifyTerm 0.15, 0.16, 0.21, 0.22, 0.23, 0.24, 0.25 and 0.26 run it (UnifyTerm's
+own client, `unifyterm-plugin` at the tag `v0.26.0`), against this machine's
 real processes: the tests start processes of their own, find them, and end them; one holds TCP and
-UDP sockets and a connection to the test, found in both tables and ended from them; one is found under the test, the process that started it.
+UDP sockets and a connection to the test, found in both tables and ended from them; one is found under the test, the process that started it; a busy one's last minute of CPU is above an idle one's.

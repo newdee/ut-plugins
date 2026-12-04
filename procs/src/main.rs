@@ -25,6 +25,7 @@ use anyhow::{Context as _, Result, bail};
 use chrono::{Local, TimeZone as _};
 use serde_json::{Value, json};
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
+use ut_plugin_kit::rules;
 use ut_plugin_kit::text::one_line;
 
 use crate::charts::Charts;
@@ -39,8 +40,9 @@ pub const CONNECTIONS: &str = "connections";
 /// The sockets listening (TCP) or bound (UDP), and the processes holding them.
 pub const LISTENING: &str = "listening";
 const REFRESH_DEFAULT: u64 = 2;
-/// A process using this share of the whole machine's CPU is busy (its row red, tagged).
-const HIGH_CPU: f64 = 0.10;
+/// A process using this share of the whole machine's CPU is busy (its row red, tagged, its CPU
+/// red by the rule of rows, 0.26).
+const HIGH_CPU: f64 = rules::ROW_CPU_RED;
 /// A process using this much memory is busy too (tagged).
 const BIG_MEMORY: u64 = 1024 * 1024 * 1024;
 
@@ -98,6 +100,13 @@ impl Plugin {
     /// UnifyTerm draws a line of numbers over a view (0.25): the processes view has the machine's.
     fn stats_drawn(&self) -> bool {
         self.hello.host_at_least(0, 25)
+    }
+
+    /// UnifyTerm colors numbers by rules and draws a line in a cell (0.26): the CPU and memory
+    /// shares take their rules, the processes a last minute of CPU, the numbers above them their
+    /// own lines. Only then: an older UnifyTerm is given what it was given before, byte for byte.
+    fn ruled(&self) -> bool {
+        self.hello.host_at_least(0, 26)
     }
 
     fn charts(&self) -> MutexGuard<'_, Charts> {
@@ -225,6 +234,9 @@ impl Plugin {
                 ]);
             }
         }
+        if self.ruled() {
+            rule_manifest(&mut manifest, words);
+        }
         manifest
     }
 
@@ -291,7 +303,7 @@ impl Plugin {
         if !self.stats_drawn() || view != VIEW {
             bail!("no stats {view:?}");
         }
-        Ok(stats_of(&self.sample()?, self.words))
+        Ok(stats_of(&self.sample()?, self.words, self.ruled()))
     }
 
     fn rows(&self, params: &Value) -> Result<Value> {
@@ -359,6 +371,8 @@ impl Plugin {
                 proc.name.to_lowercase().contains(query) || proc.pid.to_string() == *query
             }),
         };
+        let charts = self.ruled().then(|| self.charts());
+        let now = now_millis();
         let rows: Vec<Value> = shown
             .into_iter()
             .map(|proc| {
@@ -370,6 +384,9 @@ impl Plugin {
                     "memory": proc.memory,
                     "user": one_line(&proc.user),
                 });
+                if let Some(charts) = &charts {
+                    cells["trend"] = charts.trend(&proc.id(), now);
+                }
                 if proc.start > 0 {
                     cells["started"] = json!(proc.start.saturating_mul(1000));
                 }
@@ -723,9 +740,32 @@ fn with_ancestors<'a>(kept: &[&'a Proc], found: impl Fn(&Proc) -> bool) -> Vec<&
         .collect()
 }
 
+/// The manifest for UnifyTerm 0.26: the rules, the processes' CPU by the rule of rows and a last
+/// minute of it beside, the CPU charts on the machine's steps.
+fn rule_manifest(manifest: &mut Value, words: &Words) {
+    manifest["rules"] = rules::of(&[rules::CPU, rules::MEMORY, rules::ROW_CPU]);
+    let columns = &mut manifest["views"][0]["columns"];
+    columns[2]["rule"] = json!(rules::ROW_CPU);
+    if let Some(columns) = columns.as_array_mut() {
+        columns.insert(
+            3,
+            json!({"id": "trend", "title": words.cpu_trend, "kind": "trend",
+                       "rule": rules::ROW_CPU}),
+        );
+    }
+    // The CPU charts (the machine's, a process's beside it) on the machine's steps: the
+    // CPU view's, and the ones below the processes and the connections.
+    for view in manifest["views"].as_array_mut().into_iter().flatten() {
+        let id = view["id"].as_str().unwrap_or_default();
+        if [charts::CPU, VIEW, CONNECTIONS].contains(&id) && view.get("chart").is_some() {
+            view["chart"]["y"]["rule"] = json!(rules::CPU);
+        }
+    }
+}
+
 /// The processes view's line of numbers (UnifyTerm 0.25's `stats`): the whole machine's, as the
 /// status line says it, whatever the filter.
-fn stats_of(sample: &Sample, words: &Words) -> Value {
+fn stats_of(sample: &Sample, words: &Words, ruled: bool) -> Value {
     #[allow(clippy::cast_precision_loss)]
     let memory = if sample.memory_total == 0 {
         0.0
@@ -742,6 +782,15 @@ fn stats_of(sample: &Sample, words: &Words) -> Value {
         let connections = sockets.iter().filter(|socket| !socket.listening).count();
         stats
             .push(json!({"label": words.connections_view, "value": connections, "kind": "number"}));
+    }
+    if ruled {
+        // UnifyTerm keeps the lines (30 numbers); the shares take the machine's rules.
+        for (at, rule) in [(0, Some(rules::CPU)), (1, Some(rules::MEMORY)), (2, None)] {
+            stats[at]["trend"] = json!(true);
+            if let Some(rule) = rule {
+                stats[at]["rule"] = json!(rule);
+            }
+        }
     }
     json!({"stats": stats})
 }
@@ -1119,7 +1168,7 @@ mod tests {
             ..Sample::default()
         };
         assert_eq!(
-            stats_of(&sample, Words::of(false)),
+            stats_of(&sample, Words::of(false), false),
             json!({"stats": [
                 {"label": "CPU", "value": 0.25, "kind": "share"},
                 {"label": "Memory", "value": 0.75, "kind": "share"},
@@ -1133,7 +1182,7 @@ mod tests {
             net: Net::Failed("no".into()),
             ..sample
         };
-        let stats = stats_of(&unread, Words::of(true));
+        let stats = stats_of(&unread, Words::of(true), false);
         assert_eq!(
             stats["stats"][1]["value"], 0.0,
             "no memory known: none used"
@@ -1144,6 +1193,24 @@ mod tests {
             "sockets not read: no count"
         );
         assert_eq!(stats["stats"][3]["label"], "进程");
+        // UnifyTerm 0.26: the shares by the machine's rules, the three with their lines.
+        let ruled = stats_of(&unread, Words::of(false), true);
+        let said: Vec<(Value, Value)> = ruled["stats"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|stat| (stat["rule"].clone(), stat["trend"].clone()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (json!("cpu"), json!(true)),
+                (json!("memory"), json!(true)),
+                (Value::Null, json!(true)),
+                (Value::Null, Value::Null)
+            ],
+            "CPU and memory shares ruled; the bytes a line only; the count neither"
+        );
     }
 
     #[test]

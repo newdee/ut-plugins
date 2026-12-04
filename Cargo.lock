@@ -2707,7 +2707,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unifyterm-docker"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2746,8 +2746,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-history"
-version = "0.25.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
+version = "0.26.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
 dependencies = [
  "anyhow",
  "dirs",
@@ -2773,8 +2773,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-plugin"
-version = "0.25.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
+version = "0.26.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
 dependencies = [
  "anyhow",
  "serde",
@@ -2789,15 +2789,15 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-process"
-version = "0.25.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
+version = "0.26.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "unifyterm-procs"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2812,8 +2812,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-rich"
-version = "0.25.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
+version = "0.26.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
 dependencies = [
  "ego-tree",
  "pulldown-cmark",
@@ -2839,8 +2839,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-secrets"
-version = "0.25.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.25.0#502cb276542d8d91b0fe5c9d849ee876fdb6c361"
+version = "0.26.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

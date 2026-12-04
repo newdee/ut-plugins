@@ -25,6 +25,7 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::{Following, Printed, Program, Stopper};
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
+use ut_plugin_kit::rules;
 use ut_plugin_kit::text::one_line;
 
 use crate::charts::Charts;
@@ -77,14 +78,8 @@ pub struct Plugin {
     watching: AtomicBool,
     /// What ends `docker stats`, left running by the rounds.
     usage_feed: Mutex<Option<Stopper>>,
-    /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
-    charted: bool,
-    /// UnifyTerm draws a chart below a table (0.23): the containers view has the CPU of the
-    /// container at the cursor below its rows.
-    chart_below: bool,
-    /// UnifyTerm draws a tree and a line of numbers (0.25): each Compose project is a row, its
-    /// containers under it, and the containers' numbers are above the table.
-    grouped: bool,
+    /// The hello: what UnifyTerm draws is asked of its version.
+    hello: Hello,
     charts: Mutex<Charts>,
 }
 
@@ -115,11 +110,32 @@ impl Plugin {
             wake: Mutex::new(None),
             watching: AtomicBool::new(false),
             usage_feed: Mutex::new(None),
-            charted: hello.host_at_least(0, 16),
-            chart_below: hello.host_at_least(0, 23),
-            grouped: hello.host_at_least(0, 25),
+            hello: hello.clone(),
             charts: Mutex::new(Charts::default()),
         }
+    }
+
+    /// UnifyTerm draws charts (0.16): they are offered, and their points kept.
+    fn charted(&self) -> bool {
+        self.hello.host_at_least(0, 16)
+    }
+
+    /// UnifyTerm draws a chart below a table (0.23): the containers view has the CPU of the
+    /// container at the cursor below its rows.
+    fn chart_below(&self) -> bool {
+        self.hello.host_at_least(0, 23)
+    }
+
+    /// UnifyTerm draws a tree and a line of numbers (0.25): each Compose project is a row, its
+    /// containers under it, and the containers' numbers are above the table.
+    fn grouped(&self) -> bool {
+        self.hello.host_at_least(0, 25)
+    }
+
+    /// UnifyTerm colors numbers by rules, draws a line in a cell and the logs' volume (0.26):
+    /// only then, so that an older UnifyTerm is given what it was given before, byte for byte.
+    fn ruled(&self) -> bool {
+        self.hello.host_at_least(0, 26)
     }
 
     fn charts(&self) -> MutexGuard<'_, Charts> {
@@ -175,7 +191,7 @@ impl Plugin {
             ],
             "tools": tools::offered(),
         });
-        if self.chart_below {
+        if self.chart_below() {
             // A table, the row chosen beside it, and a chart below following the row (0.23);
             // `kind: table` stays for an older UnifyTerm. The side column draws the rows only.
             // The containers under their Compose projects, under the containers' numbers (0.25
@@ -186,14 +202,14 @@ impl Plugin {
                 json!({"type": "detail"}),
                 json!({"type": "chart", "follows": "row"}),
             ];
-            if self.grouped {
+            if self.grouped() {
                 components[0]["tree"] = json!(true);
                 components.insert(0, json!({"type": "stats"}));
             }
             manifest["views"][0]["components"] = json!(components);
             manifest["views"][0]["chart"] = charts::row_chart(words);
         }
-        if self.charted {
+        if self.charted() {
             if let Some(views) = manifest["views"].as_array_mut() {
                 views.extend(charts::views(words));
             }
@@ -205,6 +221,9 @@ impl Plugin {
                            "on": "item", "views": [CONTAINERS]}),
                 ]);
             }
+        }
+        if self.ruled() {
+            rule_manifest(&mut manifest, words);
         }
         manifest
     }
@@ -266,7 +285,7 @@ impl Plugin {
                     state.version = Some(version);
                     state.cores = cores;
                 }
-                let renamed = self.charted && {
+                let renamed = self.charted() && {
                     let mut charts = self.charts();
                     charts.notice(&state.containers, &found, now_millis(), self.words);
                     charts.name(&found)
@@ -317,7 +336,7 @@ impl Plugin {
             kept && query.as_ref().is_none_or(|query| {
                 container.name.to_lowercase().contains(query)
                     || container.image.to_lowercase().contains(query)
-                    || (self.grouped
+                    || (self.grouped()
                         && container
                             .project
                             .as_ref()
@@ -328,7 +347,7 @@ impl Plugin {
         let mut projects: Vec<&str> = Vec::new();
         for container in shown {
             let mut row = self.container_row(container, &state);
-            if let (true, Some(project)) = (self.grouped, container.project.as_deref()) {
+            if let (true, Some(project)) = (self.grouped(), container.project.as_deref()) {
                 // Its project's row before the first of its containers shown (each container
                 // found comes with the row above it, as UnifyTerm 0.25 asks of a search).
                 if !projects.contains(&project) {
@@ -357,6 +376,10 @@ impl Plugin {
         if let Some(usage) = usage_of(state, container) {
             cells["cpu"] = json!(share(usage.cpu_percent, cores_of(state)));
             cells["memory"] = json!(usage.memory);
+            // Beside its CPU only: a stopped container has none.
+            if self.ruled() {
+                cells["trend"] = self.charts().trend(container.short_id(), now_millis());
+            }
         }
         if container.started > 0 {
             cells["started"] = json!(container.started);
@@ -415,7 +438,7 @@ impl Plugin {
     /// every container: how many run, how many do not, their CPU and memory added up.
     fn stats(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        if !self.grouped || view != CONTAINERS {
+        if !self.grouped() || view != CONTAINERS {
             bail!("no stats {view:?}");
         }
         self.fresh().ok();
@@ -427,7 +450,7 @@ impl Plugin {
             .get("filter")
             .and_then(Value::as_str)
             .filter(|filter| !self.words.filters.contains(filter));
-        Ok(stats_of(&state, project, self.words))
+        Ok(stats_of(&state, project, self.words, self.ruled()))
     }
 
     pub fn container(&self, id: &str) -> Result<Container> {
@@ -535,7 +558,7 @@ impl Plugin {
                 let container = self.container(rpc::text(params, "item")?)?;
                 Ok(json!({"open": {"view": LOGS, "item": container.id}}))
             }
-            chart @ ("cpu_chart" | "memory_chart") if self.charted => {
+            chart @ ("cpu_chart" | "memory_chart") if self.charted() => {
                 let container = self.container(rpc::text(params, "item")?)?;
                 let view = if chart == "cpu_chart" {
                     charts::CPU
@@ -829,7 +852,7 @@ impl Plugin {
                 }
             }
             self.peer.changed(CONTAINERS, None);
-            if self.charted {
+            if self.charted() {
                 self.charts().forget_old(now_millis());
             }
             match woken.recv_timeout(READ_EVERY) {
@@ -858,7 +881,7 @@ impl Plugin {
                                 .collect();
                             (f64::from(state.cores.max(1)), known)
                         };
-                        if self.charted {
+                        if self.charted() {
                             // Recorded and told at once: a chart read between the two would be
                             // told again what its read gave.
                             let (new, told) = {
@@ -935,8 +958,8 @@ impl Plugin {
     /// view's chart, 0.23: the container at the cursor).
     fn series(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        let below = self.chart_below && view == CONTAINERS;
-        if !below && (!self.charted || (view != charts::CPU && view != charts::MEMORY)) {
+        let below = self.chart_below() && view == CONTAINERS;
+        if !below && (!self.charted() || (view != charts::CPU && view != charts::MEMORY)) {
             bail!("no chart {view:?}");
         }
         let item = params
@@ -1002,7 +1025,7 @@ fn cores_of(state: &State) -> f64 {
 }
 
 /// The line of numbers above the containers (0.25), of `project`'s, else of every container.
-fn stats_of(state: &State, project: Option<&str>, words: &Words) -> Value {
+fn stats_of(state: &State, project: Option<&str>, words: &Words, ruled: bool) -> Value {
     let counted: Vec<&Container> = match project {
         Some(project) => members_of(&state.containers, project),
         None => state.containers.iter().collect(),
@@ -1020,12 +1043,43 @@ fn stats_of(state: &State, project: Option<&str>, words: &Words) -> Value {
         .iter()
         .fold(0.0, |sum, usage| sum + usage.cpu_percent);
     let memory: u64 = usages.iter().map(|usage| usage.memory).sum();
-    json!({"stats": [
+    let mut numbers = json!({"stats": [
         {"label": words.filters[0], "value": running, "kind": "number"},
         {"label": words.filters[2], "value": counted.len() - running, "kind": "number"},
         {"label": words.cpu, "value": share(cpu, cores_of(state)), "kind": "share"},
         {"label": words.memory, "value": memory, "kind": "bytes"},
-    ]})
+    ]});
+    if ruled {
+        // The containers' CPU added up is the machine's share: its rule. UnifyTerm keeps the lines.
+        numbers["stats"][2]["rule"] = json!(rules::CPU);
+        numbers["stats"][2]["trend"] = json!(true);
+        numbers["stats"][3]["trend"] = json!(true);
+    }
+    numbers
+}
+
+/// The manifest for UnifyTerm 0.26: the rules; a container's CPU by the rule of rows, a last
+/// minute of it beside, and its CPU charts so; the logs' volume over them.
+fn rule_manifest(manifest: &mut Value, words: &Words) {
+    manifest["rules"] = rules::of(&[rules::CPU, rules::ROW_CPU]);
+    let columns = &mut manifest["views"][0]["columns"];
+    columns[3]["rule"] = json!(rules::ROW_CPU);
+    if let Some(columns) = columns.as_array_mut() {
+        columns.insert(
+            4,
+            json!({"id": "trend", "title": words.cpu_trend, "kind": "trend",
+                   "rule": rules::ROW_CPU}),
+        );
+    }
+    for view in manifest["views"].as_array_mut().into_iter().flatten() {
+        let id = view["id"].as_str().unwrap_or_default();
+        if id == LOGS {
+            view["components"] = json!([{"type": "log", "volume": true}]);
+        } else if [CONTAINERS, charts::CPU].contains(&id) && view.get("chart").is_some() {
+            // Each line a container's.
+            view["chart"]["y"]["rule"] = json!(rules::ROW_CPU);
+        }
+    }
 }
 
 /// Lets go of the usage of containers no longer there (a machine that makes and removes
@@ -1129,14 +1183,14 @@ mod tests {
         };
         let words = Words::of(false);
         for project in [None, Some("shop"), Some("gone")] {
-            let written = stats_of(&state, project, words).to_string();
+            let written = stats_of(&state, project, words, false).to_string();
             assert!(
                 written.contains(r#"{"kind":"share","label":"CPU","value":0.0}"#),
                 "{project:?}: {written}"
             );
         }
         assert_eq!(
-            stats_of(&state, Some("gone"), words)["stats"][1]["value"],
+            stats_of(&state, Some("gone"), words, false)["stats"][1]["value"],
             0,
             "a project with none: nothing stopped"
         );

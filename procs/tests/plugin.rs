@@ -879,17 +879,25 @@ fn odd_ids_and_every_process_listed_quickly() {
     client.shutdown();
 }
 
-/// A port no one holds now, for TCP nor for UDP (spin binds both): the system gives a TCP port, and
-/// another is asked for while that one's UDP port is taken. Both are let go.
+/// A port no one holds now, for TCP nor for UDP (spin binds both), tried at random in the dynamic
+/// range (49152 to 65535). Not the port the system gives for TCP: Windows gives them in turn, and
+/// reserves UDP ports in blocks of 100 (Hyper-V, WSL), so 100 ports in turn could all be reserved.
+/// Both are let go.
 fn free_port() -> u16 {
-    for _ in 0..100 {
-        let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-        let port = tcp.local_addr().expect("its address").port();
-        if std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
+    use std::hash::{BuildHasher as _, RandomState};
+    const FIRST: u16 = 49152;
+    const TRIES: u64 = 1000;
+    let random = RandomState::new();
+    for attempt in 0..TRIES {
+        let offset = u16::try_from(random.hash_one(attempt) % u64::from(u16::MAX - FIRST + 1))
+            .expect("in the range");
+        let port = FIRST + offset;
+        let tcp = std::net::TcpListener::bind(("127.0.0.1", port));
+        if tcp.is_ok() && std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }
     }
-    panic!("no port free for both TCP and UDP in 100 tries")
+    panic!("no port free for both TCP and UDP in {TRIES} tries")
 }
 
 /// The connection `spin` makes to `listener`, within the wait. A spin that ends first (it could not
@@ -1457,5 +1465,176 @@ fn unifyterm_0_25_draws_the_processes_as_a_tree_under_the_machines_numbers() {
     assert!(stats(&mut client, "processes").is_err());
     let row = row_of(&mut client, spin.pid());
     assert!(row.parent.is_some(), "an older one does not read it");
+    client.shutdown();
+}
+
+/// A row's numbers in its `trend` cell, once it has `least` of them.
+fn trend_of(client: &mut Client, pid: u32, least: usize) -> Vec<f64> {
+    let until = Instant::now() + WAIT;
+    loop {
+        let row = row_of(client, pid);
+        let numbers: Vec<f64> = row.cells["trend"]
+            .as_array()
+            .expect("a trend cell")
+            .iter()
+            .map(|number| number.as_f64().expect("a number"))
+            .collect();
+        if numbers.len() >= least {
+            return numbers;
+        }
+        assert!(Instant::now() < until, "{} numbers only", numbers.len());
+        client.notices(Duration::from_millis(500));
+    }
+}
+
+/// Each chart's view and the rule of its y.
+fn chart_rules(client: &Client) -> Vec<(String, Option<String>)> {
+    client
+        .manifest
+        .views
+        .iter()
+        .filter_map(|view| {
+            view.chart
+                .as_ref()
+                .map(|chart| (view.id.clone(), chart.y.rule.clone()))
+        })
+        .collect()
+}
+
+#[test]
+fn unifyterm_0_26_colors_the_cpu_and_memory_by_rules() {
+    let mut client = start_as(StartedFor::Window, "0.26.0");
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(clashes, Vec::<String>::new());
+
+    // The rules: the machine's CPU and memory shares, and a row's CPU red from 10 %.
+    let rules = &client.manifest.rules;
+    let steps = |name: &str| -> Vec<(f64, Value)> {
+        rules[name]
+            .steps
+            .iter()
+            .map(|step| {
+                (
+                    step.from,
+                    serde_json::to_value(step.color).expect("a color"),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        rules.keys().collect::<Vec<_>>(),
+        ["cpu", "memory", "row_cpu"]
+    );
+    assert_eq!(steps("cpu"), [(0.6, json!("yellow")), (0.85, json!("red"))]);
+    assert_eq!(
+        steps("memory"),
+        [(0.8, json!("yellow")), (0.9, json!("red"))]
+    );
+    assert_eq!(steps("row_cpu"), [(0.1, json!("red"))]);
+    assert!(
+        rules.values().all(|rule| rule.base.is_none()),
+        "below: plain"
+    );
+
+    // The processes: the CPU by the rule of rows, its last minute beside it; bytes none.
+    let columns = &client.manifest.views[0].columns;
+    let column_rules: Vec<(&str, Option<&str>)> = columns
+        .iter()
+        .map(|column| (column.id.as_str(), column.rule.as_deref()))
+        .collect();
+    assert_eq!(
+        column_rules,
+        [
+            ("name", None),
+            ("pid", None),
+            ("cpu", Some("row_cpu")),
+            ("trend", Some("row_cpu")),
+            ("memory", None),
+            ("user", None),
+            ("started", None),
+            ("load", None)
+        ]
+    );
+    assert_eq!(columns[3].kind, ColumnKind::Trend);
+    assert_eq!(columns[3].title, "Last minute");
+
+    // The CPU charts on the machine's steps; the bytes' charts none.
+    let cpu = Some("cpu".to_owned());
+    assert_eq!(
+        chart_rules(&client),
+        [
+            ("processes".to_owned(), cpu.clone()),
+            ("connections".to_owned(), cpu.clone()),
+            ("cpu".to_owned(), cpu),
+            ("memory".to_owned(), None),
+            ("network".to_owned(), None),
+            ("disk".to_owned(), None)
+        ]
+    );
+
+    // The machine's numbers: the shares by their rules, lines kept by UnifyTerm.
+    let numbers = stats(&mut client, "processes").expect("the numbers");
+    let said: Vec<(&str, Option<&str>, bool)> = numbers
+        .iter()
+        .map(|stat| (stat.label.as_str(), stat.rule.as_deref(), stat.trend))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("CPU", Some("cpu"), true),
+            ("Memory", Some("memory"), true),
+            ("Memory used", None, true),
+            ("Processes", None, false),
+            ("Connections", None, false)
+        ]
+    );
+    client.shutdown();
+}
+
+#[test]
+fn unifyterm_0_26_gives_each_process_its_last_minute_of_cpu() {
+    let busy = Spin::start("busy", "ut-procs-test-trend-busy");
+    let idle = Spin::start("idle", "ut-procs-test-trend-idle");
+    let mut client = start_as(StartedFor::Window, "0.26.0");
+    // Shares, a point each sample (2 s), the busy one above the idle one.
+    let busy_line = trend_of(&mut client, busy.pid(), 3);
+    let idle_line = trend_of(&mut client, idle.pid(), 3);
+    for line in [&busy_line, &idle_line] {
+        assert!(line.len() <= 31, "a minute of 2 s samples: {}", line.len());
+        assert!(
+            line.iter().all(|share| (0.0..=1.0).contains(share)),
+            "{line:?}"
+        );
+    }
+    let most = |line: &[f64]| line.iter().copied().fold(0.0, f64::max);
+    assert!(
+        most(&busy_line) > most(&idle_line),
+        "busy {busy_line:?}, idle {idle_line:?}"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn unifyterm_0_25_is_given_nothing_of_0_26() {
+    let spin = Spin::start("idle", "ut-procs-test-before-rules");
+    let mut client = start_as(StartedFor::Window, "0.25.0");
+    assert!(client.manifest.rules.is_empty());
+    let columns = &client.manifest.views[0].columns;
+    assert!(
+        columns
+            .iter()
+            .all(|column| column.rule.is_none() && column.kind != ColumnKind::Trend)
+    );
+    assert!(chart_rules(&client).iter().all(|(_, rule)| rule.is_none()));
+    assert!(!row_of(&mut client, spin.pid()).cells.contains_key("trend"));
+    let numbers = stats(&mut client, "processes").expect("the numbers");
+    assert!(
+        numbers
+            .iter()
+            .all(|stat| stat.rule.is_none() && !stat.trend)
+    );
     client.shutdown();
 }

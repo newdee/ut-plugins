@@ -59,6 +59,8 @@ pub struct Words {
     pub env_names: &'static str,
     // Charts.
     pub cpu_curve: &'static str,
+    /// The column of a container's last minute of CPU (UnifyTerm 0.26).
+    pub cpu_trend: &'static str,
     pub memory_curve: &'static str,
     pub mark_started: &'static str,
     pub mark_stopped: &'static str,
@@ -117,6 +119,7 @@ const ZH: Words = Words {
     cpu_cores: "CPU（以单核计）",
     env_names: "环境变量（只列名字）",
     cpu_curve: "CPU 曲线",
+    cpu_trend: "近 1 分钟",
     memory_curve: "内存曲线",
     mark_started: "启动",
     mark_stopped: "停止",
@@ -175,6 +178,7 @@ const EN: Words = Words {
     cpu_cores: "CPU (of one core)",
     env_names: "Environment (names only)",
     cpu_curve: "CPU over time",
+    cpu_trend: "Last minute",
     memory_curve: "Memory over time",
     mark_started: "started",
     mark_stopped: "stopped",

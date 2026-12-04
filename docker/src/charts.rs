@@ -6,6 +6,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
+use ut_plugin_kit::rules;
 use ut_plugin_kit::series::{History, Told, color_for};
 use ut_plugin_kit::text::one_line;
 
@@ -103,6 +104,14 @@ impl Charts {
         track.cpu.push(now, share);
         track.memory.push(now, memory);
         new
+    }
+
+    /// A container's last minute of CPU back from `now` (UnifyTerm 0.26's `trend` cell), by its
+    /// short id; none kept: none.
+    pub fn trend(&self, id: &str, now: i64) -> Value {
+        self.tracks
+            .get(id)
+            .map_or_else(|| json!([]), |track| rules::trend(&track.cpu, now))
     }
 
     /// Marks what changed between two reads of the containers: one started (or made and started),

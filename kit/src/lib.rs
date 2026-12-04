@@ -7,6 +7,7 @@
 //!   each plugin's tests ask.
 //! - [`command`]: a program (gh) run with a time limit.
 //! - [`http`] (feature `http`): a web address fetched with a time limit, through the proxy given.
+//! - [`rules`]: the colors numbers take by their value (UnifyTerm 0.26), and a table's `trend`.
 //! - [`series`]: a chart's points kept over time, what each chart was told, and a series'
 //!   steady color.
 //! - [`sources`]: the person's own entries (UnifyTerm 0.21's `sources` component): its requests
@@ -18,6 +19,7 @@ pub mod command;
 #[cfg(feature = "http")]
 pub mod http;
 pub mod rpc;
+pub mod rules;
 pub mod series;
 pub mod sources;
 pub mod state;
