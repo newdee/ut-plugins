@@ -268,7 +268,8 @@ impl Plugin {
                 .as_ref()
                 .map(|(_, sample)| sample.clone());
             if view == CONNECTIONS {
-                // A connection's chart is its first process's (none: the machine's only).
+                // A connection's chart is its first process's (none: the machine's only; for
+                // UnifyTerm 0.26, nothing).
                 item = item.and_then(|id| {
                     last.as_ref()?
                         .net
@@ -290,9 +291,14 @@ impl Plugin {
                     .map(charts::title_of)
             });
             let item = item.as_deref();
-            return Ok(self
-                .charts()
-                .row_series(view, item, title.as_deref(), from, to));
+            return Ok(self.charts().row_series(
+                view,
+                item,
+                title.as_deref(),
+                from,
+                to,
+                self.ruled(),
+            ));
         }
         Ok(self.charts().series(view, item.as_deref(), from, to))
     }
@@ -753,12 +759,25 @@ fn rule_manifest(manifest: &mut Value, words: &Words) {
                        "rule": rules::ROW_CPU}),
         );
     }
-    // The CPU charts (the machine's, a process's beside it) on the machine's steps: the
-    // CPU view's, and the ones below the processes and the connections.
+    // The CPU view (the machine's, a process's beside it) on the machine's steps. The charts
+    // below the processes and the connections draw the process at the cursor alone (the
+    // machine's CPU is over the processes, with its line, and in the CPU view), on a row's rule,
+    // as its CPU cell; their
+    // height by the line (no top: a full core of 32 would be 3 % of it), the rule's line drawn
+    // once a point reaches it.
     for view in manifest["views"].as_array_mut().into_iter().flatten() {
         let id = view["id"].as_str().unwrap_or_default();
-        if [charts::CPU, VIEW, CONNECTIONS].contains(&id) && view.get("chart").is_some() {
+        if view.get("chart").is_none() {
+            continue;
+        }
+        if id == charts::CPU {
             view["chart"]["y"]["rule"] = json!(rules::CPU);
+        } else if id == VIEW || id == CONNECTIONS {
+            let y = &mut view["chart"]["y"];
+            y["rule"] = json!(rules::ROW_CPU);
+            if let Some(y) = y.as_object_mut() {
+                y.remove("max");
+            }
         }
     }
 }

@@ -1487,8 +1487,8 @@ fn trend_of(client: &mut Client, pid: u32, least: usize) -> Vec<f64> {
     }
 }
 
-/// Each chart's view and the rule of its y.
-fn chart_rules(client: &Client) -> Vec<(String, Option<String>)> {
+/// Each chart's view, the rule of its y and its top.
+fn chart_rules(client: &Client) -> Vec<(String, Option<String>, Option<f64>)> {
     client
         .manifest
         .views
@@ -1496,7 +1496,7 @@ fn chart_rules(client: &Client) -> Vec<(String, Option<String>)> {
         .filter_map(|view| {
             view.chart
                 .as_ref()
-                .map(|chart| (view.id.clone(), chart.y.rule.clone()))
+                .map(|chart| (view.id.clone(), chart.y.rule.clone(), chart.y.max))
         })
         .collect()
 }
@@ -1561,17 +1561,18 @@ fn unifyterm_0_26_colors_the_cpu_and_memory_by_rules() {
     assert_eq!(columns[3].kind, ColumnKind::Trend);
     assert_eq!(columns[3].title, "Last minute");
 
-    // The CPU charts on the machine's steps; the bytes' charts none.
-    let cpu = Some("cpu".to_owned());
+    // The CPU view on the machine's steps; the charts below a row (its process alone) on a row's,
+    // their height by the line; the bytes' charts none.
+    let row = Some("row_cpu".to_owned());
     assert_eq!(
         chart_rules(&client),
         [
-            ("processes".to_owned(), cpu.clone()),
-            ("connections".to_owned(), cpu.clone()),
-            ("cpu".to_owned(), cpu),
-            ("memory".to_owned(), None),
-            ("network".to_owned(), None),
-            ("disk".to_owned(), None)
+            ("processes".to_owned(), row.clone(), None),
+            ("connections".to_owned(), row, None),
+            ("cpu".to_owned(), Some("cpu".to_owned()), Some(1.0)),
+            ("memory".to_owned(), None, None),
+            ("network".to_owned(), None, None),
+            ("disk".to_owned(), None, None)
         ]
     );
 
@@ -1614,6 +1615,14 @@ fn unifyterm_0_26_gives_each_process_its_last_minute_of_cpu() {
         most(&busy_line) > most(&idle_line),
         "busy {busy_line:?}, idle {idle_line:?}"
     );
+    // The chart below the table: the process at the cursor alone, and only it told after.
+    let row = row_of(&mut client, busy.pid());
+    let below = series(&mut client, "processes", Some(&row.id));
+    let ids: Vec<&str> = below.series.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, [row.id.as_str()]);
+    let told = points_told(&mut client, "processes", Duration::from_secs(5));
+    assert!(!told.is_empty(), "its points told");
+    assert!(told.iter().all(|(id, _)| *id == row.id), "{told:?}");
     client.shutdown();
 }
 
@@ -1628,8 +1637,20 @@ fn unifyterm_0_25_is_given_nothing_of_0_26() {
             .iter()
             .all(|column| column.rule.is_none() && column.kind != ColumnKind::Trend)
     );
-    assert!(chart_rules(&client).iter().all(|(_, rule)| rule.is_none()));
-    assert!(!row_of(&mut client, spin.pid()).cells.contains_key("trend"));
+    assert!(
+        chart_rules(&client)
+            .iter()
+            .all(|(_, rule, _)| rule.is_none())
+    );
+    let row = row_of(&mut client, spin.pid());
+    assert!(!row.cells.contains_key("trend"));
+    let below = series(&mut client, "processes", Some(&row.id));
+    let ids: Vec<&str> = below.series.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [row.id.as_str(), "machine"],
+        "the machine's line as before"
+    );
     let numbers = stats(&mut client, "processes").expect("the numbers");
     assert!(
         numbers

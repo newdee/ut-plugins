@@ -136,7 +136,7 @@ pub fn title_of(proc: &crate::sample::Proc) -> String {
 }
 
 /// The processes view's chart (UnifyTerm 0.23, below the table): the machine's CPU and the process
-/// at the cursor's, as the CPU chart draws them.
+/// at the cursor's, as the CPU chart draws them (UnifyTerm 0.26: the process alone, `rule_manifest`).
 pub fn row_chart(words: &Words) -> Value {
     json!({"type": "line", "x": {"kind": "time"},
            "y": {"kind": "share", "title": words.cpu, "min": 0, "max": 1},
@@ -259,14 +259,16 @@ impl Charts {
             );
             return json!({"series": series});
         }
-        self.usage(view, view, item, None, from, to, false)
+        self.usage(view, view, item, None, from, to, false, true)
     }
 
     /// `series/list` of the processes view's chart (UnifyTerm 0.23, below the table, following
-    /// the row at the cursor): the machine's CPU, and the process at the cursor's before it. Its
-    /// series is given even with no point yet (one the table sampled before the charts did:
-    /// titled `title`), so the points told after are drawn. Read whole each time the cursor
-    /// moves: the view has what this answer gives, and no other process's.
+    /// the row at the cursor): the process at the cursor's CPU, and the machine's after it unless
+    /// `alone` (UnifyTerm 0.26: one line, on a row's rule; the machine's CPU is over the processes
+    /// with its own line, and in the CPU view). Its series is given even with no point yet (one the table sampled
+    /// before the charts did: titled `title`), so the points told after are drawn. Read whole
+    /// each time the cursor moves: the view has what this answer gives, and no other process's.
+    #[allow(clippy::too_many_arguments)]
     pub fn row_series(
         &mut self,
         view: &str,
@@ -274,13 +276,14 @@ impl Charts {
         title: Option<&str>,
         from: Option<i64>,
         to: Option<i64>,
+        alone: bool,
     ) -> Value {
-        self.usage(view, CPU, item, title, from, to, true)
+        self.usage(view, CPU, item, title, from, to, true, !alone)
     }
 
-    /// The machine's series of `kind` (CPU or memory) and `item`'s before it (one with no track
-    /// yet, given `unseen` as its title: no point); what `view` has been given is kept (anew:
-    /// only this).
+    /// `item`'s series of `kind` (CPU or memory; one with no track yet, given `unseen` as its
+    /// title: no point), and the machine's after it if `machine`; what `view` has been given is
+    /// kept (anew: only this).
     #[allow(clippy::too_many_arguments)]
     fn usage(
         &mut self,
@@ -291,12 +294,16 @@ impl Charts {
         from: Option<i64>,
         to: Option<i64>,
         anew: bool,
+        machine: bool,
     ) -> Value {
         let mut series = Vec::new();
-        let mut given = vec![(
-            MACHINE.to_owned(),
-            self.machine.of(kind).last_time_until(to),
-        )];
+        let mut given = Vec::new();
+        if machine {
+            given.push((
+                MACHINE.to_owned(),
+                self.machine.of(kind).last_time_until(to),
+            ));
+        }
         let row = match item.and_then(|id| self.procs.get_key_value(id)) {
             Some((id, track)) => Some((
                 id.clone(),
@@ -319,10 +326,12 @@ impl Charts {
                 self.followed.pop_front();
             }
         }
-        series.push(
-            json!({"id": MACHINE, "title": self.machine.title, "color": MACHINE_COLOR,
-                           "points": self.machine.of(kind).between(from, to)}),
-        );
+        if machine {
+            series.push(
+                json!({"id": MACHINE, "title": self.machine.title, "color": MACHINE_COLOR,
+                               "points": self.machine.of(kind).between(from, to)}),
+            );
+        }
         let given = given.iter().map(|(id, last)| (id.as_str(), *last));
         if anew {
             self.told.read_anew(view, given);
@@ -562,7 +571,14 @@ mod tests {
         let mut charts = Charts::new(Words::of(false));
         charts.record(&sample(10.0, 1, vec![]), 1_000, f64::from);
         // The table sampled process 7 before the charts did: listed with no point.
-        let answer = charts.row_series("processes", Some("7:1"), Some("node (7)"), None, None);
+        let answer = charts.row_series(
+            "processes",
+            Some("7:1"),
+            Some("node (7)"),
+            None,
+            None,
+            false,
+        );
         assert_eq!(
             answer["series"][0],
             json!({"id": "7:1", "title": "node (7)", "color": "blue", "points": []})
@@ -583,8 +599,36 @@ mod tests {
             "its first point told as it comes"
         );
         // Not a process at all, or no title given: the machine's only.
-        let none = charts.row_series("processes", Some("9:9"), None, None, None);
+        let none = charts.row_series("processes", Some("9:9"), None, None, None, false);
         assert_eq!(none["series"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn a_row_alone_is_its_process_only_and_only_it_is_told() {
+        let mut charts = Charts::new(Words::of(false));
+        charts.record(
+            &sample(10.0, 1, vec![proc(7, 1, 40.0, 5)]),
+            1_000,
+            f64::from,
+        );
+        let answer = charts.row_series("processes", Some("7:1"), None, None, None, true);
+        assert_eq!(
+            answer["series"],
+            json!([{"id": "7:1", "title": "node (7)", "color": "blue", "points": [[1_000.0, 40.0]]}])
+        );
+        charts.record(
+            &sample(20.0, 1, vec![proc(7, 1, 30.0, 5)]),
+            3_000,
+            f64::from,
+        );
+        assert_eq!(
+            charts.take_pending(),
+            [json!({"view": "processes", "series": [{"id": "7:1", "points": [[3_000.0, 30.0]]}]})],
+            "the machine's points not told to it"
+        );
+        // Not a process: nothing.
+        let none = charts.row_series("processes", Some("9:9"), None, None, None, true);
+        assert_eq!(none["series"], json!([]));
     }
 
     #[test]
