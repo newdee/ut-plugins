@@ -3,7 +3,8 @@
 //! DIR/world.json holds what GitHub would: `me`, `notifications` (rows as `GET /notifications`
 //! gives them, each with `participating` true or false), `prs` (nodes as the viewer query gives
 //! them), `pulls` and `issues` (by `owner/repo#number`, as `gh pr|issue view --json` gives them),
-//! and `runs` (by commit). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
+//! `diffs` (by `owner/repo#number`, as `gh pr diff` prints it; none: GitHub's "too large"), and
+//! `runs` (by commit). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
 //! wait before answering; DIR/signed-out makes every call say gh is not signed in.
 
 #![allow(clippy::too_many_lines)]
@@ -82,12 +83,17 @@ fn main() {
             "-R",
             repo,
             "--json",
-            _,
+            fields,
         ] => {
             let key = format!("{repo}#{number}");
             let book = if *kind == "pr" { "pulls" } else { "issues" };
             if let Some(found) = world[book].get(&key) {
-                print(found);
+                // As gh: the fields asked, no others.
+                let asked: serde_json::Map<String, Value> = fields
+                    .split(',')
+                    .filter_map(|field| Some((field.to_owned(), found.get(field)?.clone())))
+                    .collect();
+                print(&Value::Object(asked));
             } else {
                 let what = if *kind == "pr" {
                     "PullRequest"
@@ -141,6 +147,15 @@ fn main() {
                 );
             }
             write_world(&dir, &world);
+        }
+        ["pr", "diff", number, "-R", repo, "--color", "never"] => {
+            let Some(diff) = world["diffs"][format!("{repo}#{number}")].as_str() else {
+                eprintln!(
+                    "could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of lines (20000)"
+                );
+                std::process::exit(1);
+            };
+            print!("{diff}");
         }
         ["run", "list", "-R", _, "--commit", sha, "--json", _] => {
             print(world["runs"].get(*sha).unwrap_or(&json!([])));

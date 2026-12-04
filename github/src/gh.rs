@@ -1,5 +1,5 @@
 //! gh, run as a child, and what its answers are read as. Every read is `gh api` (REST or GraphQL)
-//! or `gh pr|issue view --json`; every write is a `gh` command the person (or nobody) asked for.
+//! `gh pr|issue view --json` or `gh pr diff`; every write is a `gh` command the person (or nobody) asked for.
 //! Text the person wrote goes on standard input (`--body-file -`), never on the command line.
 
 use std::time::Duration;
@@ -136,7 +136,7 @@ impl Gh {
             (
                 "pr",
                 "number,title,state,isDraft,author,body,url,createdAt,comments,reviews,\
-                 statusCheckRollup,headRefName,baseRefName,additions,deletions,changedFiles",
+                 statusCheckRollup,headRefName,headRefOid,baseRefName,additions,deletions,changedFiles",
             )
         } else {
             (
@@ -146,6 +146,24 @@ impl Gh {
         };
         self.json(
             &[kind, "view", &number, "-R", &target.repo, "--json", fields],
+            within,
+        )
+    }
+
+    /// A pull request's changes, as a unified diff. gh sets off the terminal's codes in it.
+    pub fn diff(&self, target: &Target, within: Duration) -> Result<String> {
+        let number = target.number.to_string();
+        self.text(
+            &[
+                "pr",
+                "diff",
+                &number,
+                "-R",
+                &target.repo,
+                "--color",
+                "never",
+            ],
+            None,
             within,
         )
     }

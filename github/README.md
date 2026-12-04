@@ -11,7 +11,7 @@ signed in as. It keeps no token of its own.
 ## Needs
 
 - UnifyTerm 0.11.0 or later (the side column, the agents' tools, opening the browser).
-  `ut plugin install` needs 0.13.0; the key Ctrl-Alt-G needs 0.14.0.
+  `ut plugin install` needs 0.13.0; the key Ctrl-Alt-G needs 0.14.0; a pull request's changes need 0.25.0.
 - gh, signed in: `gh auth login` (tested with gh 2.97). The default scopes (`repo`, `read:org`) are
   enough; `gh auth status` lists yours.
 
@@ -58,7 +58,7 @@ UnifyTerm's `[plugins.github] proxy` reaches gh as `HTTPS_PROXY`.
 | In UnifyTerm | What the plugin does |
 |---|---|
 | Notifications (`inbox`) | Your notifications, newest first, read and unread. Filters: All, Unread, Review (a review asked of you), Mentioned, Assigned. Search looks in titles and repositories. It also stands in the side column. |
-| Open a notification | With UnifyTerm 0.24 or later, descriptions, comments and reviews show their Markdown (headings, lists, code, links, tables); the checks stay a list. A pull request: its description (the template's comments left out), branches and size, comments and reviews in time order, and its checks. An issue: its description and comments. A release, a discussion or a check suite: its title and its page. Opening an unread one marks it read here and on GitHub (`mark_read = false`: only here). |
+| Open a notification | With UnifyTerm 0.24 or later, descriptions, comments and reviews show their Markdown (headings, lists, code, links, tables); the checks stay a list. A pull request: its description (the template's comments left out), branches and size, comments and reviews in time order, and its checks. With UnifyTerm 0.25 or later, a pull request's thread ends with its changes, drawn as a diff (see below). An issue: its description and comments. A release, a discussion or a check suite: its title and its page. Opening an unread one marks it read here and on GitHub (`mark_read = false`: only here). |
 | My PRs (`prs`) | Your open pull requests, lately changed first, each with its checks (pass, fail, running), where its reviews stand (changes asked by any reviewer, else approved by any; not GitHub's own decision, which also weighs the branch's rules) and whether it is a draft. It stands in the side column too. |
 | `C` Comment | Posts what you wrote on the pull request or issue, as you, after you confirm. |
 | `a` Approve | Approves the pull request, as you, after you confirm. |
@@ -81,6 +81,15 @@ query used took 2.4 to 5.2 seconds in 5 runs. A gh call took 1.8 to 5.2 seconds 
 lists are read in the background and answered from what is kept. Opening an item reads it now
 (`gh pr view` or `gh issue view`: 3.0 to 5.0 seconds in 4 runs here), and gives up after 8 seconds,
 before UnifyTerm's 10-second wait ends.
+
+A pull request's changes (UnifyTerm 0.25) come from `gh pr diff`, which took 3.8 to 9.0 seconds
+in 5 reads here, longer than the rest. So the thread does not wait for them: it opens with "Reading the
+changes…", and when they are in, UnifyTerm is told to read the thread again (your place in it
+kept). They are kept for the pull request's newest commit (the 16 opened last), so opening it again
+reads no more until a new commit comes. At most 512 KiB of them are shown, cut where a file
+starts; a line after them says how many files are shown and links to all of them on GitHub. When
+GitHub will not give them (more than 300 files or 20,000 lines), the thread says why, and the next time it is
+opened they are asked again. gh sets off any terminal codes in them.
 
 ## Tools for agents
 
@@ -105,5 +114,5 @@ line of the tool's own; what the text says is still the writer's.
 
 ## Tests
 
-`cargo test -p unifyterm-github` runs the plugin as UnifyTerm 0.14 runs it (UnifyTerm's own client,
+`cargo test -p unifyterm-github` runs the plugin as UnifyTerm 0.14, 0.24 and 0.25 run it (UnifyTerm's own client,
 `unifyterm-plugin` at the tag `v0.25.0`), with a pretend gh (`examples/fake_gh.rs`).

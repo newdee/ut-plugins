@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-github"
 description = "GitHub in UnifyTerm: your notifications and your open pull requests with their checks, through gh."
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ publish = false
 [package.metadata.ut-plugin]
 name = "github"
 title = "GitHub"
-description = "GitHub notifications and your pull requests with their checks in UnifyTerm, through gh"
+description = "GitHub notifications and your pull requests with their checks and changes in UnifyTerm, through gh"
 needs = ["gh"]
 
 [lints]

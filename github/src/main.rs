@@ -6,6 +6,7 @@
 //! It speaks UnifyTerm's plugin protocol 1 (`ut-plugin-kit`) and does all its GitHub work through
 //! gh, as the person gh is signed in as. News is found by asking every `poll_seconds`.
 
+mod changes;
 mod gh;
 mod show;
 mod tools;
@@ -23,6 +24,7 @@ use ut_plugin_kit::command::Program;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
 use ut_plugin_kit::text::one_line;
 
+use crate::changes::Changes;
 use crate::gh::{Ci, Gh, Note, Pr, SignedOut, Target};
 use crate::words::Words;
 
@@ -145,6 +147,9 @@ pub struct GitHub {
     /// UnifyTerm reads a message's `format` (0.24): descriptions, comments and reviews are given
     /// as the Markdown GitHub keeps.
     rich: bool,
+    /// UnifyTerm draws a message as a diff (0.25): a pull request's thread ends with its changes.
+    diffs: bool,
+    changes: Changes,
 }
 
 impl GitHub {
@@ -167,6 +172,8 @@ impl GitHub {
             wake: Mutex::new(None),
             action_within: hello.action_within(),
             rich: hello.host_at_least(0, 24),
+            diffs: hello.host_at_least(0, 25),
+            changes: Changes::default(),
         }
     }
 
@@ -308,7 +315,8 @@ impl GitHub {
         note.target().context(self.words.not_shown)
     }
 
-    /// An item's thread, read from GitHub now. Opening an unread notification marks it read.
+    /// An item's thread, read from GitHub now; a pull request's ends with its changes (UnifyTerm
+    /// 0.25). Opening an unread notification marks it read.
     fn thread(&self, params: &Value) -> Result<Value> {
         let id = rpc::text(params, "id")?;
         let view = params.get("view").and_then(Value::as_str).unwrap_or(INBOX);
@@ -340,8 +348,17 @@ impl GitHub {
                               "text": format!("{}\n{}\n\n{}", note.title, note.page(), self.words.not_shown)}],
             }));
         };
-        let data = self.gh()?.view(&target, ASKED_WITHIN)?;
+        let gh = self.gh()?;
+        let data = gh.view(&target, ASKED_WITHIN)?;
         read(&note);
+        // A pull request's changes (UnifyTerm 0.25): as read before, or told when they are in.
+        let changes = (self.diffs && target.pr).then(|| {
+            let head = data
+                .get("headRefOid")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            self.changes.of(gh, &self.peer, &target, head, view, id)
+        });
         let login = self.kept().login.clone();
         Ok(show::thread(
             id,
@@ -350,6 +367,7 @@ impl GitHub {
             login.as_deref(),
             self.words,
             self.rich,
+            changes.as_ref(),
         ))
     }
 

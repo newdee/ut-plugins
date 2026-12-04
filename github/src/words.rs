@@ -36,6 +36,14 @@ pub struct Words {
     pub not_shown: &'static str,
     pub not_a_pr: &'static str,
     pub no_checks: &'static str,
+    /// A pull request's changes, as a diff (UnifyTerm 0.25): the message's author.
+    pub changes: &'static str,
+    pub no_changes: &'static str,
+    pub changes_reading: &'static str,
+    pub changes_unread: &'static str,
+    /// The diff cut: `{shown} {of} {all} {files_shown}`, then where the rest is.
+    pub of: &'static str,
+    pub files_shown: &'static str,
     pub sign_in: &'static str,
 }
 
@@ -73,6 +81,12 @@ const ZH: Words = Words {
     not_shown: "这类通知在这里只显示标题，按 o 在浏览器打开",
     not_a_pr: "这不是 PR",
     no_checks: "没有检查",
+    changes: "改动",
+    no_changes: "没有改动",
+    changes_reading: "正在读取改动…",
+    changes_unread: "读不到改动",
+    of: "/",
+    files_shown: "个文件的改动在这里（其余的太长），全部在",
     sign_in: "gh 没有登录：在终端运行 gh auth login",
 };
 
@@ -110,6 +124,12 @@ const EN: Words = Words {
     not_shown: "Only the title of this kind is shown here; o opens it in the browser",
     not_a_pr: "this is not a pull request",
     no_checks: "no checks",
+    changes: "Changes",
+    no_changes: "no changes",
+    changes_reading: "Reading the changes…",
+    changes_unread: "the changes could not be read",
+    of: "of",
+    files_shown: "files' changes are here (the rest is too long); all of them at",
     sign_in: "gh is not signed in: run gh auth login in a terminal",
 };
 

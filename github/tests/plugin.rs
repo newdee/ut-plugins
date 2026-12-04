@@ -91,6 +91,9 @@ fn world() -> Value {
                             "url": "https://github.com/acme/app/issues/97", "body": "On macOS 15.",
                             "createdAt": "2026-11-30T10:00:00Z", "comments": []}
         },
+        "diffs": {
+            "acme/app#128": "diff --git a/src/path.rs b/src/path.rs\nindex 1a2b3c4..5d6e7f8 100644\n--- a/src/path.rs\n+++ b/src/path.rs\n@@ -86,3 +86,3 @@ fn quote(path: &str) -> String {\n     let quoted = path\n-        .replace(' ', \"\\\\ \");\n+        .replace('\"', \"\\\\\\\"\");\n     format!(\"\\\"{quoted}\\\"\")\n"
+        },
         "runs": {
             "def456": [
                 {"databaseId": 11, "conclusion": "failure", "status": "completed"},
@@ -988,5 +991,129 @@ fn unifyterm_0_24_shows_descriptions_comments_and_reviews_as_markdown() {
     assert_eq!(thread.messages[2].text, "✓ test (windows)");
     let release = open(&mut client, "inbox", "104").expect("a release");
     assert_eq!(release.messages[0].format, None, "a note's text stays text");
+    client.shutdown();
+}
+
+/// Whether `view/changed` named `item` of `view`.
+fn told_changed(notices: &[Notice], view: &str, item: &str) -> bool {
+    notices.iter().any(|notice| {
+        matches!(notice, Notice::ViewChanged(changed)
+            if changed.view == view && changed.items.as_ref().is_some_and(|items| items.iter().any(|i| i == item)))
+    })
+}
+
+fn formats(thread: &Thread) -> Vec<Option<&str>> {
+    thread
+        .messages
+        .iter()
+        .map(|m| m.format.as_deref())
+        .collect()
+}
+
+#[test]
+fn unifyterm_0_25_ends_a_pull_request_s_thread_with_its_changes() {
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.25.0");
+    notices_until(&mut client, synced);
+    // The thread at once, its changes being read: it is told when they are in.
+    let first = open(&mut client, "inbox", "101").expect("opened");
+    assert_eq!(
+        formats(&first),
+        [Some("markdown"), Some("markdown"), None, None]
+    );
+    let reading = first.messages.last().expect("the changes");
+    assert_eq!(
+        (reading.author.as_str(), reading.text.as_str()),
+        ("Changes", "Reading the changes…")
+    );
+    // Told changed when they are in. (In the inbox, also when it was marked read, at once: read
+    // again until they are in.)
+    let until = Instant::now() + WAIT;
+    let thread = loop {
+        notices_until(&mut client, |n| told_changed(n, "inbox", "101"));
+        let thread = open(&mut client, "inbox", "101").expect("opened again");
+        if thread
+            .messages
+            .last()
+            .is_some_and(|m| m.text != "Reading the changes…")
+        {
+            break thread;
+        }
+        assert!(Instant::now() < until, "never in");
+    };
+    assert_eq!(
+        formats(&thread),
+        [Some("markdown"), Some("markdown"), None, Some("diff")],
+        "the changes last, as a diff: {:?}",
+        thread.messages.last()
+    );
+    let changes = thread.messages.last().expect("the changes");
+    assert_eq!(
+        changes.text,
+        world()["diffs"]["acme/app#128"].as_str().expect("a diff"),
+        "as gh printed it"
+    );
+    assert_eq!((changes.author.as_str(), changes.mine), ("Changes", false));
+    assert_eq!(
+        fixture.calls_with("diff")[0]["args"],
+        json!(["pr", "diff", "128", "-R", "acme/app", "--color", "never"])
+    );
+    // Opened again, or from the other view: as read, not read again; byte for byte.
+    assert_eq!(
+        serde_json::to_string(&open(&mut client, "inbox", "101").expect("again")).expect("json"),
+        serde_json::to_string(&thread).expect("json")
+    );
+    let mine = open(&mut client, "prs", "acme/app#128").expect("from my PRs");
+    assert_eq!(mine.messages.last().expect("one").text, changes.text);
+    assert_eq!(fixture.calls_with("diff").len(), 1, "read once");
+
+    // A new commit: read again.
+    let mut pushed = world();
+    pushed["pulls"]["acme/app#128"]["headRefOid"] = json!("abc124");
+    fixture.set_world(&pushed);
+    let again = open(&mut client, "prs", "acme/app#128").expect("opened");
+    assert_eq!(
+        again.messages.last().expect("one").text,
+        "Reading the changes…"
+    );
+    notices_until(&mut client, |n| told_changed(n, "prs", "acme/app#128"));
+    assert_eq!(fixture.calls_with("diff").len(), 2);
+
+    // Changes GitHub will not give: said once, the thread there all the same; then read again.
+    open(&mut client, "prs", "acme/app#130").expect("opened");
+    notices_until(&mut client, |n| told_changed(n, "prs", "acme/app#130"));
+    let thread = open(&mut client, "prs", "acme/app#130").expect("opened");
+    let last = thread.messages.last().expect("one");
+    assert_eq!(last.format, None);
+    assert!(
+        last.text
+            .starts_with("the changes could not be read: gh pr diff failed: ")
+            && last.text.contains("HTTP 406")
+            && !last.text.contains('\n'),
+        "{}",
+        last.text
+    );
+    assert_eq!(thread.messages[thread.messages.len() - 2].author, "Checks");
+    let next = open(&mut client, "prs", "acme/app#130").expect("opened");
+    assert_eq!(
+        next.messages.last().expect("one").text,
+        "Reading the changes…"
+    );
+    notices_until(&mut client, |n| told_changed(n, "prs", "acme/app#130"));
+
+    // An issue has no changes: none asked.
+    let before = fixture.calls_with("diff").len();
+    let issue = open(&mut client, "inbox", "103").expect("an issue");
+    assert!(issue.messages.iter().all(|m| m.author != "Changes"));
+    assert_eq!(fixture.calls_with("diff").len(), before);
+    client.shutdown();
+
+    // UnifyTerm 0.24 draws no diff: none read, none given.
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.24.0");
+    notices_until(&mut client, synced);
+    let thread = open(&mut client, "inbox", "101").expect("opened");
+    assert_eq!(thread.messages.len(), 3);
+    assert_eq!(fixture.calls_with("diff"), Vec::<Value>::new());
     client.shutdown();
 }

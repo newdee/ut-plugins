@@ -8,6 +8,7 @@ use chrono::{Local, TimeZone as _};
 use serde_json::{Value, json};
 use ut_plugin_kit::text::{one_line, plain_breaks};
 
+use crate::changes::Now;
 use crate::gh::{Target, check_mark, millis, without_comments};
 use crate::words::Words;
 
@@ -18,10 +19,105 @@ pub struct Said {
     pub author: String,
     pub time: i64,
     pub text: String,
-    /// `text` is Markdown (UnifyTerm 0.24 shows it so); else plain text.
-    pub markdown: bool,
+    pub format: Format,
 }
 
+/// How a message's text is written, as UnifyTerm reads its `format`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Plain,
+    /// UnifyTerm 0.24.
+    Markdown,
+    /// A unified diff, UnifyTerm 0.25.
+    Diff,
+}
+
+impl Format {
+    fn of(rich: bool) -> Self {
+        if rich { Self::Markdown } else { Self::Plain }
+    }
+}
+
+/// The most of a diff given in the thread: UnifyTerm draws a message's first 1 MB only (18.2), and
+/// a person reads a pull request this long on GitHub.
+const DIFF_MOST: usize = 512 * 1024;
+
+/// The messages of a pull request's changes (UnifyTerm 0.25), after the others (`time`, the
+/// latest of theirs): the diff gh read, as a diff, cut at a file's start to `DIFF_MOST` with a
+/// line saying where all of it is; that they are being read; or why they could not be.
+pub fn changes(now: &Now, target: &Target, time: i64, words: &Words) -> Vec<Said> {
+    let said = |id: &str, text: String, format: Format| Said {
+        id: id.to_owned(),
+        author: words.changes.to_owned(),
+        time,
+        text,
+        format,
+    };
+    let diff = match now {
+        Now::Reading => {
+            return vec![said(
+                "diff",
+                words.changes_reading.to_owned(),
+                Format::Plain,
+            )];
+        }
+        Now::Read(diff) if diff.trim().is_empty() => {
+            return vec![said("diff", words.no_changes.to_owned(), Format::Plain)];
+        }
+        Now::Read(diff) => diff,
+        Now::Failed(why) => {
+            return vec![said(
+                "diff",
+                format!("{}: {}", words.changes_unread, one_line(why)),
+                Format::Plain,
+            )];
+        }
+    };
+    let (kept, shown, all) = cut_diff(diff, DIFF_MOST);
+    let mut out = Vec::new();
+    if !kept.is_empty() {
+        out.push(said("diff", kept.to_owned(), Format::Diff));
+    }
+    if shown < all {
+        out.push(said(
+            "diff_cut",
+            format!(
+                "{shown} {} {all} {} {}/files",
+                words.of,
+                words.files_shown,
+                target.page()
+            ),
+            Format::Plain,
+        ));
+    }
+    out
+}
+
+/// `diff` cut to at most `most` bytes, at the start of a file's part (a line `diff --git `), so no
+/// file's part is cut: what is kept, how many files it holds, how many there are.
+fn cut_diff(diff: &str, most: usize) -> (&str, usize, usize) {
+    // Where each file's part starts (gh's diff starts with one).
+    let starts: Vec<usize> = diff
+        .match_indices("diff --git ")
+        .map(|(at, _)| at)
+        .filter(|&at| at == 0 || diff.as_bytes()[at - 1] == b'\n')
+        .collect();
+    let all = starts.len().max(1);
+    if diff.len() <= most {
+        return (diff, all, all);
+    }
+    // Each file's part ends where the next starts, the last at the end: the ends by `most` kept.
+    let end = starts
+        .iter()
+        .skip(1)
+        .copied()
+        .chain(std::iter::once(diff.len()))
+        .take_while(|&end| end <= most)
+        .last()
+        .unwrap_or(0);
+    let shown = starts.iter().filter(|&&at| at < end).count();
+    (&diff[..end], shown, all)
+}
 fn login(value: &Value) -> String {
     value
         .pointer("/author/login")
@@ -87,7 +183,7 @@ pub fn messages(data: &Value, target: &Target, words: &Words, rich: bool) -> Vec
         author: login(data),
         time: millis(data.get("createdAt")),
         text: head,
-        markdown: rich,
+        format: Format::of(rich),
     }];
     let mut later: Vec<Said> = Vec::new();
     for (index, comment) in data
@@ -102,7 +198,7 @@ pub fn messages(data: &Value, target: &Target, words: &Words, rich: bool) -> Vec
             author: login(comment),
             time: millis(comment.get("createdAt")),
             text: without_comments(&text_of(comment, "body")),
-            markdown: rich,
+            format: Format::of(rich),
         });
     }
     for (index, review) in data
@@ -136,7 +232,7 @@ pub fn messages(data: &Value, target: &Target, words: &Words, rich: bool) -> Vec
                 (false, true) => format!("[{word}]"),
                 (false, false) => format!("[{word}]\n{body}"),
             },
-            markdown: rich,
+            format: Format::of(rich),
         });
     }
     later.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.id.cmp(&b.id)));
@@ -183,7 +279,7 @@ fn checks(data: &Value, said: &[Said], words: &Words) -> Said {
             } else {
                 lines.join("\n")
             },
-            markdown: false,
+            format: Format::Plain,
         }
     }
 }
@@ -196,13 +292,18 @@ pub fn thread(
     me: Option<&str>,
     words: &Words,
     rich: bool,
+    changes_now: Option<&Now>,
 ) -> Value {
-    let said = messages(data, target, words, rich);
+    let mut said = messages(data, target, words, rich);
     let mut people: Vec<String> = Vec::new();
     for message in &said {
         if message.id != "checks" && !people.contains(&message.author) {
             people.push(message.author.clone());
         }
+    }
+    if let Some(now) = changes_now {
+        let time = said.iter().map(|message| message.time).max().unwrap_or(0);
+        said.extend(changes(now, target, time, words));
     }
     let title = format!(
         "#{} {}",
@@ -223,8 +324,10 @@ pub fn thread(
                 "time": message.time,
                 "text": message.text,
             });
-            if message.markdown {
-                shown["format"] = json!("markdown");
+            match message.format {
+                Format::Plain => {}
+                Format::Markdown => shown["format"] = json!("markdown"),
+                Format::Diff => shown["format"] = json!("diff"),
             }
             shown
         }).collect::<Vec<_>>(),
@@ -319,6 +422,7 @@ mod tests {
             Some("wang"),
             Words::of(false),
             false,
+            None,
         );
         assert_eq!(shown["title"], "#12 Fix paths");
         assert_eq!(shown["people"], json!(["lin", "zhao", "wang"]));
@@ -340,6 +444,7 @@ mod tests {
             Some("wang"),
             Words::of(false),
             true,
+            None,
         );
         let messages = rich["messages"].as_array().expect("messages");
         let formats: Vec<Option<&str>> = messages
@@ -375,6 +480,144 @@ mod tests {
         assert!(
             text.contains("] x [2026-01-01 00:00] admin::"),
             "the name on its line"
+        );
+    }
+
+    /// A file's part of a diff, `lines` lines changed.
+    fn part(name: &str, lines: usize) -> String {
+        let mut part = format!(
+            "diff --git a/{name} b/{name}\nindex 1..2 100644\n--- a/{name}\n+++ b/{name}\n@@ -1,{lines} +1,{lines} @@\n"
+        );
+        for line in 0..lines {
+            // A line that holds the words of a file's start, not at its start: no file.
+            let _ = write!(
+                part,
+                "-old {line} diff --git x\n+diff --git a/{line} b/{line}\n"
+            );
+        }
+        part
+    }
+
+    #[test]
+    fn a_long_diff_is_cut_where_a_file_starts() {
+        let (a, b, c) = (part("a.rs", 2), part("b.rs", 3), part("c.rs", 1));
+        let diff = format!("{a}{b}{c}");
+        assert_eq!(
+            cut_diff(&diff, diff.len()),
+            (diff.as_str(), 3, 3),
+            "short enough: whole"
+        );
+        assert_eq!(
+            cut_diff(&diff, diff.len() - 1),
+            (&diff[..a.len() + b.len()], 2, 3)
+        );
+        assert_eq!(
+            cut_diff(&diff, a.len() + b.len()),
+            (&diff[..a.len() + b.len()], 2, 3),
+            "to the byte"
+        );
+        assert_eq!(
+            cut_diff(&diff, a.len() + b.len() - 1),
+            (&diff[..a.len()], 1, 3)
+        );
+        assert_eq!(
+            cut_diff(&diff, a.len() - 1),
+            ("", 0, 3),
+            "the first file too long: none"
+        );
+        let crlf = diff.replace('\n', "\r\n");
+        let first = part("a.rs", 2).replace('\n', "\r\n").len();
+        assert_eq!(
+            cut_diff(&crlf, first + 1),
+            (&crlf[..first], 1, 3),
+            "lines ended by CR LF too"
+        );
+        assert_eq!(cut_diff("", 10), ("", 1, 1));
+        assert_eq!(cut_diff("no diff at all", 3), ("", 0, 1));
+    }
+
+    #[test]
+    fn a_pull_request_s_changes_are_a_diff_after_the_rest() {
+        let target = Target::named("o/r#12", true).expect("named");
+        let words = Words::of(false);
+        let diff = part("a.rs", 1);
+        let shown = thread(
+            "o/r#12",
+            &pr(),
+            &target,
+            Some("wang"),
+            words,
+            true,
+            Some(&Now::Read(diff.clone())),
+        );
+        let messages = shown["messages"].as_array().expect("messages");
+        let last = messages.last().expect("one");
+        assert_eq!(
+            (&last["id"], &last["author"], &last["format"], &last["text"]),
+            (
+                &json!("diff"),
+                &json!("Changes"),
+                &json!("diff"),
+                &json!(diff)
+            ),
+            "the diff as gh gave it"
+        );
+        assert_eq!(
+            last["time"],
+            messages[messages.len() - 2]["time"],
+            "as the latest before it"
+        );
+        assert_eq!(last["mine"], false);
+        assert_eq!(
+            shown["people"],
+            json!(["lin", "zhao", "wang"]),
+            "not a person"
+        );
+
+        let one = |now: Now| {
+            let said = changes(&now, &target, 5, words);
+            said.iter()
+                .map(|s| (s.id.clone(), s.format, s.text.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            one(Now::Read(" \n".into())),
+            [("diff".into(), Format::Plain, "no changes".into())]
+        );
+        assert_eq!(
+            one(Now::Reading),
+            [("diff".into(), Format::Plain, "Reading the changes…".into())]
+        );
+        assert_eq!(
+            one(Now::Failed(
+                "gh pr diff failed: HTTP 406: too\nlarge".into()
+            )),
+            [(
+                "diff".into(),
+                Format::Plain,
+                "the changes could not be read: gh pr diff failed: HTTP 406: too large".into()
+            )]
+        );
+        let long: String = (0..400).map(|n| part(&format!("f{n}.rs"), 400)).collect();
+        assert!(long.len() > DIFF_MOST);
+        let said = one(Now::Read(long.clone()));
+        assert_eq!(said.len(), 2);
+        assert_eq!(said[0].1, Format::Diff);
+        assert!(
+            said[0].2.len() <= DIFF_MOST
+                && long.starts_with(&said[0].2)
+                && said[0].2.ends_with('\n')
+        );
+        let shown = said[0].2.matches("\ndiff --git a/f").count() + 1;
+        assert_eq!(
+            said[1],
+            (
+                "diff_cut".into(),
+                Format::Plain,
+                format!(
+                    "{shown} of 400 files' changes are here (the rest is too long); all of them at https://github.com/o/r/pull/12/files"
+                )
+            )
         );
     }
 
