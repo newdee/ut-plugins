@@ -60,3 +60,9 @@ Shannon's methods used: simplify (one stream, not a replay plus a live command);
 - The workspace on Windows: 271 passed, 0 failed, 7 ignored. The private scan of the branch's diff from main: 0 hits.
 
 Accepted: three clean rounds in a row (the mechanism, reproducibility, edges).
+
+## Released
+
+- Tag `docker-v0.6.0` (annotated) on 167e154 after CI on main succeeded (run 47471667492, conclusion success). The release run 47472069399: success.
+- The release: 5 assets (4 programs and `SHA256SUMS.txt`), each program's hash as `SHA256SUMS.txt` says (0 mismatches); its notes are `docker/docs/release-0.6.0.md`. The bot's `plugins.json` commit (a7b85c6): docker 0.6.0, its 4 hashes as `SHA256SUMS.txt` says.
+- The released Windows program: `ut plugin check` (UnifyTerm 0.26.0) docker 0.6.0, hello 28 ms. The released macOS arm64 program on the Mac: hash as `SHA256SUMS.txt`, answers the initialize as 0.26 (the timeline in its actions' views). The Mac's temporary folder removed, its pane closed.
