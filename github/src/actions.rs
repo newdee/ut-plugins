@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ut_plugin_kit::rpc::Peer;
+use ut_plugin_kit::rpc::{ASKED_WITHIN, Peer};
 use ut_plugin_kit::text::one_line;
 
 use crate::gh::{Gh, Target};
@@ -35,8 +35,9 @@ pub const REFRESH: u64 = 15;
 /// run again).
 const FRESH_RUNNING: Duration = Duration::from_secs(10);
 const FRESH_DONE: Duration = Duration::from_secs(60);
-/// How long the first read of a pull request is waited for (UnifyTerm waits 8 s for an answer).
-const FIRST_WAIT: Duration = Duration::from_secs(6);
+/// How long the first read of a pull request is waited for: as long as any answer may take
+/// (UnifyTerm waits 10 s; the plugin gives up before that).
+const FIRST_WAIT: Duration = ASKED_WITHIN;
 /// How long a read in the background may take, each call.
 const READ_WITHIN: Duration = Duration::from_secs(30);
 /// The pull requests whose reads are kept, and the ended runs whose jobs are kept.

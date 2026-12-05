@@ -6,7 +6,7 @@ The GitHub plugin for [UnifyTerm](https://github.com/newdee/unifyterm): a pull r
 - **States:** queued and skipped faint, success green, cancelled yellow, running blue, failure red. A run's row shows its jobs' most pressing state at each moment. A run that was run again says so: `CI (attempt 2)`.
 - **A job's wait for a runner shows** as queued before its run (from GitHub's `created_at` to its `started_at`). A job cancelled while it waited shows its whole wait, then the cancel.
 - **`w` opens the page** of the run, the job, or the job at that step. `R` reads the runs again.
-- **It does not make you wait.** A read takes three gh calls in a row (5.6 seconds on a real pull request here). The first read is waited for up to 6 seconds; a slower one says "Reading this pull request's Actions…" and fills in by itself. What was read is answered at once and read again in the background (every 10 seconds while a run has not ended, 60 once all have); an ended run's jobs are read once.
+- **It does not make you wait.** A read takes three gh calls in a row (5.6 to 7.7 seconds on a real pull request here). The first read is waited for up to 8 seconds; a slower one says "Reading this pull request's Actions…" and fills in by itself. What was read is answered at once and read again in the background (every 10 seconds while a run has not ended, 60 once all have); an ended run's jobs are read once.
 
 ## Changed (UnifyTerm 0.26 or later)
 

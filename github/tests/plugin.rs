@@ -1594,7 +1594,10 @@ fn no_runs_a_failed_read_and_a_slow_one_are_said() {
     let fixture = Fixture::new(&actions_world());
     let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
     notices_until(&mut client, synced);
+    // Slow but within the wait (two calls of 3 s, 8 s waited): answered, not said to be reading.
+    std::fs::write(fixture.gh().join("slow"), "3000").expect("slow");
     let none = spans(&mut client, Some("acme/app#128")).expect_err("no runs");
+    std::fs::remove_file(fixture.gh().join("slow")).expect("fast again");
     assert!(
         format!("{none:#}").contains("No Actions runs on this pull request's newest commit"),
         "{none:#}"
@@ -1609,8 +1612,8 @@ fn no_runs_a_failed_read_and_a_slow_one_are_said() {
         format!("{item:#}").contains("this is not a pull request"),
         "{item:#}"
     );
-    // Slower than waited (three calls of 2.5 s): said to be reading, told when in.
-    std::fs::write(fixture.gh().join("slow"), "2500").expect("slow");
+    // Slower than waited (three calls of 3 s, 8 s waited): said to be reading, told when in.
+    std::fs::write(fixture.gh().join("slow"), "3000").expect("slow");
     let reading = spans(&mut client, Some("acme/app#130")).expect_err("reading");
     assert!(
         format!("{reading:#}").contains("Reading this pull request's Actions…"),

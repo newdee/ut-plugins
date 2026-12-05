@@ -98,8 +98,8 @@ opened they are asked again. gh sets off any terminal codes in them.
 The Actions timeline (UnifyTerm 0.26) takes three calls in a row: `gh pr view --json headRefOid`,
 then `gh api repos/<repo>/actions/runs?head_sha=<commit>`, then each run's jobs with their steps
 (`gh api repos/<repo>/actions/runs/<id>/jobs`, the run's latest attempt) at once. Each took 1.8 to
-2.2 seconds here; the whole read 5.6. The first read of a pull request is waited for up to 6
-seconds; a slower one says "Reading this pull request's Actions…", and UnifyTerm is told to read the
+2.2 seconds here; the whole read 5.6 to 7.7. The first read of a pull request is waited for up to 8
+seconds (UnifyTerm waits 10); a slower one says "Reading this pull request's Actions…", and UnifyTerm is told to read the
 timeline again when it is in. What was read is kept (the 16 pull requests opened last) and
 answered at once; it is read again in the background when it is older than 10 seconds (60 when every
 run has ended), and UnifyTerm is told only when it changed. An ended run's jobs are read once. A
