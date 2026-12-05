@@ -65,6 +65,11 @@ pub struct Words {
     pub mark_started: &'static str,
     pub mark_stopped: &'static str,
     pub mark_restarted: &'static str,
+    // The timeline (UnifyTerm 0.26).
+    /// Its title.
+    pub timeline: &'static str,
+    /// A container that ended by itself with an error, or out of memory.
+    pub failed: &'static str,
 }
 
 const ZH: Words = Words {
@@ -124,6 +129,8 @@ const ZH: Words = Words {
     mark_started: "启动",
     mark_stopped: "停止",
     mark_restarted: "重启",
+    timeline: "最近一小时",
+    failed: "异常退出",
 };
 
 const EN: Words = Words {
@@ -183,6 +190,8 @@ const EN: Words = Words {
     mark_started: "started",
     mark_stopped: "stopped",
     mark_restarted: "restarted",
+    timeline: "Last hour",
+    failed: "failed",
 };
 
 impl Words {

@@ -3,7 +3,8 @@
 //! a shell in a container in a tab of its own, and restart, stop and start of the containers
 //! marked (each asked first). It needs UnifyTerm 0.15 (tables, logs, tabs); with UnifyTerm 0.16
 //! the containers' CPU and memory are charts too; with UnifyTerm 0.25 each Compose project is a row
-//! with its containers under it, under a line of the containers' numbers.
+//! with its containers under it, under a line of the containers' numbers; with UnifyTerm 0.26 a
+//! timeline draws each container's last hour, from the engine's events.
 //!
 //! It does all its work through the docker command, in its own context. The containers are read
 //! every few seconds in the background; their CPU and memory come from `docker stats` left
@@ -11,6 +12,7 @@
 
 mod charts;
 mod engine;
+mod timeline;
 mod tools;
 mod words;
 
@@ -30,6 +32,7 @@ use ut_plugin_kit::text::one_line;
 
 use crate::charts::Charts;
 use crate::engine::{Container, Docker, Usage};
+use crate::timeline::Timeline;
 use crate::words::Words;
 
 pub const CONTAINERS: &str = "containers";
@@ -81,6 +84,10 @@ pub struct Plugin {
     /// The hello: what UnifyTerm draws is asked of its version.
     hello: Hello,
     charts: Mutex<Charts>,
+    /// The containers' states of the last hour (0.26), from the engine's events.
+    timeline: Mutex<Timeline>,
+    /// What ends `docker events`, left running by the rounds (0.26).
+    events_feed: Mutex<Option<Stopper>>,
 }
 
 impl Plugin {
@@ -112,6 +119,8 @@ impl Plugin {
             usage_feed: Mutex::new(None),
             hello: hello.clone(),
             charts: Mutex::new(Charts::default()),
+            timeline: Mutex::new(Timeline::default()),
+            events_feed: Mutex::new(None),
         }
     }
 
@@ -140,6 +149,11 @@ impl Plugin {
 
     fn charts(&self) -> MutexGuard<'_, Charts> {
         self.charts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Taken after [`Self::state`] where both are held.
+    fn timeline(&self) -> MutexGuard<'_, Timeline> {
+        self.timeline.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn docker(&self) -> Result<&Docker> {
@@ -223,9 +237,77 @@ impl Plugin {
             }
         }
         if self.ruled() {
-            rule_manifest(&mut manifest, words);
+            rule_manifest(&mut manifest, words, self.timeline_view());
         }
         manifest
+    }
+
+    /// The timeline's view (0.26): every container first (one that ended is what a timeline is
+    /// looked at for), then the running ones, the stopped ones, each Compose project's.
+    fn timeline_view(&self) -> Value {
+        let words = self.words;
+        let mut filters: Vec<String> = [words.filters[1], words.filters[0], words.filters[2]]
+            .map(str::to_owned)
+            .into();
+        filters.extend(self.projects.iter().cloned());
+        json!({"id": timeline::VIEW, "kind": "timeline", "title": words.timeline,
+               "filters": filters, "refresh": self.refresh,
+               "components": [{"type": "timeline", "states": timeline::RULE}]})
+    }
+
+    /// `spans/list` (0.26): each container's states of the last hour, of those the filter keeps.
+    fn spans(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if !self.ruled() || view != timeline::VIEW {
+            bail!("no timeline {view:?}");
+        }
+        self.fresh().ok();
+        let state = self.state();
+        if let (Some(failed), true) = (&state.failed, state.containers.is_empty()) {
+            bail!("{}: {failed}", self.words.cannot_reach);
+        }
+        let words = self.words;
+        let filter = params.get("filter").and_then(Value::as_str);
+        let keep = |running: bool, project: Option<&str>| match filter {
+            None => true,
+            Some(name) if name == words.filters[1] => true,
+            Some(name) if name == words.filters[0] => running,
+            Some(name) if name == words.filters[2] => !running,
+            Some(name) => project == Some(name),
+        };
+        let rows =
+            self.timeline()
+                .rows(&state.containers, now_millis(), words, keep, project_row_id);
+        Ok(json!({ "rows": rows }))
+    }
+
+    /// Takes the engine's events into the timeline as they come, and tells the timeline's view
+    /// when a row changed: after a quiet moment, or each second while they keep coming.
+    fn take_events(&self, following: &Following, ended: &AtomicBool) {
+        let mut changed = false;
+        let mut told = Instant::now();
+        loop {
+            let got = following.lines.recv_timeout(GATHER);
+            let over = matches!(
+                got,
+                Ok(Printed::Ended(_)) | Err(RecvTimeoutError::Disconnected)
+            );
+            let quiet = matches!(got, Err(RecvTimeoutError::Timeout));
+            if let Ok(Printed::Out(line)) = &got
+                && let Some(event) = timeline::event(line)
+            {
+                changed |= self.timeline().take(&event);
+            }
+            if changed && (quiet || over || told.elapsed() >= Duration::from_secs(1)) {
+                changed = false;
+                told = Instant::now();
+                self.peer.changed(timeline::VIEW, None);
+            }
+            if over {
+                ended.store(true, Ordering::Relaxed);
+                return;
+            }
+        }
     }
 
     /// The state word of a container, its tag color, and its row's tone.
@@ -554,7 +636,8 @@ impl Plugin {
                 self.wake();
                 Ok(json!({"note": words.refreshing}))
             }
-            "logs" => {
+            // The timeline's (0.26): `l` moves its cursor of time there.
+            "logs" | "timeline_logs" => {
                 let container = self.container(rpc::text(params, "item")?)?;
                 Ok(json!({"open": {"view": LOGS, "item": container.id}}))
             }
@@ -809,6 +892,8 @@ impl Plugin {
         self.peer.status(self.words.reading, "waiting");
         // `docker stats` left running, and whether it has ended (to start it again).
         let mut usage_feed: Option<(Stopper, Arc<AtomicBool>)> = None;
+        // `docker events` left running (0.26), and whether it has ended.
+        let mut events_feed: Option<(Stopper, Arc<AtomicBool>)> = None;
         loop {
             let read = self.read_now(Duration::from_secs(20));
             match &read {
@@ -845,6 +930,9 @@ impl Plugin {
                             std::thread::spawn(move || plugin.take_usage(&following, &gone));
                         }
                     }
+                    if self.ruled() {
+                        self.keep_events(&mut events_feed);
+                    }
                 }
                 Err(error) => {
                     self.peer
@@ -860,6 +948,44 @@ impl Plugin {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             while woken.try_recv().is_ok() {}
+        }
+    }
+
+    /// After a read (0.26): the timeline put right by it and let go of what is older than the
+    /// hour, and `docker events` started again when it is not running, from the newest event
+    /// taken.
+    fn keep_events(self: &Arc<Self>, feed: &mut Option<(Stopper, Arc<AtomicBool>)>) {
+        let now = now_millis();
+        let changed = {
+            let state = self.state();
+            let mut timeline = self.timeline();
+            let changed = timeline.reconcile(&state.containers, now);
+            timeline.forget_old(now);
+            changed
+        };
+        if changed {
+            self.peer.changed(timeline::VIEW, None);
+        }
+        let ended = feed
+            .as_ref()
+            .is_none_or(|(_, ended)| ended.load(Ordering::Relaxed));
+        if !ended {
+            return;
+        }
+        if let Some((old, _)) = feed.take() {
+            old.stop();
+        }
+        let since = self.timeline().since();
+        let Ok(docker) = self.docker() else { return };
+        if let Ok(following) = docker.events(&since) {
+            let gone = Arc::new(AtomicBool::new(false));
+            *feed = Some((following.stopper(), Arc::clone(&gone)));
+            *self
+                .events_feed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(following.stopper());
+            let plugin = Arc::clone(self);
+            std::thread::spawn(move || plugin.take_events(&following, &gone));
         }
     }
 
@@ -1059,9 +1185,12 @@ fn stats_of(state: &State, project: Option<&str>, words: &Words, ruled: bool) ->
 }
 
 /// The manifest for UnifyTerm 0.26: the rules; a container's CPU by the rule of rows, a last
-/// minute of it beside, and its CPU charts so; the logs' volume over them.
-fn rule_manifest(manifest: &mut Value, words: &Words) {
+/// minute of it beside, and its CPU charts so, as high as their lines (a full core of 32 was 3 %
+/// of a chart up to 1); the logs' volume over them; the timeline of the last hour, where the
+/// actions on a container are too (its logs by `v`: `l` moves the cursor of time there).
+fn rule_manifest(manifest: &mut Value, words: &Words, timeline_view: Value) {
     manifest["rules"] = rules::of(&[rules::CPU, rules::ROW_CPU]);
+    manifest["rules"][timeline::RULE] = timeline::rule(words);
     let columns = &mut manifest["views"][0]["columns"];
     columns[3]["rule"] = json!(rules::ROW_CPU);
     if let Some(columns) = columns.as_array_mut() {
@@ -1077,8 +1206,37 @@ fn rule_manifest(manifest: &mut Value, words: &Words) {
             view["components"] = json!([{"type": "log", "volume": true}]);
         } else if [CONTAINERS, charts::CPU].contains(&id) && view.get("chart").is_some() {
             // Each line a container's.
-            view["chart"]["y"]["rule"] = json!(rules::ROW_CPU);
+            let y = &mut view["chart"]["y"];
+            y["rule"] = json!(rules::ROW_CPU);
+            if let Some(y) = y.as_object_mut() {
+                y.remove("max");
+            }
         }
+    }
+    if let Some(views) = manifest["views"].as_array_mut() {
+        views.push(timeline_view);
+    }
+    let on_a_container = [
+        "exec",
+        "restart",
+        "stop",
+        "start",
+        "refresh",
+        "cpu_chart",
+        "memory_chart",
+    ];
+    if let Some(actions) = manifest["actions"].as_array_mut() {
+        for action in actions.iter_mut() {
+            if on_a_container.contains(&action["id"].as_str().unwrap_or_default())
+                && let Some(views) = action["views"].as_array_mut()
+            {
+                views.push(json!(timeline::VIEW));
+            }
+        }
+        actions.push(
+            json!({"id": "timeline_logs", "title": words.open_logs, "key": "v",
+                            "on": "item", "views": [timeline::VIEW]}),
+        );
     }
 }
 
@@ -1107,6 +1265,8 @@ impl rpc::Plugin for Shared {
             "log/close" => Ok(plugin.close_log(params)?),
             "series/list" => Ok(plugin.series(params)?),
             "stats/get" => Ok(plugin.stats(params)?),
+            // UnifyTerm 0.26's: to an older one it is no method, as before.
+            "spans/list" if plugin.ruled() => Ok(plugin.spans(params)?),
             "tool/call" => Ok(tools::call(plugin, params)),
             other => Err(Refusal::no_method(other)),
         }
@@ -1126,6 +1286,15 @@ impl rpc::Plugin for Shared {
         if let Some(feed) = self
             .0
             .usage_feed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            feed.stop();
+        }
+        if let Some(feed) = self
+            .0
+            .events_feed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()

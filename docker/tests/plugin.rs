@@ -1,6 +1,7 @@
-//! The plugin as UnifyTerm 0.15 and 0.16 run it: started and spoken to by UnifyTerm's own client
-//! (`unifyterm-plugin` v0.25.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
+//! The plugin as UnifyTerm 0.15 to 0.26 run it: started and spoken to by UnifyTerm's own client
+//! (`unifyterm-plugin` v0.26.0), with a pretend docker (`examples/fake_docker.rs`) behind it.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -11,10 +12,12 @@ use unifyterm_plugin::manifest::{ChartKind, ColumnKind, Opened, Place, ViewKind,
 use unifyterm_plugin::types::{
     ActionDone, ActionRunParams, Color, HostInfo, InitializeParams, ItemsListParams, Level,
     LogCloseParams, LogLine, LogOpenParams, Row, RowGetParams, RowTone, SeriesList,
-    SeriesListParams, StartedFor, Stat, StatsGetParams, Tone, ToolCallParams,
+    SeriesListParams, SpanRow, SpansListParams, StartedFor, Stat, StatsGetParams, Tone,
+    ToolCallParams,
 };
 use unifyterm_plugin::wire::{
-    CallTool, CloseLog, GetRow, GetStats, ListRows, ListSeries, Notice, OpenLog, RunAction,
+    CallTool, CloseLog, GetRow, GetStats, ListRows, ListSeries, ListSpans, Notice, OpenLog,
+    RunAction,
 };
 
 const WAIT: Duration = Duration::from_secs(15);
@@ -1584,8 +1587,9 @@ fn odd_answers_empty_engines_long_lines_and_many_lines() {
     client.shutdown();
 }
 
-/// The real engine the docker command reaches now, read only: the table, each container's
-/// details, a container's log opened and closed, the tools. Nothing is started, stopped or
+/// The real engine the docker command reaches now, read only, as UnifyTerm 0.26: the table, each
+/// container's details, the timeline of the last hour, a container's log opened and closed, the
+/// tools. Nothing is started, stopped or
 /// restarted.
 #[test]
 #[ignore = "reads the real Docker engine of the current docker context; changes nothing"]
@@ -1596,7 +1600,7 @@ fn live_read_only() {
         protocol: unifyterm_plugin::PROTOCOL,
         host: HostInfo {
             name: "UnifyTerm".into(),
-            version: "0.16.0".into(),
+            version: "0.26.0".into(),
             os: std::env::consts::OS.into(),
         },
         data_dir: folder.path().join("data"),
@@ -1634,6 +1638,15 @@ fn live_read_only() {
                 .sum::<usize>(),
             list.marks.len()
         );
+    }
+    // The events the engine kept come at once; a moment for them to be taken.
+    std::thread::sleep(Duration::from_secs(2));
+    let began = Instant::now();
+    let timeline = spans(&mut client, None).expect("the timeline");
+    eprintln!("timeline in {:?}: {} rows", began.elapsed(), timeline.len());
+    for line in timeline_text(&timeline, now_millis()) {
+        let shown: String = line.chars().take(160).collect();
+        eprintln!("  {shown}");
     }
     for row in &all {
         let cells: Vec<String> = ["state", "cpu", "memory", "ports", "started"]
@@ -1808,8 +1821,8 @@ fn docker_stats_with_nothing_running_ends_with_it_too() {
     );
 }
 
-/// Each chart's view and the rule of its y.
-fn chart_rules(client: &Client) -> Vec<(String, Option<String>)> {
+/// Each chart's view, the rule of its y, and its top.
+fn chart_rules(client: &Client) -> Vec<(String, Option<String>, Option<f64>)> {
     client
         .manifest
         .views
@@ -1817,11 +1830,12 @@ fn chart_rules(client: &Client) -> Vec<(String, Option<String>)> {
         .filter_map(|view| {
             view.chart
                 .as_ref()
-                .map(|chart| (view.id.clone(), chart.y.rule.clone()))
+                .map(|chart| (view.id.clone(), chart.y.rule.clone(), chart.y.max))
         })
         .collect()
 }
 #[test]
+#[allow(clippy::too_many_lines)]
 fn unifyterm_0_26_colors_the_cpu_by_rules_with_a_last_minute_and_the_logs_volume() {
     let fixture = Fixture::new(&world());
     let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
@@ -1837,7 +1851,10 @@ fn unifyterm_0_26_colors_the_cpu_by_rules_with_a_last_minute_and_the_logs_volume
 
     // The rules: the machine's CPU (the containers added up), a row's CPU red from 10 %.
     let rules = &client.manifest.rules;
-    assert_eq!(rules.keys().collect::<Vec<_>>(), ["cpu", "row_cpu"]);
+    assert_eq!(
+        rules.keys().collect::<Vec<_>>(),
+        ["container_state", "cpu", "row_cpu"]
+    );
     let row_cpu: Vec<(f64, Value)> = rules["row_cpu"]
         .steps
         .iter()
@@ -1868,14 +1885,14 @@ fn unifyterm_0_26_colors_the_cpu_by_rules_with_a_last_minute_and_the_logs_volume
         ]
     );
     assert_eq!(columns[4].kind, ColumnKind::Trend);
-    // Each CPU chart's lines are containers'; memory none.
+    // Each CPU chart's lines are containers', as high as they go; memory none.
     let row_cpu = Some("row_cpu".to_owned());
     assert_eq!(
         chart_rules(&client),
         [
-            ("containers".to_owned(), row_cpu.clone()),
-            ("cpu".to_owned(), row_cpu),
-            ("memory".to_owned(), None)
+            ("containers".to_owned(), row_cpu.clone(), None),
+            ("cpu".to_owned(), row_cpu, None),
+            ("memory".to_owned(), None, None)
         ]
     );
     let logs = client
@@ -1942,9 +1959,15 @@ fn unifyterm_0_25_is_given_nothing_of_0_26() {
     assert!(!raw.to_string().contains("\"rule\""));
     assert!(!raw.to_string().contains("trend"));
     assert!(!raw.to_string().contains("volume"));
+    assert!(!raw.to_string().contains("timeline"));
     let mut client = fixture.start_as(StartedFor::Window, "0.25.0");
     let rows = rows_with_usage(&mut client);
     assert!(rows.iter().all(|row| !row.cells.contains_key("trend")));
+    assert!(
+        fixture.calls_with("events").is_empty(),
+        "no docker events for an older UnifyTerm"
+    );
+    assert!(spans(&mut client, None).is_err(), "nor a timeline");
     let numbers = stats(&mut client, Some("All")).expect("the numbers");
     assert!(
         numbers
@@ -1952,4 +1975,297 @@ fn unifyterm_0_25_is_given_nothing_of_0_26() {
             .all(|stat| stat.rule.is_none() && !stat.trend)
     );
     client.shutdown();
+}
+
+const OLD_JOB: &str = "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5";
+const MINUTE: i64 = 60_000;
+
+fn now_millis() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_millis(),
+    )
+    .expect("in range")
+}
+
+/// An event of the engine `ago` milliseconds before `now`, as `docker events --format
+/// "{{json .}}"` writes it.
+fn docker_event(now: i64, ago: i64, id: &str, action: &str, attributes: &Value) -> Value {
+    let at = now - ago;
+    json!({"Type": "container", "Action": action, "Actor": {"ID": id, "Attributes": attributes},
+           "scope": "local", "time": at / 1000, "timeNano": at * 1_000_000})
+}
+
+/// The world, with the engine's events of the last hour: the first it kept (an image's) 50
+/// minutes ago; old-job made, run and removed; the worker started and failed; the api unhealthy a
+/// while. grafana and the db: no event (running all the hour, the db unhealthy).
+fn timeline_world(now: i64) -> Value {
+    let mut world = world();
+    let shop = |name: &str| json!({"name": name, "com.docker.compose.project": "shop"});
+    let pulled = now - 50 * MINUTE;
+    world["events"] = json!([
+        {"Type": "image", "Action": "pull", "Actor": {"ID": "busybox:1.36", "Attributes": {}},
+         "scope": "local", "time": pulled / 1000, "timeNano": pulled * 1_000_000},
+        docker_event(now, 40 * MINUTE, OLD_JOB, "create", &json!({"name": "old-job"})),
+        docker_event(now, 40 * MINUTE - 1, OLD_JOB, "start", &json!({"name": "old-job"})),
+        docker_event(now, 35 * MINUTE, OLD_JOB, "die", &json!({"name": "old-job", "exitCode": "0"})),
+        docker_event(now, 34 * MINUTE, OLD_JOB, "destroy", &json!({"name": "old-job"})),
+        docker_event(now, 30 * MINUTE, WORKER, "start", &shop("shop-worker-1")),
+        docker_event(now, 20 * MINUTE, WORKER, "die",
+                     &json!({"name": "shop-worker-1", "com.docker.compose.project": "shop",
+                             "exitCode": "1"})),
+        docker_event(now, 10 * MINUTE, API, "health_status: unhealthy", &shop("shop-api-1")),
+        docker_event(now, 5 * MINUTE, API, "health_status: healthy", &shop("shop-api-1")),
+    ]);
+    world
+}
+
+fn spans(client: &mut Client, filter: Option<&str>) -> anyhow::Result<Vec<SpanRow>> {
+    client
+        .call::<ListSpans>(&SpansListParams {
+            view: "timeline".into(),
+            filter: filter.map(str::to_owned),
+            item: None,
+        })
+        .map(|list| list.rows)
+}
+
+/// Each row as `label <parent>: state start-end …`, the times in minutes before `now`.
+fn timeline_text(rows: &[SpanRow], now: i64) -> Vec<String> {
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let ago = |at: i64| ((now - at) as f64 / MINUTE as f64).round() as i64;
+    rows.iter()
+        .map(|row| {
+            let mut text = row.label.clone();
+            if let Some(parent) = &row.parent {
+                let _ = write!(text, " <{parent}>");
+            }
+            text.push(':');
+            for segment in &row.segments {
+                let end = segment
+                    .end
+                    .map_or_else(|| "…".to_owned(), |end| ago(end).to_string());
+                let _ = write!(text, " {} {}-{end}", segment.state, ago(segment.start));
+            }
+            text
+        })
+        .collect()
+}
+
+/// The timeline once the events up to old-job's removal have been taken.
+fn spans_with_events(client: &mut Client, filter: Option<&str>) -> Vec<SpanRow> {
+    let until = Instant::now() + WAIT;
+    loop {
+        let rows = spans(client, filter).expect("the timeline");
+        if rows.iter().any(|row| row.label == "old-job") {
+            return rows;
+        }
+        assert!(Instant::now() < until, "no events in time: {rows:?}");
+        client.notices(Duration::from_millis(100));
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_26_draws_each_container_s_last_hour_as_a_timeline() {
+    let now = now_millis();
+    let fixture = Fixture::new(&timeline_world(now));
+    let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
+
+    // The view: alone in the whole view, colored by the states' rule; every container first.
+    let view = client
+        .manifest
+        .views
+        .iter()
+        .find(|view| view.id == "timeline")
+        .expect("the timeline");
+    assert_eq!(view.kind, ViewKind::Timeline);
+    assert_eq!(view.place, Place::Main);
+    assert_eq!(view.timeline_states(), Some("container_state"));
+    assert_eq!(view.filters, ["All", "Running", "Stopped"]);
+    let states: Vec<(String, Value)> = client.manifest.rules["container_state"]
+        .states
+        .iter()
+        .map(|state| {
+            (
+                state.state.clone(),
+                serde_json::to_value(state.color).expect("a color"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("created".to_owned(), json!("faint")),
+            ("exited".to_owned(), json!("faint")),
+            ("running".to_owned(), json!("green")),
+            ("paused".to_owned(), json!("blue")),
+            ("unhealthy".to_owned(), json!("red")),
+            ("failed".to_owned(), json!("red"))
+        ]
+    );
+    // The actions on a container there too; its logs by v (l moves the cursor of time).
+    let on_timeline: Vec<(&str, Option<&str>)> = client
+        .manifest
+        .actions
+        .iter()
+        .filter(|action| action.views.iter().any(|view| view == "timeline"))
+        .map(|action| (action.id.as_str(), action.key.as_deref()))
+        .collect();
+    assert_eq!(
+        on_timeline,
+        [
+            ("exec", Some("e")),
+            ("restart", Some("r")),
+            ("stop", Some("x")),
+            ("start", Some("u")),
+            ("refresh", Some("R")),
+            ("cpu_chart", Some("c")),
+            ("memory_chart", Some("m")),
+            ("timeline_logs", Some("v"))
+        ]
+    );
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(clashes, Vec::<String>::new());
+
+    // Each container's last hour: running ones first; a project's row before its first, its
+    // segments left to UnifyTerm; one removed in the hour too; before a container's first event,
+    // what that event says it was, back to the first event the engine kept (50 minutes ago).
+    let rows = spans_with_events(&mut client, None);
+    assert_eq!(
+        timeline_text(&rows, now),
+        [
+            "grafana: running 60-…",
+            "shop:",
+            "shop-api-1 <compose:shop>: running 50-10 unhealthy 10-5 running 5-…",
+            "shop-db-1 <compose:shop>: unhealthy 60-…",
+            "old-job: created 40-40 running 40-35 exited 35-34",
+            "shop-worker-1 <compose:shop>: exited 50-30 running 30-20 failed 20-…",
+        ]
+    );
+    assert_eq!(
+        rows[0].id, GRAFANA,
+        "a row is its container, as in the table"
+    );
+    assert_eq!(rows[1].id, "compose:shop");
+    let labels =
+        |rows: &[SpanRow]| -> Vec<String> { rows.iter().map(|row| row.label.clone()).collect() };
+    assert_eq!(
+        labels(&spans(&mut client, Some("Running")).expect("running")),
+        ["grafana", "shop", "shop-api-1", "shop-db-1"]
+    );
+    assert_eq!(
+        labels(&spans(&mut client, Some("Stopped")).expect("stopped")),
+        ["old-job", "shop", "shop-worker-1"]
+    );
+    assert_eq!(
+        labels(&spans(&mut client, Some("shop")).expect("a project")),
+        ["shop", "shop-api-1", "shop-db-1", "shop-worker-1"]
+    );
+
+    // A container's logs from its row there.
+    let logs = client
+        .call_waiting::<RunAction>(
+            &ActionRunParams {
+                action: "timeline_logs".into(),
+                view: "timeline".into(),
+                item: Some(API.into()),
+                ..ActionRunParams::default()
+            },
+            Duration::from_mins(1),
+        )
+        .expect("ran");
+    let open = logs.open.expect("goes to the log");
+    assert_eq!((open.view.as_str(), open.item.as_str()), ("logs", API));
+
+    // An event as it comes: grafana stopped (`docker stop`: 143, stopped, not failed). The view
+    // is told.
+    client.notices(Duration::ZERO);
+    let stopped = now_millis();
+    let mut world = fixture.world();
+    for container in world["containers"].as_array_mut().expect("rows") {
+        if container["Id"] == GRAFANA {
+            container["State"]["Status"] = json!("exited");
+            container["State"]["ExitCode"] = json!(143);
+        }
+    }
+    world["events"]
+        .as_array_mut()
+        .expect("events")
+        .push(docker_event(
+            stopped,
+            0,
+            GRAFANA,
+            "die",
+            &json!({"name": "grafana", "exitCode": "143"}),
+        ));
+    fixture.set_world(&world);
+    // Read again each time the view is told (one told for the events before may come first).
+    let until = Instant::now() + WAIT;
+    let grafana = loop {
+        notices_until(&mut client, |notices| {
+            notices.iter().any(|notice| {
+                matches!(notice, Notice::ViewChanged(changed) if changed.view == "timeline")
+            })
+        });
+        let rows = spans(&mut client, None).expect("the timeline");
+        let grafana = timeline_text(&rows, stopped)
+            .into_iter()
+            .find(|row| row.starts_with("grafana"))
+            .expect("grafana");
+        if grafana != "grafana: running 60-…" || Instant::now() > until {
+            break grafana;
+        }
+    };
+    assert_eq!(grafana, "grafana: running 50-0 exited 0-…");
+    client.shutdown();
+}
+
+#[test]
+fn docker_events_ended_is_followed_again_from_its_newest_each_event_once() {
+    let now = now_millis();
+    let fixture = Fixture::new(&timeline_world(now));
+    std::fs::write(fixture.dir().join("events_end"), "").expect("written");
+    let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
+    let first = spans_with_events(&mut client, None);
+    // Followed again (each round while it ends): from the newest event taken, the api's healthy.
+    let until = Instant::now() + WAIT;
+    while fixture.calls_with("events").len() < 2 {
+        assert!(Instant::now() < until, "not followed again");
+        client.notices(Duration::from_millis(100));
+    }
+    let calls = fixture.calls_with("events");
+    let since = |call: &Value| call["args"][2].as_str().unwrap_or_default().to_owned();
+    assert_eq!(since(&calls[0]), "0", "first: every one the engine keeps");
+    let newest = (now - 5 * MINUTE) * 1_000_000;
+    assert_eq!(
+        since(&calls[1]),
+        format!("{}.{:09}", newest / 1_000_000_000, newest % 1_000_000_000)
+    );
+    // The newest given again each time, and taken once: the timeline as it was.
+    let again = spans(&mut client, None).expect("the timeline");
+    assert_eq!(timeline_text(&again, now), timeline_text(&first, now));
+    client.shutdown();
+}
+
+#[test]
+fn docker_events_ends_with_it() {
+    let fixture = Fixture::new(&timeline_world(now_millis()));
+    let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
+    spans_with_events(&mut client, None);
+    let events = fixture.calls_with("events")[0]["pid"]
+        .as_u64()
+        .expect("its pid");
+    assert!(alive(events), "it runs while the plugin does");
+    client.shutdown();
+    let until = Instant::now() + Duration::from_secs(5);
+    while alive(events) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!alive(events), "docker events ended with the plugin");
 }

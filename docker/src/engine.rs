@@ -36,6 +36,12 @@ pub struct Container {
     pub exit_code: i64,
     /// When it last started, in milliseconds (0: never).
     pub started: i64,
+    /// When it last ended, in milliseconds (0: never).
+    #[serde(default)]
+    pub finished: i64,
+    /// Its last end was the kernel's, out of memory.
+    #[serde(default)]
+    pub oom: bool,
     pub project: Option<String>,
     pub ports: Vec<String>,
     pub command: String,
@@ -116,6 +122,11 @@ pub fn containers(data: &Value) -> Vec<Container> {
                     .and_then(Value::as_i64)
                     .unwrap_or(0),
                 started: millis(row.pointer("/State/StartedAt")),
+                finished: millis(row.pointer("/State/FinishedAt")),
+                oom: row
+                    .pointer("/State/OOMKilled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
                 // On one line, as its filter and its row show it; a blank one is none.
                 project: row
                     .pointer("/Config/Labels/com.docker.compose.project")
@@ -391,6 +402,13 @@ impl Docker {
     pub fn stats(&self) -> Result<Following> {
         self.program
             .follow(&["stats", "--format", "{{json .}}"], &[])
+    }
+
+    /// The engine's events from `since` (`docker events --since`: seconds, with nanoseconds after
+    /// a point; `0`: every one it still keeps), then each as it comes, until stopped.
+    pub fn events(&self, since: &str) -> Result<Following> {
+        self.program
+            .follow(&["events", "--since", since, "--format", "{{json .}}"], &[])
     }
 
     /// A container's output, followed: from `since` (milliseconds), else its last

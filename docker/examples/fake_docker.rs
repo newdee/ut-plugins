@@ -2,7 +2,8 @@
 //!
 //! DIR/world.json holds `version`, `cores`, `containers` (as `docker inspect` gives them),
 //! `stats` (by short id: `{"cpu": "38.5%", "mem": "412MiB / 7.6GiB"}`), `logs` (by full id: rows
-//! `{"t": RFC 3339, "text", "err": bool}`) and `refuse` (ids whose actions fail). Each call is
+//! `{"t": RFC 3339, "text", "err": bool}`), `events` (as `docker events --format "{{json .}}"`
+//! writes them) and `refuse` (ids whose actions fail). Each call is
 //! added to DIR/calls.jsonl, one write a line. DIR/down makes every call say the daemon is not
 //! there. A world is changed by writing it whole beside and putting it in place; a read that finds
 //! it unreadable tries again.
@@ -140,6 +141,42 @@ fn main() {
             drop(stdout);
             std::thread::sleep(Duration::from_millis(200));
         },
+        ["events", "--since", since, "--format", _] => {
+            // The world's `events` (each as `docker events --format "{{json .}}"` writes it) from
+            // `since` (seconds, nanoseconds after a point; the moment itself too, as docker), then
+            // each one added to them. DIR/events_end: it ends after the first ones (as docker
+            // does when the daemon goes).
+            let since = since_nano(since);
+            let events = |world: &Value| world["events"].as_array().cloned().unwrap_or_default();
+            let mut shown = 0;
+            loop {
+                if !dir.exists() {
+                    return;
+                }
+                let all = events(&read_world(&dir));
+                let mut out = String::new();
+                for event in all.iter().skip(shown) {
+                    if event["timeNano"].as_i64().unwrap_or(0) >= since {
+                        out.push_str(&event.to_string());
+                        out.push('\n');
+                    }
+                }
+                shown = shown.max(all.len());
+                let mut stdout = std::io::stdout().lock();
+                if stdout
+                    .write_all(out.as_bytes())
+                    .and_then(|()| stdout.flush())
+                    .is_err()
+                {
+                    return;
+                }
+                drop(stdout);
+                if dir.join("events_end").exists() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
         ["logs", rest @ ..] => {
             let follow = rest.contains(&"-f");
             let id = rest.last().copied().unwrap_or_default();
@@ -210,6 +247,14 @@ fn main() {
             std::process::exit(2);
         }
     }
+}
+
+/// `docker events --since`'s time: seconds, with up to nine digits of them after a point.
+fn since_nano(since: &str) -> i64 {
+    let (seconds, part) = since.split_once('.').unwrap_or((since, ""));
+    let seconds: i64 = seconds.parse().unwrap_or(0);
+    let part: String = part.chars().chain(std::iter::repeat('0')).take(9).collect();
+    seconds * 1_000_000_000 + part.parse::<i64>().unwrap_or(0)
 }
 
 fn print_row(row: &Value) {
