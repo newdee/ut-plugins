@@ -92,3 +92,9 @@ A scratch test, not kept, with the pretend gh, as UnifyTerm 0.26:
 - Read for threads and errors: a read is started once per pull request (`reading`), its waiters woken by `notify_all` when kept; a failed jobs read ends the read with its reason, the other jobs' threads end by themselves; a jobs thread that panics is a reason, not a panic; the ended runs' jobs kept 64 at most, reads 16. A read in flight when `R` is pressed is kept as new (it began less than a read's time before): left as it is. A job with no name gets an empty label (GitHub's schema requires a job's name): left as it is.
 
 Three rounds in a row with nothing found: accepted.
+
+## Released
+
+- Merged into main (fast-forward), `cargo xtask check --tag github-v0.4.0` clean; CI on main 3f834f9 (run 47479631612): success on Windows, macOS and Linux. Tag `github-v0.4.0` (annotated); Release run 47479931096: success (check, 3 tests, 4 builds, release).
+- The release: 4 programs and `SHA256SUMS.txt`, each program's hash as written; the notes are `github/docs/release-0.4.0.md` (2,804 characters). The bot's `plugins.json` (75187d0): github 0.4.0, its 4 builds.
+- `ut plugin check` (UnifyTerm 0.26.1) on the released Windows program: github 0.4.0, the view `actions` (timeline, opened from a row), rules `actions` (6 states), the actions A and w. On the Mac: the released aarch64 program's hash OK, Mach-O arm64; started as UnifyTerm 0.26: the manifest has version 0.4.0, the timeline view, the rule and `open_run`.
