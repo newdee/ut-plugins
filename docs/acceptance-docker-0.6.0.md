@@ -40,3 +40,23 @@ Shannon's methods used: simplify (one stream, not a replay plus a live command);
 - **Found, mine:** `Event::container`'s comment ("only counted") said nothing clear; now: another kind's event only marks where the events begin.
 - **Found, older:** the test file's header named the client v0.25.0 and "UnifyTerm 0.15 and 0.16" (Cargo pins v0.26.0; the tests start it as 0.15 to 0.26). Corrected.
 - Read against the code, the rest held: the README's timeline row (states, colors, failed/exited codes, filters, keys, not at the side), "How it reads Docker", the release notes' New/Changed/Not changed, the crate's description, the fake's header.
+
+## Second count
+
+### Round 1 (clean 1): the mechanism
+
+- Mutations T1 to T19 on this code: 19 caught, each by a test failing by name (T3 by the unit test now); the tree clean after each group.
+- Against the released 0.5.0 program, as UnifyTerm 0.15, 0.16, 0.17, 0.21, 0.22, 0.23, 0.24, 0.25, in English and Chinese: manifest (1,987 to 2,871 characters), rows/list, row/get, stats/get, spans/list: 80 of 80 alike (the version field aside). As 0.26: rows, details, numbers alike (6 of 6); the manifest and spans/list differ as meant.
+
+### Round 2 (clean 2): reproducibility
+
+- Windows: docker's tests 5 runs: each 24 + 21 passed, 0 failed.
+- The Mac (d99f11c, Rust 1.100.1): clippy of the workspace 0; the examples built first; docker's tests 5 runs: 3 passed, 2 failed in `docker_events_ended_is_followed_again_from_its_newest_each_event_once`. **Not the code's fault, by the data:** run alone 6 times, it failed 5 times, each with the first read of the timeline taken in the middle of the engine's first events (old-job with only its `create`, the worker with only its `start`, the api with none), against the full timeline after. The plugin answers what it has taken so far and tells the view again when the events pause (the design); the test's wait ("old-job is listed") was too early. The wait now is for the world's last event (the api's healthy: three segments). Run again on the Mac (0b214d5): clippy 0; docker's tests 5 runs, each 24 + 21 passed; that test alone 10 runs, 10 passed. Windows 5 runs, each 24 + 21 passed.
+
+### Round 3 (clean 3): edges
+
+- The real engine (Docker 27.5.1), a scratch test not kept, as UnifyTerm 0.26 in Chinese: a container with `--restart on-failure:2` that exits 1 after a second: 已创建, then three times 运行中 about 1,001 ms and 异常退出 (103 ms and 203 ms between: the engine's back-off), the last open; one made and never started: 已创建 open; one whose health check always fails, renamed, then `docker kill`: 运行中 1,002 ms, 不健康 5,152 ms, 已停止 (137 by a kill: exited, not failed), its row under the new name. Filters: 运行中 none of them; 已停止 all three. All removed after; the engine's containers as before (2).
+- The daemon down when the plugin starts, as UnifyTerm 0.26 (a scratch test, not kept): `spans/list` refused with the reason; no `docker events` started while down (0 calls); back: answered again after 2.2 s (the next read), the timeline whole, `docker events` started once.
+- The workspace on Windows: 271 passed, 0 failed, 7 ignored. The private scan of the branch's diff from main: 0 hits.
+
+Accepted: three clean rounds in a row (the mechanism, reproducibility, edges).
