@@ -60,28 +60,28 @@
     {
       "name": "github",
       "title": "GitHub",
-      "description": "GitHub notifications and your pull requests with their checks and changes in UnifyTerm, through gh",
-      "version": "0.3.0",
+      "description": "GitHub notifications and your pull requests with their checks and changes in UnifyTerm, and a pull request's Actions as a timeline (0.26), through gh",
+      "version": "0.4.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/github",
       "needs": [
         "gh"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.3.0/unifyterm-github-0.3.0-x86_64-unknown-linux-musl",
-          "sha256": "3f59b357728bf7020055486402cf430d0a8b514b2c4ebbcf3229b981b56d2977"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.4.0/unifyterm-github-0.4.0-x86_64-unknown-linux-musl",
+          "sha256": "617a110a69fee0c161c938a4a3cbf6364c468df848f07a4cd092e54659e6d0be"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.3.0/unifyterm-github-0.3.0-aarch64-apple-darwin",
-          "sha256": "58ded725447eb6f0a0f1b53bbacdd52f9ffc707f2a9a3003833380b07d0794fb"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.4.0/unifyterm-github-0.4.0-aarch64-apple-darwin",
+          "sha256": "db45bc0f5aa2f6e85db352603b0f6fe8cac13e3859b68000cc4b2ba1e0a2a660"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.3.0/unifyterm-github-0.3.0-x86_64-apple-darwin",
-          "sha256": "0da8714fa2e9f412b88aa057b9beec081e8b970b094162595b28f7290a6c5839"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.4.0/unifyterm-github-0.4.0-x86_64-apple-darwin",
+          "sha256": "989483f510180ffe9121381a03d538ba5d9c02faf480000485b4eec32b6c0785"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.3.0/unifyterm-github-0.3.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "bed81af1342f90df7a386da448c5e61924bec755f80a6199f60c339c58580589"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.4.0/unifyterm-github-0.4.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "37e1877dc4e8689049db970db5631cbcd43740608f05cbad050152b62fbe99a2"
         }
       }
     },
