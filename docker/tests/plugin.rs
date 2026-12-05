@@ -2054,12 +2054,16 @@ fn timeline_text(rows: &[SpanRow], now: i64) -> Vec<String> {
         .collect()
 }
 
-/// The timeline once the events up to old-job's removal have been taken.
-fn spans_with_events(client: &mut Client, filter: Option<&str>) -> Vec<SpanRow> {
+/// The timeline (every container) once all the world's events have been taken: the last is the
+/// api's healthy (a read during the first ones gives what was taken so far).
+fn spans_with_events(client: &mut Client) -> Vec<SpanRow> {
     let until = Instant::now() + WAIT;
     loop {
-        let rows = spans(client, filter).expect("the timeline");
-        if rows.iter().any(|row| row.label == "old-job") {
+        let rows = spans(client, None).expect("the timeline");
+        if rows
+            .iter()
+            .any(|row| row.label == "shop-api-1" && row.segments.len() == 3)
+        {
             return rows;
         }
         assert!(Instant::now() < until, "no events in time: {rows:?}");
@@ -2136,7 +2140,7 @@ fn unifyterm_0_26_draws_each_container_s_last_hour_as_a_timeline() {
     // Each container's last hour: running ones first; a project's row before its first, its
     // segments left to UnifyTerm; one removed in the hour too; before a container's first event,
     // what that event says it was, back to the first event the engine kept (50 minutes ago).
-    let rows = spans_with_events(&mut client, None);
+    let rows = spans_with_events(&mut client);
     assert_eq!(
         timeline_text(&rows, now),
         [
@@ -2232,7 +2236,7 @@ fn docker_events_ended_is_followed_again_from_its_newest_each_event_once() {
     let fixture = Fixture::new(&timeline_world(now));
     std::fs::write(fixture.dir().join("events_end"), "").expect("written");
     let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
-    let first = spans_with_events(&mut client, None);
+    let first = spans_with_events(&mut client);
     // Followed again (each round while it ends): from the newest event taken, the api's healthy.
     let until = Instant::now() + WAIT;
     while fixture.calls_with("events").len() < 2 {
@@ -2257,7 +2261,7 @@ fn docker_events_ended_is_followed_again_from_its_newest_each_event_once() {
 fn docker_events_ends_with_it() {
     let fixture = Fixture::new(&timeline_world(now_millis()));
     let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
-    spans_with_events(&mut client, None);
+    spans_with_events(&mut client);
     let events = fixture.calls_with("events")[0]["pid"]
         .as_u64()
         .expect("its pid");
