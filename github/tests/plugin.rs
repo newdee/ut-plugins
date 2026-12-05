@@ -8,10 +8,10 @@ use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
 use unifyterm_plugin::host::Host;
 use unifyterm_plugin::types::{
-    ActionRunParams, Compose, HostInfo, InitializeParams, Item, ItemsListParams, StartedFor,
-    Thread, ThreadGetParams, Tone, ToolCallParams,
+    ActionDone, ActionRunParams, Compose, HostInfo, InitializeParams, Item, ItemsListParams,
+    SpanRow, SpansListParams, StartedFor, Thread, ThreadGetParams, Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, GetThread, ListItems, Notice, RunAction};
+use unifyterm_plugin::wire::{CallTool, GetThread, ListItems, ListSpans, Notice, RunAction};
 
 /// The longest a test waits for what the plugin says unasked.
 const WAIT: Duration = Duration::from_secs(15);
@@ -1115,5 +1115,520 @@ fn unifyterm_0_25_ends_a_pull_request_s_thread_with_its_changes() {
     let thread = open(&mut client, "inbox", "101").expect("opened");
     assert_eq!(thread.messages.len(), 3);
     assert_eq!(fixture.calls_with("diff"), Vec::<Value>::new());
+    client.shutdown();
+}
+
+// UnifyTerm 0.26: a pull request's Actions as a timeline.
+
+/// A run as `GET actions/runs` gives it.
+fn workflow_run(
+    id: u64,
+    name: &str,
+    workflow: u64,
+    status: &str,
+    conclusion: Option<&str>,
+    attempt: u32,
+    created: &str,
+) -> Value {
+    json!({"id": id, "name": name, "workflow_id": workflow, "event": "pull_request", "status": status,
+           "conclusion": conclusion, "run_attempt": attempt, "created_at": created, "run_started_at": created,
+           "updated_at": created, "html_url": format!("https://github.com/acme/app/actions/runs/{id}")})
+}
+
+fn gh_step(
+    number: u32,
+    name: &str,
+    conclusion: Option<&str>,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Value {
+    let status = match (conclusion, from) {
+        (Some(_), _) => "completed",
+        (None, Some(_)) => "in_progress",
+        (None, None) => "queued",
+    };
+    json!({"number": number, "name": name, "status": status, "conclusion": conclusion,
+           "started_at": from, "completed_at": to})
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn gh_job(
+    id: u64,
+    run: u64,
+    name: &str,
+    status: &str,
+    conclusion: Option<&str>,
+    times: [Option<&str>; 3],
+    steps: Value,
+) -> Value {
+    json!({"id": id, "run_id": run, "name": name, "status": status, "conclusion": conclusion,
+           "created_at": times[0], "started_at": times[1], "completed_at": times[2],
+           "html_url": format!("https://github.com/acme/app/actions/runs/{run}/job/{id}"), "steps": steps})
+}
+
+/// The world, with Actions on #130's head commit: CI run again (its ubuntu job carried over from
+/// the first attempt, its macOS job waited ten minutes for a runner and failed), an older CI run
+/// (not shown), Lint running, Release waiting with no job yet.
+fn actions_world() -> Value {
+    let mut world = world();
+    let t = |time: &str| format!("2026-12-01T{time}Z");
+    world["workflow_runs"] = json!({"def456": [
+        workflow_run(500, "CI", 1, "completed", Some("failure"), 1, &t("07:00:00")),
+        workflow_run(501, "CI", 1, "completed", Some("failure"), 2, &t("08:00:00")),
+        workflow_run(502, "Lint", 2, "in_progress", None, 1, &t("08:20:00")),
+        workflow_run(503, "Release", 3, "queued", None, 1, &t("08:40:00"))
+    ]});
+    world["jobs"] = json!({
+        "500": [],
+        "501": [
+            gh_job(601, 501, "test (ubuntu)", "completed", Some("success"),
+                   [Some(&t("08:20:00")), Some(&t("08:00:05")), Some(&t("08:02:00"))],
+                   json!([gh_step(1, "Set up job", Some("success"), Some(&t("08:00:05")), Some(&t("08:00:06"))),
+                          gh_step(2, "cargo test", Some("success"), Some(&t("08:00:06")), Some(&t("08:02:00")))])),
+            gh_job(602, 501, "test (macos)", "completed", Some("failure"),
+                   [Some(&t("08:20:00")), Some(&t("08:30:00")), Some(&t("08:33:00"))],
+                   json!([gh_step(1, "Set up job", Some("success"), Some(&t("08:30:00")), Some(&t("08:30:01"))),
+                          gh_step(2, "cargo test", Some("failure"), Some(&t("08:30:01")), Some(&t("08:33:00"))),
+                          gh_step(3, "Post", Some("skipped"), Some(&t("08:33:00")), Some(&t("08:33:00")))]))
+        ],
+        "502": [
+            gh_job(603, 502, "clippy", "in_progress", None, [Some(&t("08:20:00")), Some(&t("08:21:00")), None],
+                   json!([gh_step(1, "Set up job", Some("success"), Some(&t("08:21:00")), Some(&t("08:21:01"))),
+                          gh_step(2, "clippy", None, Some(&t("08:21:01")), None),
+                          gh_step(3, "Post", None, None, None)]))
+        ],
+        "503": []
+    });
+    world
+}
+
+fn act_done(
+    client: &mut Client,
+    action: &str,
+    view: &str,
+    item: Option<&str>,
+) -> anyhow::Result<ActionDone> {
+    client.call_waiting::<RunAction>(
+        &ActionRunParams {
+            action: action.into(),
+            view: view.into(),
+            item: item.map(str::to_owned),
+            message: None,
+            compose: None,
+            form: None,
+            items: None,
+        },
+        Duration::from_mins(1),
+    )
+}
+
+fn spans(client: &mut Client, item: Option<&str>) -> anyhow::Result<Vec<SpanRow>> {
+    client
+        .call::<ListSpans>(&SpansListParams {
+            view: "actions".into(),
+            filter: None,
+            item: item.map(str::to_owned),
+        })
+        .map(|list| list.rows)
+}
+
+/// Each row as `label <parent>: state from-to …`, times as UTC clock times (`…`: not ended).
+fn spans_text(rows: &[SpanRow]) -> Vec<String> {
+    let clock = |millis: i64| {
+        chrono::DateTime::from_timestamp_millis(millis)
+            .map(|time| time.format("%H:%M:%S").to_string())
+            .unwrap_or_default()
+    };
+    rows.iter()
+        .map(|row| {
+            let segments: Vec<String> = row
+                .segments
+                .iter()
+                .map(|s| {
+                    format!(
+                        "{} {}-{}",
+                        s.state,
+                        clock(s.start),
+                        s.end.map_or("…".to_owned(), clock)
+                    )
+                })
+                .collect();
+            let parent = row
+                .parent
+                .as_deref()
+                .map_or(String::new(), |p| format!(" <{p}>"));
+            format!("{}{parent}: {}", row.label, segments.join(" "))
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The calls asking GitHub for an address that ends so.
+fn api_calls(fixture: &Fixture, ending: &str) -> usize {
+    fixture
+        .calls()
+        .iter()
+        .filter(|call| {
+            call["args"][0] == "api"
+                && call["args"][1].as_str().is_some_and(|path| {
+                    path.split('?')
+                        .next()
+                        .is_some_and(|route| route.ends_with(ending))
+                })
+        })
+        .count()
+}
+
+/// The manifest as the plugin writes it, before UnifyTerm's client reads it into its types.
+fn raw_manifest(fixture: &Fixture, version: &str) -> Value {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let params = InitializeParams {
+        protocol: unifyterm_plugin::PROTOCOL,
+        host: HostInfo {
+            name: "UnifyTerm".into(),
+            version: version.into(),
+            os: std::env::consts::OS.into(),
+        },
+        data_dir: fixture.folder.path().join("data"),
+        settings: json!({"gh": [fake_gh().to_string_lossy(), "--fake-dir", fixture.gh().to_string_lossy()]}),
+        proxy: None,
+        locale: "en".into(),
+        started_for: StartedFor::Tools,
+    };
+    let mut child = std::process::Command::new(plugin())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut stdin = child.stdin.take().expect("its input");
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params});
+    writeln!(stdin, "{request}").expect("written");
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().expect("its output"))
+        .read_line(&mut line)
+        .expect("read");
+    drop(stdin);
+    let _ = child.wait();
+    serde_json::from_str::<Value>(&line).expect("an answer")["result"].clone()
+}
+
+const CI_ROWS: [&str; 8] = [
+    "CI (attempt 2):",
+    "test (ubuntu) <run:501>: success 08:00:05-08:02:00",
+    "Set up job <job:601>: success 08:00:05-08:00:06",
+    "cargo test <job:601>: success 08:00:06-08:02:00",
+    "test (macos) <run:501>: queued 08:20:00-08:30:00 failure 08:30:00-08:33:00",
+    "Set up job <job:602>: success 08:30:00-08:30:01",
+    "cargo test <job:602>: failure 08:30:01-08:33:00",
+    "Post <job:602>: skipped 08:33:00-08:33:00",
+];
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_26_opens_a_pull_request_s_actions_as_a_timeline() {
+    let fixture = Fixture::new(&actions_world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    let manifest = client.manifest.clone();
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        clashes,
+        Vec::<String>::new(),
+        "every action's key reaches it"
+    );
+    let views: Vec<&str> = manifest.views.iter().map(|view| view.id.as_str()).collect();
+    assert_eq!(views, ["inbox", "prs", "actions"]);
+    let actions_by: Vec<String> = manifest
+        .actions
+        .iter()
+        .map(|a| {
+            format!(
+                "{} {} {}",
+                a.id,
+                a.key.as_deref().unwrap_or_default(),
+                a.views.join(",")
+            )
+        })
+        .collect();
+    assert_eq!(
+        actions_by,
+        [
+            "comment C inbox,prs",
+            "approve a inbox,prs",
+            "rerun r inbox,prs",
+            "open o inbox,prs",
+            "refresh R ",
+            "actions A inbox,prs",
+            "open_run w actions"
+        ],
+        "a timeline's rows are runs, jobs and steps: the lists' actions are not on them"
+    );
+    let raw = raw_manifest(&fixture, "0.26.0");
+    assert_eq!(
+        raw["views"][2],
+        json!({"id": "actions", "kind": "timeline", "title": "Actions", "opened": "from-item", "refresh": 15,
+               "components": [{"type": "timeline", "states": "actions"}]})
+    );
+    let states: Vec<String> = raw["rules"]["actions"]["states"]
+        .as_array()
+        .expect("states")
+        .iter()
+        .map(|s| {
+            format!(
+                "{} {}",
+                s["state"].as_str().unwrap_or_default(),
+                s["color"].as_str().unwrap_or_default()
+            )
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            "skipped faint",
+            "success green",
+            "queued faint",
+            "cancelled yellow",
+            "running blue",
+            "failure red"
+        ]
+    );
+    notices_until(&mut client, synced);
+
+    // Opened from a pull request's row, in either list; not from an issue.
+    let open = |done: ActionDone| done.open.map(|open| format!("{} {}", open.view, open.item));
+    assert_eq!(
+        open(act_done(&mut client, "actions", "prs", Some("acme/app#130")).expect("opened"))
+            .as_deref(),
+        Some("actions acme/app#130")
+    );
+    assert_eq!(
+        open(act_done(&mut client, "actions", "inbox", Some("101")).expect("opened")).as_deref(),
+        Some("actions acme/app#128")
+    );
+    let issue = act_done(&mut client, "actions", "inbox", Some("103")).expect_err("an issue");
+    assert!(
+        format!("{issue:#}").contains("this is not a pull request"),
+        "{issue:#}"
+    );
+
+    // The newest run of each workflow on the head commit, its jobs, their steps.
+    let rows = spans(&mut client, Some("acme/app#130")).expect("the timeline");
+    let mut expected: Vec<&str> = CI_ROWS.to_vec();
+    expected.extend([
+        "Lint:",
+        "clippy <run:502>: queued 08:20:00-08:21:00 running 08:21:00-…",
+        "Set up job <job:603>: success 08:21:00-08:21:01",
+        "clippy <job:603>: running 08:21:01-…",
+        "Post <job:603>:",
+        "Release: queued 08:40:00-…",
+    ]);
+    assert_eq!(spans_text(&rows), expected);
+    assert_eq!(rows[0].id, "run:501");
+    assert_eq!(rows[4].id, "job:602");
+    assert_eq!(rows[6].id, "job:602:2");
+    assert_eq!(
+        fixture.calls_with("headRefOid")[0]["args"],
+        json!([
+            "pr",
+            "view",
+            "130",
+            "-R",
+            "acme/app",
+            "--json",
+            "headRefOid"
+        ])
+    );
+    assert_eq!(
+        fixture
+            .calls_with("api")
+            .iter()
+            .filter_map(|c| c["args"][1].as_str())
+            .filter(|p| p.starts_with("repos/"))
+            .collect::<Vec<_>>()[0],
+        "repos/acme/app/actions/runs?head_sha=def456&per_page=100"
+    );
+    assert_eq!(
+        api_calls(&fixture, "/runs/500/jobs"),
+        0,
+        "an older run is not read"
+    );
+    // Read again at once: as read, nothing asked of GitHub.
+    let calls = fixture.calls().len();
+    assert_eq!(
+        spans_text(&spans(&mut client, Some("acme/app#130")).expect("again")),
+        expected
+    );
+    assert_eq!(fixture.calls().len(), calls, "kept");
+
+    // The page of a run, a job, a step, opened just after the person acts.
+    for row in ["run:503", "job:602", "job:602:2"] {
+        fixture.host.acted();
+        act(&mut client, "open_run", "actions", Some(row), None).expect("opened");
+    }
+    assert_eq!(
+        fixture.host.opens(),
+        [
+            "https://github.com/acme/app/actions/runs/503",
+            "https://github.com/acme/app/actions/runs/501/job/602",
+            "https://github.com/acme/app/actions/runs/501/job/602#step:2:1"
+        ]
+    );
+
+    // Lint ends, Release begins; refreshed: told, read again (an ended run's jobs as read before).
+    let mut world = fixture.world();
+    let t = |time: &str| format!("2026-12-01T{time}Z");
+    world["workflow_runs"]["def456"][2]["status"] = json!("completed");
+    world["workflow_runs"]["def456"][2]["conclusion"] = json!("success");
+    world["jobs"]["502"] = json!([gh_job(
+        603,
+        502,
+        "clippy",
+        "completed",
+        Some("success"),
+        [
+            Some(&t("08:20:00")),
+            Some(&t("08:21:00")),
+            Some(&t("08:25:00"))
+        ],
+        json!([
+            gh_step(
+                1,
+                "Set up job",
+                Some("success"),
+                Some(&t("08:21:00")),
+                Some(&t("08:21:01"))
+            ),
+            gh_step(
+                2,
+                "clippy",
+                Some("success"),
+                Some(&t("08:21:01")),
+                Some(&t("08:25:00"))
+            )
+        ])
+    )]);
+    world["workflow_runs"]["def456"][3]["status"] = json!("in_progress");
+    world["jobs"]["503"] = json!([gh_job(
+        604,
+        503,
+        "build",
+        "in_progress",
+        None,
+        [Some(&t("08:40:00")), Some(&t("08:40:02")), None],
+        json!([])
+    )]);
+    fixture.set_world(&world);
+    let note = act(&mut client, "refresh", "actions", None, None).expect("refreshed");
+    assert_eq!(note.as_deref(), Some("Refreshing"));
+    let until = Instant::now() + WAIT;
+    let rows = loop {
+        notices_until(&mut client, |n| {
+            n.iter()
+                .any(|notice| matches!(notice, Notice::ViewChanged(c) if c.view == "actions"))
+        });
+        let rows = spans(&mut client, Some("acme/app#130")).expect("again");
+        if spans_text(&rows)
+            .iter()
+            .any(|row| row.starts_with("build <run:503>"))
+        {
+            break rows;
+        }
+        assert!(Instant::now() < until, "never read again");
+    };
+    let mut expected: Vec<&str> = CI_ROWS.to_vec();
+    expected.extend([
+        "Lint:",
+        "clippy <run:502>: queued 08:20:00-08:21:00 success 08:21:00-08:25:00",
+        "Set up job <job:603>: success 08:21:00-08:21:01",
+        "clippy <job:603>: success 08:21:01-08:25:00",
+        "Release:",
+        "build <run:503>: queued 08:40:00-08:40:02 running 08:40:02-…",
+    ]);
+    assert_eq!(spans_text(&rows), expected);
+    assert_eq!(
+        [
+            api_calls(&fixture, "/runs/501/jobs"),
+            api_calls(&fixture, "/runs/502/jobs"),
+            api_calls(&fixture, "/runs/503/jobs")
+        ],
+        [1, 2, 2],
+        "CI had ended: its jobs read once"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn unifyterm_0_25_is_given_no_timeline() {
+    let fixture = Fixture::new(&actions_world());
+    let raw = raw_manifest(&fixture, "0.25.0");
+    assert!(raw.get("rules").is_none());
+    assert!(!raw.to_string().contains("timeline"));
+    assert!(
+        !raw.to_string().contains("\"views\":[\"inbox\""),
+        "the actions as before: on every view"
+    );
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.25.0");
+    notices_until(&mut client, synced);
+    let refused = spans(&mut client, Some("acme/app#130")).expect_err("no timelines");
+    assert!(format!("{refused:#}").contains("spans/list"), "{refused:#}");
+    let refused =
+        act_done(&mut client, "actions", "prs", Some("acme/app#130")).expect_err("no such action");
+    assert!(
+        format!("{refused:#}").contains("no action \"actions\""),
+        "{refused:#}"
+    );
+    assert!(act_done(&mut client, "open_run", "prs", Some("run:501")).is_err());
+    assert_eq!(
+        api_calls(&fixture, "/actions/runs"),
+        0,
+        "GitHub is not asked"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn no_runs_a_failed_read_and_a_slow_one_are_said() {
+    let fixture = Fixture::new(&actions_world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    notices_until(&mut client, synced);
+    let none = spans(&mut client, Some("acme/app#128")).expect_err("no runs");
+    assert!(
+        format!("{none:#}").contains("No Actions runs on this pull request's newest commit"),
+        "{none:#}"
+    );
+    let failed = spans(&mut client, Some("acme/app#999")).expect_err("no such pull request");
+    assert!(
+        format!("{failed:#}").contains("the Actions could not be read: gh pr view failed"),
+        "{failed:#}"
+    );
+    let item = spans(&mut client, None).expect_err("opened from a row only");
+    assert!(
+        format!("{item:#}").contains("this is not a pull request"),
+        "{item:#}"
+    );
+    // Slower than waited (three calls of 2.5 s): said to be reading, told when in.
+    std::fs::write(fixture.gh().join("slow"), "2500").expect("slow");
+    let reading = spans(&mut client, Some("acme/app#130")).expect_err("reading");
+    assert!(
+        format!("{reading:#}").contains("Reading this pull request's Actions…"),
+        "{reading:#}"
+    );
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        assert!(Instant::now() < until, "never told");
+        if client
+            .notices(Duration::from_millis(200))
+            .iter()
+            .any(|n| matches!(n, Notice::ViewChanged(c) if c.view == "actions"))
+        {
+            break;
+        }
+    }
+    std::fs::remove_file(fixture.gh().join("slow")).expect("fast again");
+    let rows = spans(&mut client, Some("acme/app#130")).expect("in");
+    assert_eq!(spans_text(&rows)[..CI_ROWS.len()], CI_ROWS);
     client.shutdown();
 }

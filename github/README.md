@@ -3,7 +3,8 @@
 GitHub in [UnifyTerm](https://github.com/newdee/unifyterm): your notifications as an inbox view,
 pull requests and issues read with their comments, reviews and checks, your open pull requests with
 their checks in the side column, a count on the tab row, and a line at the window's foot for each
-new notification. Comments, approvals and reruns go only after UnifyTerm asks you to confirm.
+new notification. Comments, approvals and reruns go only after UnifyTerm asks you to confirm. With
+UnifyTerm 0.26, a pull request's Actions open as a timeline of its runs, jobs and steps.
 
 The plugin does all its GitHub work through [gh](https://cli.github.com/), as the account gh is
 signed in as. It keeps no token of its own.
@@ -11,7 +12,8 @@ signed in as. It keeps no token of its own.
 ## Needs
 
 - UnifyTerm 0.11.0 or later (the side column, the agents' tools, opening the browser).
-  `ut plugin install` needs 0.13.0; the key Ctrl-Alt-G needs 0.14.0; a pull request's changes need 0.25.0.
+  `ut plugin install` needs 0.13.0; the key Ctrl-Alt-G needs 0.14.0; a pull request's changes need 0.25.0;
+  the Actions timeline needs 0.26.0.
 - gh, signed in: `gh auth login` (tested with gh 2.97). The default scopes (`repo`, `read:org`) are
   enough; `gh auth status` lists yours.
 
@@ -64,7 +66,9 @@ UnifyTerm's `[plugins.github] proxy` reaches gh as `HTTPS_PROXY`.
 | `a` Approve | Approves the pull request, as you, after you confirm. |
 | `r` Rerun failed checks | Reruns the failed, timed-out and cancelled workflow runs of the pull request's newest commit, after you confirm. |
 | `o` Open | Opens the item's page in your browser. |
-| `R` Refresh | Reads GitHub now. |
+| `R` Refresh | Reads GitHub now (on the Actions timeline, its runs too). |
+| `A` Actions timeline (UnifyTerm 0.26) | On a pull request's row (My PRs, or a notification about one): opens its Actions as a timeline. A row for the newest run of each workflow on the pull request's newest commit (one of a push and one of a pull request when both ran; `(attempt 2)` when it was run again), its jobs under it, each job's steps under the job. States: queued and skipped faint, success green, cancelled yellow, running blue, failure red; a run's row shows its jobs' most pressing state at each moment. A job's wait for a runner shows as queued before its run. UnifyTerm reads it again every 15 seconds while it is shown. |
+| `w` Open (on the timeline) | Opens the page of the run, the job, or the job at that step. (`o` folds a row on a timeline.) |
 | Tab-row count | The number of unread notifications. |
 | A line at the foot | Each new unread notification (at most 5 a round). What was there when the window opened is not news. |
 | The status line | "Synced 10:42"; or why it could not read, such as "gh is not signed in: run gh auth login in a terminal". |
@@ -91,6 +95,18 @@ starts; a line after them says how many files are shown and links to all of them
 GitHub will not give them (more than 300 files or 20,000 lines), the thread says why, and the next time it is
 opened they are asked again. gh sets off any terminal codes in them.
 
+The Actions timeline (UnifyTerm 0.26) takes three calls in a row: `gh pr view --json headRefOid`,
+then `gh api repos/<repo>/actions/runs?head_sha=<commit>`, then each run's jobs with their steps
+(`gh api repos/<repo>/actions/runs/<id>/jobs`, the run's latest attempt) at once. Each took 1.8 to
+2.2 seconds here; the whole read 5.6. The first read of a pull request is waited for up to 6
+seconds; a slower one says "Reading this pull request's Actions…", and UnifyTerm is told to read the
+timeline again when it is in. What was read is kept (the 16 pull requests opened last) and
+answered at once; it is read again in the background when it is older than 10 seconds (60 when every
+run has ended), and UnifyTerm is told only when it changed. An ended run's jobs are read once. A
+job's wait is from GitHub's `created_at` to its `started_at` (set when a runner takes it); a job
+carried over from an earlier attempt keeps its first times. At most 100 runs of the commit and 100
+jobs of a run are read.
+
 ## Tools for agents
 
 `ut mcp` offers these to agents (as `github_<name>`). Each only reads.
@@ -114,5 +130,5 @@ line of the tool's own; what the text says is still the writer's.
 
 ## Tests
 
-`cargo test -p unifyterm-github` runs the plugin as UnifyTerm 0.14, 0.24 and 0.25 run it (UnifyTerm's own client,
-`unifyterm-plugin` at the tag `v0.25.0`), with a pretend gh (`examples/fake_gh.rs`).
+`cargo test -p unifyterm-github` runs the plugin as UnifyTerm 0.14, 0.24, 0.25 and 0.26 run it (UnifyTerm's own client,
+`unifyterm-plugin` at the tag `v0.26.0`), with a pretend gh (`examples/fake_gh.rs`).

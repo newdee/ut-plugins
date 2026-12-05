@@ -45,6 +45,17 @@ pub struct Words {
     pub of: &'static str,
     pub files_shown: &'static str,
     pub sign_in: &'static str,
+    /// A pull request's Actions as a timeline (UnifyTerm 0.26): the view, the action opening it.
+    pub actions: &'static str,
+    pub actions_open: &'static str,
+    /// The states of runs, jobs and steps, least pressing first: skipped, success, queued,
+    /// cancelled, running, failure.
+    pub states: [&'static str; 6],
+    /// Around a run's attempt when it was run again.
+    pub attempt: (&'static str, &'static str),
+    pub runs_reading: &'static str,
+    pub no_runs: &'static str,
+    pub runs_unread: &'static str,
 }
 
 const ZH: Words = Words {
@@ -88,6 +99,13 @@ const ZH: Words = Words {
     of: "/",
     files_shown: "个文件的改动在这里（其余的太长），全部在",
     sign_in: "gh 没有登录：在终端运行 gh auth login",
+    actions: "Actions",
+    actions_open: "看 Actions 时间线",
+    states: ["已跳过", "成功", "排队", "已取消", "运行中", "失败"],
+    attempt: ("（第 ", " 次）"),
+    runs_reading: "正在读取这个 PR 的 Actions…",
+    no_runs: "这个 PR 的最新提交上没有 Actions 运行",
+    runs_unread: "读不到 Actions",
 };
 
 const EN: Words = Words {
@@ -131,6 +149,20 @@ const EN: Words = Words {
     of: "of",
     files_shown: "files' changes are here (the rest is too long); all of them at",
     sign_in: "gh is not signed in: run gh auth login in a terminal",
+    actions: "Actions",
+    actions_open: "Actions timeline",
+    states: [
+        "skipped",
+        "success",
+        "queued",
+        "cancelled",
+        "running",
+        "failure",
+    ],
+    attempt: (" (attempt ", ")"),
+    runs_reading: "Reading this pull request's Actions…",
+    no_runs: "No Actions runs on this pull request's newest commit",
+    runs_unread: "the Actions could not be read",
 };
 
 impl Words {

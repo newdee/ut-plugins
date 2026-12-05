@@ -4,7 +4,9 @@
 //! gives them, each with `participating` true or false), `prs` (nodes as the viewer query gives
 //! them), `pulls` and `issues` (by `owner/repo#number`, as `gh pr|issue view --json` gives them),
 //! `diffs` (by `owner/repo#number`, as `gh pr diff` prints it; none: GitHub's "too large"), and
-//! `runs` (by commit). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
+//! `runs` (by commit, as `gh run list` gives them), `workflow_runs` (by commit, as `GET
+//! actions/runs?head_sha=` gives them) and `jobs` (by run id, as `GET actions/runs/<id>/jobs`; none:
+//! GitHub's 404). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
 //! wait before answering; DIR/signed-out makes every call say gh is not signed in.
 
 #![allow(clippy::too_many_lines)]
@@ -75,6 +77,36 @@ fn main() {
                 .cloned()
                 .collect();
             print(&Value::Array(rows));
+        }
+        ["api", path] if path.starts_with("repos/") => {
+            let (route, query) = path.split_once('?').unwrap_or((path, ""));
+            let parts: Vec<&str> = route.split('/').collect();
+            match parts.as_slice() {
+                ["repos", _, _, "actions", "runs"] => {
+                    let sha = query
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix("head_sha="))
+                        .unwrap_or_default();
+                    let runs = world["workflow_runs"]
+                        .get(sha)
+                        .cloned()
+                        .unwrap_or(json!([]));
+                    let count = runs.as_array().map_or(0, Vec::len);
+                    print(&json!({"total_count": count, "workflow_runs": runs}));
+                }
+                ["repos", _, _, "actions", "runs", id, "jobs"] => {
+                    let Some(jobs) = world["jobs"].get(*id).cloned() else {
+                        eprintln!("gh: Not Found (HTTP 404)");
+                        std::process::exit(1);
+                    };
+                    let count = jobs.as_array().map_or(0, Vec::len);
+                    print(&json!({"total_count": count, "jobs": jobs}));
+                }
+                other => {
+                    eprintln!("fake_gh does not know the address {other:?}");
+                    std::process::exit(2);
+                }
+            }
         }
         [
             kind @ ("pr" | "issue"),

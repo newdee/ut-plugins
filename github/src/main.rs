@@ -1,11 +1,13 @@
 //! UnifyTerm's GitHub plugin: the person's notifications as an inbox (pull requests and issues
 //! read with their comments, reviews and checks), their open pull requests with their checks in
 //! the side column, a count in the tab row, a line at the window's foot for each new notification,
-//! and comments, approvals and reruns (each asked first).
+//! comments, approvals and reruns (each asked first), and with UnifyTerm 0.26 a pull request's
+//! Actions as a timeline of its runs, jobs and steps.
 //!
 //! It speaks UnifyTerm's plugin protocol 1 (`ut-plugin-kit`) and does all its GitHub work through
 //! gh, as the person gh is signed in as. News is found by asking every `poll_seconds`.
 
+mod actions;
 mod changes;
 mod gh;
 mod show;
@@ -24,6 +26,7 @@ use ut_plugin_kit::command::Program;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
 use ut_plugin_kit::text::one_line;
 
+use crate::actions::Runs;
 use crate::changes::Changes;
 use crate::gh::{Ci, Gh, Note, Pr, SignedOut, Target};
 use crate::words::Words;
@@ -150,6 +153,9 @@ pub struct GitHub {
     /// UnifyTerm draws a message as a diff (0.25): a pull request's thread ends with its changes.
     diffs: bool,
     changes: Changes,
+    /// UnifyTerm draws timelines (0.26): a pull request's Actions.
+    timelines: bool,
+    runs: Runs,
 }
 
 impl GitHub {
@@ -174,6 +180,8 @@ impl GitHub {
             rich: hello.host_at_least(0, 24),
             diffs: hello.host_at_least(0, 25),
             changes: Changes::default(),
+            timelines: hello.host_at_least(0, 26),
+            runs: Runs::default(),
         }
     }
 
@@ -187,7 +195,7 @@ impl GitHub {
 
     fn manifest_of(&self) -> Value {
         let words = self.words;
-        json!({
+        let mut manifest = json!({
             "protocol": rpc::PROTOCOL,
             "name": "github",
             "title": words.title,
@@ -212,7 +220,61 @@ impl GitHub {
                 {"id": "refresh", "title": words.refresh, "key": "R", "on": "view"}
             ],
             "tools": tools::offered(),
-        })
+        });
+        if self.timelines {
+            self.with_timeline(&mut manifest);
+        }
+        manifest
+    }
+
+    /// UnifyTerm 0.26's: a pull request's Actions as a timeline, opened from its row by `A`; the
+    /// item's and the thread's actions only on the lists (a timeline's rows are runs, jobs, steps),
+    /// the page of a run, job or step on `w` there (`o` folds a timeline's row).
+    fn with_timeline(&self, manifest: &mut Value) {
+        let words = self.words;
+        let lists = json!([INBOX, PRS]);
+        if let Some(list) = manifest["actions"].as_array_mut() {
+            for action in list.iter_mut().filter(|action| action["on"] != "view") {
+                action["views"] = lists.clone();
+            }
+            list.push(
+                json!({"id": "actions", "title": words.actions_open, "key": "A", "on": "item",
+                             "views": lists}),
+            );
+            list.push(
+                json!({"id": "open_run", "title": words.open, "key": "w", "on": "item",
+                             "views": [actions::VIEW]}),
+            );
+        }
+        manifest["rules"] = json!({actions::RULE: actions::rule(words)});
+        if let Some(views) = manifest["views"].as_array_mut() {
+            views.push(
+                json!({"id": actions::VIEW, "kind": "timeline", "title": words.actions,
+                              "opened": "from-item", "refresh": actions::REFRESH,
+                              "components": [{"type": "timeline", "states": actions::RULE}]}),
+            );
+        }
+    }
+
+    /// A pull request's Actions (UnifyTerm 0.26): the timeline opened from its row.
+    fn spans(&self, params: &Value) -> Result<Value> {
+        let words = self.words;
+        let view = rpc::text(params, "view")?;
+        if view != actions::VIEW {
+            bail!("no timeline {view:?}");
+        }
+        let item = params
+            .get("item")
+            .and_then(Value::as_str)
+            .context(words.not_a_pr)?;
+        let target =
+            Target::named(item, true).with_context(|| format!("no pull request {item:?}"))?;
+        match self.runs.of(self.gh()?, &self.peer, &target) {
+            actions::Now::Read(runs) if runs.is_empty() => bail!("{}", words.no_runs),
+            actions::Now::Read(runs) => Ok(json!({"rows": actions::rows(&runs, words)})),
+            actions::Now::Reading => bail!("{}", words.runs_reading),
+            actions::Now::Failed(why) => bail!("{}: {why}", words.runs_unread),
+        }
     }
 
     fn items(&self, params: &Value) -> Value {
@@ -412,6 +474,10 @@ impl GitHub {
         match rpc::text(params, "action")? {
             "refresh" => {
                 self.wake();
+                if self.timelines {
+                    self.runs.forget();
+                    self.peer.changed(actions::VIEW, None);
+                }
                 Ok(json!({"note": words.refreshing}))
             }
             "open" => {
@@ -469,6 +535,22 @@ impl GitHub {
                     format!("{} ({count})", words.rerun_started)
                 };
                 Ok(json!({"note": note}))
+            }
+            "actions" if self.timelines => {
+                let target = self.target_of(view, rpc::text(params, "item")?)?;
+                if !target.pr {
+                    bail!("{}", words.not_a_pr);
+                }
+                Ok(json!({"open": {"view": actions::VIEW, "item": target.id()}}))
+            }
+            "open_run" if self.timelines => {
+                let item = rpc::text(params, "item")?;
+                let page = self
+                    .runs
+                    .page(item)
+                    .with_context(|| format!("no run {item:?}"))?;
+                self.peer.open(&page, ASKED_WITHIN)?;
+                Ok(json!({"note": words.opened}))
             }
             other => bail!("no action {other:?}"),
         }
@@ -604,6 +686,7 @@ impl rpc::Plugin for GitHub {
             "thread/get" => Ok(self.thread(params)?),
             "action/run" => Ok(self.action(params)?),
             "tool/call" => Ok(tools::call(self, params)),
+            "spans/list" if self.timelines => Ok(self.spans(params)?),
             "file/get" => Err(Refusal::new(rpc::FAILED, "this version shows no files")),
             other => Err(Refusal::no_method(other)),
         }
