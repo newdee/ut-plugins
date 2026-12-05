@@ -80,3 +80,15 @@ A scratch test, not kept, with the pretend gh, as UnifyTerm 0.26:
 
 - The slow test now also asks, with gh slowed to 3 s a call, a pull request with no runs (two calls, 6 s and more, under the 8 s waited): answered "no runs", not "reading". Mutations G1 to G30 and G31 (the first read waited 6 s): 31 of 31 caught; G31 by the slow test. G19's text in my list still said 6 s (my list's fault: not applied); written for `ASKED_WITHIN`, run again: caught.
 - Against the released 0.3.0: as UnifyTerm 0.11 to 0.25, 84 of 84 answers byte for byte alike; as 0.26 the 6 alike. The workspace: 281 passed, 0 failed; clippy and fmt clean.
+
+### Round 2 (clean 2): reproducibility
+
+- The Mac (3a1191e, Rust 1.100.1): clippy 0; github's tests 5 runs, each 23 + 19 passed; the two slow-read tests 10 runs, 10 passed (the new 6 s read under the 8 s wait each time). Windows: 5 runs, each 23 + 19; the slow tests 10 of 10. The new program against itself, 3 passes: 28 of 28 alike.
+
+### Round 3 (clean 3): edges, errors, threads
+
+- The edge scratch again: odd items (5 refused "no pull request", `../x#1` among them), an odd head, signed out, a proxy's page, a run's jobs gone, nulls (read: a run `CI`, a job with no name, a step `x y`), 2,000 rows after 1.01 s, again 0.18 s.
+- Live, real gh, 3 fresh starts on cli/cli#15246: 110 rows after 6.63, 6.68 and 5.74 s (under the 8 s); cli/cli#1 "no runs" after 3.51 s.
+- Read for threads and errors: a read is started once per pull request (`reading`), its waiters woken by `notify_all` when kept; a failed jobs read ends the read with its reason, the other jobs' threads end by themselves; a jobs thread that panics is a reason, not a panic; the ended runs' jobs kept 64 at most, reads 16. A read in flight when `R` is pressed is kept as new (it began less than a read's time before): left as it is. A job with no name gets an empty label (GitHub's schema requires a job's name): left as it is.
+
+Three rounds in a row with nothing found: accepted.
