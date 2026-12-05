@@ -30,3 +30,22 @@ Shannon's methods used: simplify (one view opened from a row, no new setting, no
 - `ut plugin check` with UnifyTerm 0.26.0 (3b0afd4): the view `actions` (timeline, opened from a row), `rules actions (6 states)`, the actions A and w; nothing left out.
 - Real GitHub, read only, a scratch test not kept, as UnifyTerm 0.26 in Chinese: the public pull request cli/cli#15246: 3 runs (Code Scanning, Lint, Unit and Integration Tests), 109 rows, waits shown (排队 2 to 4 s before each job), skipped steps (已跳过), first answer after 5.56 s, again 7.7 ms (kept). cli/cli#1 (no runs on its commit): "这个 PR 的最新提交上没有 Actions 运行" after 3.5 s.
 - The workspace on Windows: 280 passed, 0 failed, 7 ignored; clippy and fmt clean.
+
+## The first count
+
+### Round 1 (clean 1): static consistency
+
+- Read against the code: the README (intro, Needs, the rows `A`, `w`, `R`, "How it reads GitHub", Tests), the release notes, the crate's description, the module and function comments, the fake's header. Every constant (`VIEW`, `RULE`, `REFRESH`, `FRESH_*`, `FIRST_WAIT`, `READ_WITHIN`, `KEPT_MOST`, `DONE_KEPT_MOST`, `PAGE`, `ROWS_MOST`) and every new word is used. The workspace after the last change: 280 passed, 0 failed.
+
+### Round 2 (clean 2): reproducibility
+
+- Windows: github's tests 5 runs, each 22 + 19 passed; the 0.26 test alone 10 of 10. The Mac (6461b61, Rust 1.100.1): clippy of the workspace 0; github's tests 5 runs, each 22 + 19 passed; the 0.26 test alone 10 of 10. The new program against itself, fresh processes, as 0.25 and 0.26, 3 passes: 28 of 28 answers byte for byte alike each time.
+
+### Round 3 (found; the count starts again): edges
+
+A scratch test, not kept, with the pretend gh, as UnifyTerm 0.26:
+
+- Odd items: `o/r#0`, `o/r`, `o/r#abc`, `-o/r#1`: "no pull request". **Found: `../x#1` was taken** and asked of gh. `Target::named` (shared by threads, actions and tools since 0.1.0) let a name be only dots; the new code puts the repository into a REST address (`repos/../x/...`). Classified: common (one shared parser, every caller), an edge left out. Fixed at the parser: a part of only dots is no name (GitHub allows none). Unit test: `../x#1`, `o/..#1`, `./r#1`.
+- A head that is not a commit's (`not-hex; rm`): "gh gave no head commit". Signed out: "the Actions could not be read: gh is not signed in". A proxy's page: "gh pr printed no JSON". A run's jobs gone (404): the read refused with GitHub's words (kept as it is: true and short-lived; the next read 10 s later).
+- **Found: one `null` lost the whole timeline** (`name: null` on a job: "invalid type: null, expected a string"). GitHub's schema lets a run's `name` be null; serde's `default` covers a missing field, not a null one. Classified: structural (every field read had the same assumption). Fixed in one place: every field GitHub may leave empty reads null as missing (`or_default`); a run's attempt none is the first; a run with no name is named by its workflow's file, else its number. Unit test `a_null_reads_as_nothing_and_a_run_with_no_name_is_named_by_its_file`; it found at once that two runs with no name got an empty `· ` (the twin check compared the raw names): fixed, comparing the names shown, and the event only when there is one.
+- 30 workflows of 100 jobs of 10 steps: 2,000 rows (cut there), the first answer 1.02 s, again 0.18 s.

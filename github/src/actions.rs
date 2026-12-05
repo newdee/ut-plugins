@@ -115,42 +115,52 @@ pub fn rule(words: &Words) -> Value {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Run {
     pub id: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub workflow_id: u64,
-    #[serde(default)]
+    /// The workflow's file: a run's name when it has none.
+    #[serde(default, deserialize_with = "or_default")]
+    pub path: String,
+    #[serde(default, deserialize_with = "or_default")]
     pub event: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub status: String,
     #[serde(default)]
     pub conclusion: Option<String>,
-    #[serde(default = "first", rename = "run_attempt")]
-    pub attempt: u32,
+    /// Its attempt (none: the first).
+    #[serde(default, rename = "run_attempt")]
+    pub attempt: Option<u32>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default, rename = "run_started_at")]
     pub started_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub html_url: String,
     /// Its jobs (read apart).
     #[serde(skip)]
     pub jobs: Vec<Job>,
 }
 
-fn first() -> u32 {
-    1
+/// GitHub may write null where a field has nothing (a run's `name`, by its schema): read as
+/// missing, so one null does not lose the whole timeline.
+fn or_default<'de, D, T>(reader: D) -> std::result::Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(reader)?.unwrap_or_default())
 }
 
 /// A job of a run, as `actions/runs/<id>/jobs` gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Job {
     pub id: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub status: String,
     #[serde(default)]
     pub conclusion: Option<String>,
@@ -160,12 +170,12 @@ pub struct Job {
     pub started_at: Option<String>,
     #[serde(default)]
     pub completed_at: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub html_url: String,
     /// The runner that took it; none: it never ran (cancelled while it waited).
     #[serde(default)]
     pub runner_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub steps: Vec<Step>,
 }
 
@@ -183,11 +193,11 @@ impl Job {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Step {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub number: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub status: String,
     #[serde(default)]
     pub conclusion: Option<String>,
@@ -291,18 +301,23 @@ fn run_pieces(run: &Run) -> Vec<Piece> {
     }
 }
 
-/// A run's label: its workflow's name, its attempt when it was run again, and what started it
-/// when two runs shown have one name.
+/// A run's name: its workflow's, else its workflow's file, else its number.
+fn run_name(run: &Run) -> String {
+    [&run.name, &run.path]
+        .into_iter()
+        .find(|name| !name.trim().is_empty())
+        .map_or_else(|| format!("#{}", run.id), |name| one_line(name))
+}
+
+/// A run's label: its name, its attempt when it was run again, and what started it when two runs
+/// shown have one name.
 fn run_label(run: &Run, twin: bool, words: &Words) -> String {
-    let mut label = one_line(&run.name);
-    if run.attempt > 1 {
-        let _ = write!(
-            label,
-            "{}{}{}",
-            words.attempt.0, run.attempt, words.attempt.1
-        );
+    let mut label = run_name(run);
+    let attempt = run.attempt.unwrap_or(1);
+    if attempt > 1 {
+        let _ = write!(label, "{}{}{}", words.attempt.0, attempt, words.attempt.1);
     }
-    if twin {
+    if twin && !run.event.trim().is_empty() {
         let _ = write!(label, " · {}", one_line(&run.event));
     }
     label
@@ -314,7 +329,7 @@ pub fn rows(runs: &[Run], words: &Words) -> Vec<Value> {
     for run in runs {
         let twin = runs
             .iter()
-            .any(|other| other.id != run.id && other.name == run.name);
+            .any(|other| other.id != run.id && run_name(other) == run_name(run));
         let run_id = format!("run:{}", run.id);
         rows.push(json!({
             "id": run_id,
@@ -548,7 +563,7 @@ impl Runs {
         let reads: Vec<_> = runs
             .iter()
             .map(|run| {
-                let key = (run.id, run.attempt);
+                let key = (run.id, run.attempt.unwrap_or(1));
                 let done = self
                     .inner()
                     .done
@@ -659,7 +674,8 @@ mod tests {
             event: event.into(),
             status: "completed".into(),
             conclusion: Some("success".into()),
-            attempt: 1,
+            attempt: Some(1),
+            path: String::new(),
             created_at: Some(at(created)),
             started_at: Some(at(created)),
             updated_at: Some(at(created + 60)),
@@ -869,7 +885,7 @@ mod tests {
         let mut ci_old = run(10, "CI", 1, "push", 0);
         ci_old.conclusion = Some("failure".into());
         let mut ci = run(11, "CI", 1, "push", 100);
-        ci.attempt = 2;
+        ci.attempt = Some(2);
         let ci_pr = run(12, "CI", 1, "pull_request", 100);
         let mut lint = run(13, "Lint", 2, "push", 100);
         lint.status = "queued".into();
@@ -953,6 +969,34 @@ mod tests {
             .iter()
             .map(|row| row["label"].as_str().unwrap_or_default().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_null_reads_as_nothing_and_a_run_with_no_name_is_named_by_its_file() {
+        let runs: Vec<Run> = serde_json::from_value(json!([
+            {"id": 1, "name": null, "path": ".github/workflows/ci.yml", "workflow_id": null, "event": null,
+             "status": null, "conclusion": null, "run_attempt": null, "created_at": null, "html_url": null},
+            {"id": 2},
+            {"id": 5, "name": "CI", "event": null},
+            {"id": 6, "name": "CI", "event": "push"}
+        ]))
+        .expect("read");
+        let jobs: Vec<Job> = serde_json::from_value(json!([
+            {"id": 3, "name": null, "status": null, "steps": null, "runner_name": null, "html_url": null},
+            {"id": 4, "steps": [{"number": null, "name": null, "status": null}]}
+        ]))
+        .expect("read");
+        assert_eq!((jobs[0].steps.len(), jobs[1].steps.len()), (0, 1));
+        let words = Words::of(false);
+        let labels: Vec<String> = rows(&runs, words)
+            .iter()
+            .map(|row| row["label"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(
+            labels,
+            [".github/workflows/ci.yml", "#2", "CI", "CI · push"],
+            "what started a run said only when known"
+        );
     }
 
     #[test]

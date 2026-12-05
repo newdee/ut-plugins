@@ -335,9 +335,12 @@ impl Target {
     pub fn named(id: &str, pr: bool) -> Option<Self> {
         let (repo, number) = id.rsplit_once('#')?;
         let (owner, name) = repo.split_once('/')?;
+        // GitHub's names: letters, digits, - _ and dots, never only dots (`..` would climb out of
+        // an address).
         let fine = |part: &str| {
             !part.is_empty()
                 && !part.starts_with('-')
+                && part.bytes().any(|b| b != b'.')
                 && part
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
@@ -592,7 +595,8 @@ mod tests {
         let target = Target::named("o-1/r.x#5", true).expect("named");
         assert_eq!(target.id(), "o-1/r.x#5");
         for bad in [
-            "o/r", "o#5", "o/r#0", "o/r#x", "-o/r#1", "o/r;x#1", "/r#1", "o/r/s#1",
+            "o/r", "o#5", "o/r#0", "o/r#x", "-o/r#1", "o/r;x#1", "/r#1", "o/r/s#1", "../x#1",
+            "o/..#1", "./r#1",
         ] {
             assert_eq!(Target::named(bad, true), None, "{bad} taken");
         }
