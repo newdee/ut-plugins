@@ -49,3 +49,25 @@ A scratch test, not kept, with the pretend gh, as UnifyTerm 0.26:
 - A head that is not a commit's (`not-hex; rm`): "gh gave no head commit". Signed out: "the Actions could not be read: gh is not signed in". A proxy's page: "gh pr printed no JSON". A run's jobs gone (404): the read refused with GitHub's words (kept as it is: true and short-lived; the next read 10 s later).
 - **Found: one `null` lost the whole timeline** (`name: null` on a job: "invalid type: null, expected a string"). GitHub's schema lets a run's `name` be null; serde's `default` covers a missing field, not a null one. Classified: structural (every field read had the same assumption). Fixed in one place: every field GitHub may leave empty reads null as missing (`or_default`); a run's attempt none is the first; a run with no name is named by its workflow's file, else its number. Unit test `a_null_reads_as_nothing_and_a_run_with_no_name_is_named_by_its_file`; it found at once that two runs with no name got an empty `· ` (the twin check compared the raw names): fixed, comparing the names shown, and the event only when there is one.
 - 30 workflows of 100 jobs of 10 steps: 2,000 rows (cut there), the first answer 1.02 s, again 0.18 s.
+
+## The second count
+
+### Round 1 (found; the count starts again): the mechanism
+
+- Mutations G1 to G24 again (G22 written for the attempt now optional) and 4 for the fixes (G25 a name of dots taken, G26 a null not read as nothing, G27 an empty event said, G28 no file for a nameless run): 27 of 28 caught. **Found: G27 not caught**: no test had two runs of one name with no event (the null test's two runs had different names). A test left out: added (`CI` with no event and `CI · push`); G27 caught.
+
+## The third count
+
+### Round 1 (clean 1): the mechanism
+
+- Against the released 0.3.0 (the shared parser changed): as UnifyTerm 0.11 to 0.25, 84 of 84 answers byte for byte alike; as 0.26 the 6 alike, the rest differing as meant. Mutations G1 to G28 on this code: 28 of 28 caught, the tree clean after each group. The workspace: 281 passed, 0 failed; clippy and fmt clean.
+
+### Round 2 (clean 2): reproducibility
+
+- The Mac (a9711ad, Rust 1.100.1): clippy 0; github's tests 5 runs, each 23 + 19 passed; the two slow-read tests 10 runs, 10 passed. Windows: 5 runs, each 23 + 19; the slow tests 10 of 10. The new program against itself, 3 passes: 28 of 28 alike.
+
+### Round 3 (found; the count starts again): edges
+
+- The edge scratch again (odd items, an odd head, signed out, a proxy's page, a run's jobs gone, nulls, 2,000 rows): each as fixed (`../x#1`: no pull request; nulls read; 2,000 rows 1.11 s, again 0.18 s).
+- Real GitHub data, this repository's run 47411820777 (attempt 2), its run and jobs as GitHub gave them put in the pretend gh's world: `CI (attempt 2)`; `test (macos-latest)` queued 20:03:24 to 20:13:28, success to 20:15:58; ubuntu and windows (carried over) success 19:46:47 to 19:48:39 and 19:49:56; 34 rows.
+- **Found by review: `R` might not make a read old** within 60 s of the machine's start: `forget` set the read's time 60 s back with `Instant::checked_sub`, which fails that early (then nothing changed). Classified: one place, an edge case. Fixed: a read made old is marked old (a flag), not given a false time; a new read is not old. Unit test (kept, fresh; forgotten, not fresh).

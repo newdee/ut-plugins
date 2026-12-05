@@ -411,6 +411,8 @@ struct Kept {
     pr: String,
     at: Instant,
     now: Now,
+    /// Made old (`R`): read again when next asked for.
+    old: bool,
 }
 
 impl Kept {
@@ -419,7 +421,7 @@ impl Kept {
     fn fresh(&self) -> bool {
         let ended = matches!(&self.now, Now::Read(runs)
             if !runs.is_empty() && runs.iter().all(|run| run.status == "completed"));
-        self.at.elapsed() < if ended { FRESH_DONE } else { FRESH_RUNNING }
+        !self.old && self.at.elapsed() < if ended { FRESH_DONE } else { FRESH_RUNNING }
     }
 }
 
@@ -476,7 +478,7 @@ impl Runs {
     /// Every read old: each is read again when next asked for.
     pub fn forget(&self) {
         for kept in &mut self.inner().kept {
-            kept.at = Instant::now().checked_sub(FRESH_DONE).unwrap_or(kept.at);
+            kept.old = true;
         }
     }
 
@@ -519,6 +521,7 @@ impl Runs {
             pr: pr.to_owned(),
             at: Instant::now(),
             now,
+            old: false,
         });
         let over = inner.kept.len().saturating_sub(KEPT_MOST);
         inner.kept.drain(..over);
@@ -1023,6 +1026,7 @@ mod tests {
             pr: "o/r#1".into(),
             at: Instant::now().checked_sub(ago).expect("a time"),
             now,
+            old: false,
         };
         assert!(kept(Now::Read(vec![ended.clone()]), Duration::from_secs(30)).fresh());
         assert!(!kept(Now::Read(vec![ended.clone()]), Duration::from_secs(61)).fresh());
@@ -1034,5 +1038,11 @@ mod tests {
             "no runs yet"
         );
         assert!(kept(Now::Failed(String::new()), Duration::from_secs(1)).fresh());
+        // Made old: at once, however lately read.
+        let runs = Runs::default();
+        runs.keep("o/r#1", Now::Read(Vec::new()));
+        assert!(runs.inner().kept[0].fresh());
+        runs.forget();
+        assert!(!runs.inner().kept[0].fresh(), "R reads again");
     }
 }
