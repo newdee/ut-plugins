@@ -14,7 +14,7 @@ The GitHub plugin for [UnifyTerm](https://github.com/newdee/unifyterm): the Acti
 
 ## How it reads
 
-Your repositories (`gh api user/repos?sort=pushed`, again every 10 minutes or on `R`), then each one's latest 30 runs, five repositories at once. The table is answered from what was read; a read older than 30 seconds is read again in the background (120 seconds when no run is going or waiting), and UnifyTerm is told only when it changed. The first read is waited for up to 8 seconds; a slower one says "Reading the workflow runs…" and fills in by itself (here: 10 repositories, 71 rows, read in 17 seconds; answered again in 3 ms).
+Your repositories (`gh api user/repos?sort=pushed`, again every 10 minutes or on `R`), then each one's latest 30 runs, five repositories at once. The table is answered from what was read; a read older than 30 seconds is read again in the background (120 seconds when no run is going or waiting), and UnifyTerm is told only when it changed. The first read is waited for up to 8 seconds; a slower one says "Reading the workflow runs…" and fills in by itself (here: 10 repositories, 66 rows, in after 9 seconds; answered again in 4 ms).
 
 ## Changed
 
