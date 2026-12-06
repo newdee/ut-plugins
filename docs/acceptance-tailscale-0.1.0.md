@@ -58,3 +58,25 @@ After the fixes: unit 13, plugin 9 passed; clippy 0; mutations on the fixes 4 of
 Read `main.rs` and `status.rs` whole (77526dc) for error paths, locks and threads. Held: the kit answers one call at a time (`kit/src/rpc.rs` `serve`), so two answers never read at once; `reading` keeps the background's read and an answer's apart; a poisoned lock is taken as it is; `stop` drops the waker and the reads end after the one running; a read is given up after 5 s; a failed or stopped read keeps `good` for the actions.
 
 Found: **`R` pressed many times while a read runs made as many reads, one after another**: each press queues a wake, and the loop took one per rest. Classified: common: of the seven plugins that read in the background, rss, docker, ics, procs and feishu drop the wakes left after one (`while woken.try_recv().is_ok() {}`); git 0.1.0 and tailscale did not. Structural: the same loop written seven times, two of them wrong. Fixed at a shared point: the kit's `rpc::rest(woken, pause)` (waits, wakes that came meanwhile count as one, false when the run ended), used by tailscale; kit unit test; plugin test (after `R` starts a read of 800 ms, four more presses make one read more: 3 reads, not 6; three runs 4.1 to 4.2 s). Mutation (the wakes not dropped): caught. Git 0.1.0 has the same fault (its rounds after `R` while repositories are unread skip the rest it keeps between rounds): to be fixed in git 0.1.1 with `rest`, after this release; the five plugins that are right keep their own line until they next change.
+
+## The third count
+
+### Round 1 (clean 1): static consistency, and the whole workspace (the kit changed)
+
+- Words 52 of 52 used (`not_running_bare` new); no `RecvTimeoutError` left in tailscale; `rpc::rest` used by tailscale only, as recorded. README and notes against b0cb11e: nothing they say changed (`R` reads now; many presses are not a promise either makes).
+- Workspace: `cargo fmt --check` 0; clippy 0. The tests, 6 runs of the workspace: 340 passed, 0 failed, 7 ignored in 4 of them; **2 failed in two** (the first, fail-fast, stopped after 124 passed without naming it; the sixth named them): git's `a_round_the_time_runs_out_on_is_made_up_by_the_next` (four of 16 slow repositories "unreadable") and `a_fetch_asks_nothing_on_the_terminal_and_a_failure_is_named` ("Reading the repositories…" when the fetch came). Not the code under acceptance, on these grounds: git's code is as released (`git diff git-v0.1.0 -- git/` empty); the kit's change since then is `rest` and its import, which git does not call; both tests race a time limit with real processes (the first says itself that it "depends on the machine's load"); git's plugin tests alone 5 runs in a row: 8 passed each, 22.7 to 25.2 s. That the machine was busier in those two runs is inference. The count goes on; making git's tests hold under load goes with git 0.1.1.
+
+### Round 2 (clean 2): macOS, and reproducibility
+
+- Windows (b0cb11e): the tailscale and kit tests 5 times running: 13 + 10 + 30 passed each, the plugin tests 5.3 to 5.4 s. The same made-up world in three separate runs of the plugin: the rows (1,018 bytes) and every machine's details (1,698 bytes) gave the same hash each time (`aafb6ee0e945b53e`).
+- The Mac (b0cb11e): clippy (`+1.100.1`, the workspace, `-D warnings`) 0; the tailscale tests 3 times: 13 + 10 passed each, 5.2 s; the kit 30 passed.
+
+### Round 3 (clean 3): the mechanisms alive (an input changed, the output changes)
+
+A scratch test (never merged), b0cb11e:
+- `refresh_seconds`: unset (10), 2 reads in 11.5 s; 5, 3 reads (at 0, 5 and 10 s).
+- `locale`: `en` the filter "Online" keeps 4 of 6, the state "online"; `zh-CN` the filter "在线" keeps 4, the state "在线"; "在线" in an English run is no filter of its own (all 6), as designed. Against the real tailnet (before the rounds) the line said "已连接 · …".
+- The host: the numbers answered for 0.25.0, refused for 0.15.0, 0.21.0, 0.22.0, 0.24.0; `agents: read` from 0.22 and the components from 0.25 held by the plugin tests' manifests.
+- The settings the plugin tests hold, each caught when broken (mutations above): `notify` (T7), `notify_machines` (T6), `ssh` (T12), the counters not news (T8), the line said once (T17), the relay pong (T10), two reads (T1), many in one note (T2), many wakes one read (W1).
+
+**Acceptance passed: rounds 1 to 3 of the third count clean in a row.**
