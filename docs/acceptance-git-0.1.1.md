@@ -22,3 +22,27 @@ Shannon's methods used: similar problem (tailscale's fix, the five loops that we
 ## Before the rounds
 
 - git: unit 13, plugin 8 passed; clippy 0; `cargo xtask check --tag git-v0.1.1`: the notes found.
+
+
+## The first count
+
+### Round 1 (clean 1): static consistency, and the whole workspace
+
+- b0fb90e. `git diff git-v0.1.0 -- git/src`: `main.rs` only, 4 lines in and 4 out (the import, the loop's end); no `RecvTimeoutError` left in git; `rpc::rest` used by git and tailscale. What the record and the notes say against the code: `READ_FAIR` 4 s (`git/src/repo.rs:47`), `pause_after` kept, `ut plugin update` exists (uni-term `crates/ut/src/plugin.rs:32`), "nothing else changed" (the diff above).
+- Workspace: `cargo fmt --check` 0; clippy 0; the tests 3 runs in a row: 340 passed, 0 failed, 7 ignored each.
+
+### Round 2 (clean 2): macOS, and reproducibility
+
+- Windows (b0fb90e): git's tests 5 times running: 13 + 8 passed each, the plugin tests 24.0 to 26.0 s. The same world asked three times in a window's run (a scratch test, never merged), in three separate runs: the rows and every repository's details 8,119 bytes each time, the same bytes all three times in each run.
+- The Mac (b0fb90e): clippy (`+1.100.1`, the workspace, `-D warnings`) 0; git's tests 3 times: 13 + 8 passed each, 16.6 to 16.8 s.
+
+### Round 3 (clean 3): edges, and the mechanism alive
+
+- `first_read` alive (a scratch test, never merged): a window's run over 12 repositories whose status takes 5 s (the slow git): `World::start` waited 11.3 s (longer than one answer's 8 s: it asked again), then the rows came in 3.4 ms (24 rows).
+- A heavy load made on purpose (two loops running the docker, procs and github tests beside), git's plugin tests 5 runs each:
+  - 0.1.1's tests: the tests that start a window's run failed 0 times; `a_round_the_time_runs_out_on_is_made_up_by_the_next` failed in 4 (8 of its 16 slow repositories "unreadable").
+  - 0.1.0's tests, the same load, the same plugin: the tests that start a window's run failed 3 times (`a_big_diff_is_cut_at_a_file_s_start_and_said` twice, `a_fetch_asks_nothing_on_the_terminal_and_a_failure_is_named` once); the slow-repository test in 2.
+  - The slow-repository test's failures are not the code's, on these grounds: eight repositories each given the full 8 s for 5 s of waiting did not finish, which the plugin rightly calls unreadable (`trusted`: given at least `READ_FAIR`); it fails with 0.1.0's tests as with 0.1.1's, under the same load; without the load it passed every run (5 runs alone, 3 runs of the workspace, 5 on Windows and 3 on the Mac in round 2). It is the 3 s of room said above. That the load is what slowed the processes is inference (the failures come only with it).
+- No processes left after the runs (`unifyterm-*`, `slow_git`: 0).
+
+**Acceptance passed: rounds 1 to 3 of the first count clean in a row.**
