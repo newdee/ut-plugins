@@ -4,7 +4,7 @@ The GitHub plugin for [UnifyTerm](https://github.com/newdee/unifyterm): the Acti
 
 - **Workflow runs (`runs`)**: a table of the newest run of each workflow on each branch, in the 10 repositories you pushed to last (`actions_repo_count`, 1 to 30), or the ones `actions_repos` names. Columns: repository, workflow, branch, event, state, started, how long it took (or has taken so far). It also stands in the side column.
 - **The failed first**, then waiting, running, cancelled (faint), passed, skipped (faint); the newest first within each. A failure since fixed on its branch is not shown (only the newest run of a workflow on a branch is).
-- **A repository whose runs could not be read** is a red row at the top; its details say why (for example GitHub's 404).
+- **A repository whose runs could not be read** is a red row at the top; its details say why (for example GitHub's 404). The runs read of it before stay in the table.
 - **Filters**: All, Failed, Running (and waiting). Search looks in repositories, workflows, branches and commits' titles.
 - **A run's details**: the commit's title, who started it, its state and length, then its jobs with their states and lengths.
 - **`r` reruns the failed jobs** of the run at the cursor (`gh run rerun --failed`), after UnifyTerm asks you to confirm. A run that did not fail is said, and nothing is sent.

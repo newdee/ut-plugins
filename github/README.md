@@ -74,7 +74,7 @@ UnifyTerm's `[plugins.github] proxy` reaches gh as `HTTPS_PROXY`.
 | `o` Open | Opens the item's page in your browser. |
 | `R` Refresh | Reads GitHub now (the Actions timeline's runs and the table of runs too). |
 | `A` Actions timeline (UnifyTerm 0.26) | On a pull request's row (My PRs, or a notification about one): opens its Actions as a timeline. A row for the newest run of each workflow on the pull request's newest commit (one of a push and one of a pull request when both ran; `(attempt 2)` when it was run again), its jobs under it, each job's steps under the job. States: queued and skipped faint, success green, cancelled yellow, running blue, failure red; a run's row shows its jobs' most pressing state at each moment. A job's wait for a runner shows as queued before its run. UnifyTerm reads it again every 15 seconds while it is shown. |
-| Workflow runs (`runs`, UnifyTerm 0.15) | A table of the newest run of each workflow on each branch, in the repositories you pushed to last (10; `actions_repo_count`), or those `actions_repos` names: repository, workflow, branch, event, state, started, how long it took (or has taken so far). A failure since fixed on its branch is not shown. The failed first, then waiting, running, cancelled (faint), passed, skipped (faint); the newest first within each. A repository whose runs could not be read is a red row first, its details saying why. Filters: All, Failed, Running (and waiting). Search looks in repositories, workflows, branches and commits' titles. It also stands in the side column. With UnifyTerm 0.25, numbers above it: failed, running, queued, repositories. |
+| Workflow runs (`runs`, UnifyTerm 0.15) | A table of the newest run of each workflow on each branch, in the repositories you pushed to last (10; `actions_repo_count`), or those `actions_repos` names: repository, workflow, branch, event, state, started, how long it took (or has taken so far). A failure since fixed on its branch is not shown. The failed first, then waiting, running, cancelled (faint), passed, skipped (faint); the newest first within each. A repository whose runs could not be read is a red row first, its details saying why; the runs read of it before stay. Filters: All, Failed, Running (and waiting). Search looks in repositories, workflows, branches and commits' titles. It also stands in the side column. With UnifyTerm 0.25, numbers above it: failed, running, queued, repositories. |
 | A run's details | Repository, workflow, branch, event, the commit's title, who started it, state, when it started, how long it took; then its jobs with their states and lengths. |
 | `r` Rerun failed jobs (on the table of runs) | Runs the run's failed and cancelled jobs again (`gh run rerun --failed`), after you confirm. A run that did not fail: said, nothing sent. |
 | `w` Open (on the table of runs) | Opens the run's page. |
@@ -123,7 +123,7 @@ again every 10 minutes or on `R`), then each one's latest 30 runs (`gh api
 repos/<repo>/actions/runs`), five at once. It is answered from what was read; a read older than 30
 seconds is read again in the background when a run is going or waiting (120 seconds when none is),
 and UnifyTerm is told only when it changed; UnifyTerm asks again every 30 seconds while it shows. The
-first read is waited for up to 8 seconds. A run's details read its jobs then.
+first read is waited for up to 8 seconds. A run's details read its jobs then, within the same 8 seconds (half of them at most for a first read): jobs slower than that are said, not waited for.
 
 ## Tools for agents
 
