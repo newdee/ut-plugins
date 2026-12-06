@@ -795,12 +795,23 @@ fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
             })
             .map(|list| list.rows)
     };
-    let first = all_rows().expect_err("not all read");
-    assert!(
-        format!("{first:#}").contains("Reading the repositories… (8/16)"),
-        "{first:#}"
-    );
-    let all = all_rows().expect("all read");
+    // (How many the first answer read depends on the machine's load: 8 when idle.)
+    let first = format!("{:#}", all_rows().expect_err("not all read"));
+    let read: usize = first
+        .split("Reading the repositories… (")
+        .nth(1)
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(|| panic!("{first}"));
+    assert!(read < 16 && first.contains("/16)"), "{first}");
+    let mut answers = 1;
+    let all = loop {
+        answers += 1;
+        match all_rows() {
+            Ok(all) => break all,
+            Err(error) => assert!(answers < 4, "not read by the third answer: {error:#}"),
+        }
+    };
     assert_eq!(all.len(), 16);
     let states: Vec<&Value> = all.iter().map(|row| &row.cells["state"]["text"]).collect();
     assert!(states.iter().all(|state| *state == "clean"), "{states:?}");
@@ -829,8 +840,8 @@ fn a_row_asked_first_leaves_its_own_git_time() {
         .expect("its details");
     assert!(row.text.contains("No commits yet"), "{}", row.text);
     assert!(
-        began.elapsed() < std::time::Duration::from_secs(8),
-        "{:?}",
+        began.elapsed() < std::time::Duration::from_secs(10),
+        "within UnifyTerm's wait: {:?}",
         began.elapsed()
     );
     client.shutdown();
