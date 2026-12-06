@@ -6,7 +6,7 @@
 //! `diffs` (by `owner/repo#number`, as `gh pr diff` prints it; none: GitHub's "too large"), and
 //! `runs` (by commit, as `gh run list` gives them), `workflow_runs` (by commit, as `GET
 //! actions/runs?head_sha=` gives them) and `jobs` (by run id, as `GET actions/runs/<id>/jobs`; none:
-//! GitHub's 404), `my_repos` (as `GET user/repos` gives them), `repo_runs` (by `owner/repo`, as `GET
+//! GitHub's 404), `my_repos` (as `GET user/repos` gives them, `per_page` at most), `repo_runs` (by `owner/repo`, as `GET
 //! actions/runs` with no commit gives them; none: GitHub's 404) and `run` (by run id, as `GET
 //! actions/runs/<id>`; none: 404). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
 //! wait before answering; DIR/signed-out makes every call say gh is not signed in.
@@ -81,7 +81,18 @@ fn main() {
             print(&Value::Array(rows));
         }
         ["api", path] if path.starts_with("user/repos?") => {
-            print(world.get("my_repos").unwrap_or(&json!([])));
+            // As GitHub: `per_page` of them at most.
+            let most = path
+                .split(['?', '&'])
+                .find_map(|pair| pair.strip_prefix("per_page="))
+                .and_then(|n| n.parse::<usize>().ok())
+                .unwrap_or(30);
+            let repos: Vec<Value> = world
+                .get("my_repos")
+                .and_then(Value::as_array)
+                .map(|repos| repos.iter().take(most).cloned().collect())
+                .unwrap_or_default();
+            print(&json!(repos));
         }
         ["api", path] if path.starts_with("repos/") => {
             let (route, query) = path.split_once('?').unwrap_or((path, ""));

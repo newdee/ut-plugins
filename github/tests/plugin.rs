@@ -1998,3 +1998,82 @@ fn a_run_s_details_come_within_unifyterm_s_wait_when_its_jobs_are_slow() {
     std::fs::remove_file(fixture.gh().join("slow")).expect("fast again");
     client.shutdown();
 }
+
+#[test]
+fn the_runs_of_the_person_s_first_repositories_as_many_as_the_settings_say() {
+    let fixture = Fixture::new(&board_world());
+    let mut client = fixture.start_at(
+        &json!({"actions_repo_count": 1}),
+        StartedFor::Window,
+        None,
+        "0.26.0",
+    );
+    let rows = board_rows(&mut client, None, None).expect("rows");
+    assert_eq!(
+        row_ids(&rows),
+        [
+            "acme/app/runs/700",
+            "acme/app/runs/702",
+            "acme/app/runs/701",
+            "acme/app/runs/703"
+        ],
+        "the one pushed to last"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn r_brings_the_runs_as_they_are_now_and_tells_unifyterm() {
+    let fixture = Fixture::new(&board_world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    board_rows(&mut client, None, None).expect("rows");
+    client.notices(Duration::from_millis(300));
+    let mut world = board_world();
+    let t = |time: &str| format!("2026-12-01T{time}:00Z");
+    world["repo_runs"]["acme/app"]
+        .as_array_mut()
+        .expect("runs")
+        .insert(
+            0,
+            repo_run(
+                "acme/app",
+                710,
+                "CI",
+                1,
+                "main",
+                ("completed", Some("success")),
+                &t("10:00"),
+            ),
+        );
+    world["repo_runs"]["acme/web"] = json!([repo_run(
+        "acme/web",
+        810,
+        "Pages",
+        9,
+        "main",
+        ("completed", Some("failure")),
+        &t("11:00")
+    )]);
+    fixture.set_world(&world);
+    act(&mut client, "refresh", "runs", None, None).expect("R");
+    // UnifyTerm reads the table again when told; the read now is told once it is in.
+    notices_until(&mut client, |notices| {
+        notices
+            .iter()
+            .any(|n| matches!(n, Notice::ViewChanged(c) if c.view == "runs"))
+    });
+    let mut failed = Vec::new();
+    for _ in 0..50 {
+        failed = board_rows(&mut client, Some("Failed"), None).expect("rows");
+        if row_ids(&failed).contains(&"acme/web/runs/810") {
+            break;
+        }
+        client.notices(Duration::from_millis(200));
+    }
+    assert_eq!(
+        row_ids(&failed),
+        ["unread:acme/gone", "acme/web/runs/810"],
+        "700 fixed by 710 on main; 810 failed now"
+    );
+    client.shutdown();
+}
