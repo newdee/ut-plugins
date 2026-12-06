@@ -2077,3 +2077,32 @@ fn r_brings_the_runs_as_they_are_now_and_tells_unifyterm() {
     );
     client.shutdown();
 }
+
+#[test]
+fn a_repository_github_names_twice_is_read_once() {
+    let mut world = board_world();
+    world["my_repos"] =
+        json!([{"full_name": "acme/app"}, {"full_name": "acme/web"}, {"full_name": "acme/app"}]);
+    let fixture = Fixture::new(&world);
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    let rows = board_rows(&mut client, None, None).expect("rows");
+    assert_eq!(
+        row_ids(&rows),
+        [
+            "acme/app/runs/700",
+            "acme/app/runs/702",
+            "acme/app/runs/701",
+            "acme/web/runs/800",
+            "acme/app/runs/703"
+        ]
+    );
+    let calls = std::fs::read_to_string(fixture.gh().join("calls.jsonl")).expect("calls");
+    assert_eq!(
+        calls
+            .lines()
+            .filter(|line| line.contains("acme/app/actions/runs?"))
+            .count(),
+        1
+    );
+    client.shutdown();
+}

@@ -58,19 +58,22 @@ impl Repos {
                 .collect(),
             _ => Vec::new(),
         };
-        let mut unique: Vec<String> = Vec::new();
-        for name in named.iter().filter_map(|name| repo_named(name.trim())) {
-            if !unique.contains(&name) {
-                unique.push(name);
-            }
-        }
-        let named = unique;
+        let named = unique(named.iter().filter_map(|name| repo_named(name.trim())));
         if named.is_empty() {
             Self::Pushed(count)
         } else {
             Self::Named(named)
         }
     }
+}
+
+/// Each repository once, as first spelled: GitHub's names are the same in any case
+/// (`Acme/App` is `acme/app`).
+fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    names
+        .filter(|name| seen.insert(name.to_ascii_lowercase()))
+        .collect()
 }
 
 /// `owner/name` when GitHub would take it as a repository's name.
@@ -218,13 +221,14 @@ impl Board {
             "user/repos?sort=pushed&per_page={count}&affiliation=owner,collaborator,organization_member"
         );
         let listed = gh.json(&["api", &path], READ_WITHIN)?;
-        let repos: Vec<String> = listed
-            .as_array()
-            .context("GitHub gave no repositories")?
-            .iter()
-            .filter_map(|repo| repo.get("full_name").and_then(Value::as_str))
-            .filter_map(repo_named)
-            .collect();
+        let repos = unique(
+            listed
+                .as_array()
+                .context("GitHub gave no repositories")?
+                .iter()
+                .filter_map(|repo| repo.get("full_name").and_then(Value::as_str))
+                .filter_map(repo_named),
+        );
         self.inner().pushed = Some((Instant::now(), repos.clone()));
         Ok(repos)
     }
@@ -593,6 +597,26 @@ mod tests {
             jobs: Vec::new(),
             repo: repo.into(),
         }
+    }
+
+    #[test]
+    fn each_repository_is_read_once_whatever_its_case() {
+        let names = ["acme/app", "Acme/App", "acme/web", "ACME/APP", "acme/web"];
+        assert_eq!(
+            unique(names.iter().map(|name| (*name).to_owned())),
+            ["acme/app", "acme/web"]
+        );
+        let from_settings = Repos::of(Some(&json!(["Acme/App", " acme/app ", "acme/web"])), 10);
+        assert_eq!(
+            from_settings,
+            Repos::Named(vec!["Acme/App".into(), "acme/web".into()])
+        );
+        let once = ["acme/web", "acme/app"];
+        assert_eq!(
+            unique(once.iter().map(|name| (*name).to_owned())),
+            once,
+            "the order kept"
+        );
     }
 
     #[test]
