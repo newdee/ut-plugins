@@ -1,13 +1,16 @@
 //! UnifyTerm's GitHub plugin: the person's notifications as an inbox (pull requests and issues
 //! read with their comments, reviews and checks), their open pull requests with their checks in
 //! the side column, a count in the tab row, a line at the window's foot for each new notification,
-//! comments, approvals and reruns (each asked first), and with UnifyTerm 0.26 a pull request's
-//! Actions as a timeline of its runs, jobs and steps.
+//! comments, approvals and reruns (each asked first), with UnifyTerm 0.15 the Actions of the
+//! person's repositories as a table (the failed first; their failed jobs run again, asked first),
+//! and with UnifyTerm 0.26 a pull request's or a run's Actions as a timeline of its runs, jobs and
+//! steps.
 //!
 //! It speaks UnifyTerm's plugin protocol 1 (`ut-plugin-kit`) and does all its GitHub work through
 //! gh, as the person gh is signed in as. News is found by asking every `poll_seconds`.
 
 mod actions;
+mod board;
 mod changes;
 mod gh;
 mod show;
@@ -18,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
@@ -27,6 +30,7 @@ use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
 use ut_plugin_kit::text::one_line;
 
 use crate::actions::Runs;
+use crate::board::Board;
 use crate::changes::Changes;
 use crate::gh::{Ci, Gh, Note, Pr, SignedOut, Target};
 use crate::words::Words;
@@ -136,6 +140,8 @@ impl Filter {
     }
 }
 
+// Each flag is what the UnifyTerm that started the plugin draws.
+#[allow(clippy::struct_excessive_bools)]
 pub struct GitHub {
     pub peer: Peer,
     /// gh, or why there is none.
@@ -156,6 +162,10 @@ pub struct GitHub {
     /// UnifyTerm draws timelines (0.26): a pull request's Actions.
     timelines: bool,
     runs: Runs,
+    /// The Actions of the person's repositories as a table (UnifyTerm 0.15); none before.
+    board: Option<Board>,
+    /// UnifyTerm draws a line of numbers above a table (0.25).
+    stats: bool,
 }
 
 impl GitHub {
@@ -182,6 +192,19 @@ impl GitHub {
             changes: Changes::default(),
             timelines: hello.host_at_least(0, 26),
             runs: Runs::default(),
+            board: hello.host_at_least(0, 15).then(|| {
+                let count = hello.number(
+                    "actions_repo_count",
+                    board::REPOS_DEFAULT,
+                    1,
+                    board::REPOS_MOST,
+                );
+                Board::new(board::Repos::of(
+                    hello.settings.get("actions_repos"),
+                    u32::try_from(count).unwrap_or(10),
+                ))
+            }),
+            stats: hello.host_at_least(0, 25),
         }
     }
 
@@ -224,7 +247,137 @@ impl GitHub {
         if self.timelines {
             self.with_timeline(&mut manifest);
         }
+        if self.board.is_some() {
+            self.with_board(&mut manifest);
+        }
         manifest
+    }
+
+    /// UnifyTerm 0.15's: the Actions of the person's repositories as a table, its failed jobs run
+    /// again on `r` (asked first), its run's page on `w`; with 0.26 `A` opens a run's timeline.
+    /// The lists' item and thread actions stay on the lists.
+    fn with_board(&self, manifest: &mut Value) {
+        let words = self.words;
+        let mut view = json!({
+            "id": board::VIEW, "kind": "table", "title": words.board,
+            "filters": words.board_filters, "details": true, "refresh": board::REFRESH,
+            "place": "side",
+            "columns": [
+                {"id": "repo", "title": words.repo, "kind": "text", "grow": true},
+                {"id": "workflow", "title": words.workflow, "kind": "text"},
+                {"id": "branch", "title": words.branch, "kind": "text"},
+                {"id": "event", "title": words.event, "kind": "text"},
+                {"id": "state", "title": words.state, "kind": "tag"},
+                {"id": "started", "title": words.started, "kind": "time"},
+                {"id": "took", "title": words.took, "kind": "text"}
+            ]
+        });
+        if self.stats {
+            view["components"] = json!([
+                {"type": "stats"},
+                {"type": "table"},
+                {"type": "detail"}
+            ]);
+        }
+        if let Some(views) = manifest["views"].as_array_mut() {
+            views.push(view);
+        }
+        if let Some(list) = manifest["actions"].as_array_mut() {
+            for action in list.iter_mut() {
+                if action["on"] != "view" && action.get("views").is_none() {
+                    action["views"] = json!([INBOX, PRS]);
+                }
+                if action["id"] == "actions"
+                    && let Some(views) = action["views"].as_array_mut()
+                {
+                    views.push(json!(board::VIEW));
+                }
+            }
+            list.push(
+                json!({"id": "rerun_run", "title": words.rerun_run, "key": "r", "on": "item",
+                             "views": [board::VIEW], "sends": true,
+                             "confirm": words.rerun_run_confirm}),
+            );
+            list.push(
+                json!({"id": "run_page", "title": words.open, "key": "w", "on": "item",
+                             "views": [board::VIEW]}),
+            );
+        }
+    }
+
+    fn board(&self) -> Result<&Board> {
+        self.board
+            .as_ref()
+            .context("no table of runs before UnifyTerm 0.15")
+    }
+
+    /// The runs read, or why there are none to show; the first read waited for up to `within`.
+    fn board_read(&self, within: Duration) -> Result<board::Read> {
+        let words = self.words;
+        match self.board()?.now(self.gh()?, &self.peer, within) {
+            board::Seen::Read(read) if read.runs.is_empty() && read.unread.is_empty() => {
+                bail!("{}", words.board_none)
+            }
+            board::Seen::Read(read) => Ok(read),
+            board::Seen::Reading => bail!("{}", words.board_reading),
+            board::Seen::Failed(why) => bail!("{}: {why}", words.runs_unread),
+        }
+    }
+
+    fn board_rows(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if view != board::VIEW {
+            bail!("no table {view:?}");
+        }
+        let filter = board::Filter::named(params.get("filter").and_then(Value::as_str), self.words);
+        let query = params
+            .get("query")
+            .and_then(Value::as_str)
+            .map(|query| query.trim().to_lowercase())
+            .filter(|query| !query.is_empty());
+        let read = self.board_read(ASKED_WITHIN)?;
+        let now = chrono::Utc::now().timestamp_millis();
+        Ok(json!({"rows": board::rows(&read, filter, query.as_deref(), now, self.words)}))
+    }
+
+    fn board_row(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if view != board::VIEW {
+            bail!("no table {view:?}");
+        }
+        let id = rpc::text(params, "id")?;
+        // One answer's time: half for the first read, the rest for the run's jobs.
+        let until = Instant::now() + ASKED_WITHIN;
+        let read = self.board_read(ASKED_WITHIN / 2)?;
+        if let Some(repo) = id.strip_prefix("unread:")
+            && let Some((_, why)) = read.unread.iter().find(|(name, _)| name == repo)
+        {
+            return Ok(json!({"title": repo, "fields": [], "text": why}));
+        }
+        let run = self
+            .board()?
+            .run(id)
+            .with_context(|| format!("{}: {id}", self.words.no_run))?;
+        let jobs = board::jobs(
+            self.gh()?,
+            &run,
+            until.saturating_duration_since(Instant::now()),
+        );
+        let now = chrono::Utc::now().timestamp_millis();
+        Ok(board::details(
+            &run,
+            jobs.as_deref().map_err(Clone::clone),
+            now,
+            self.words,
+        ))
+    }
+
+    fn board_stats(&self, params: &Value) -> Result<Value> {
+        let view = rpc::text(params, "view")?;
+        if view != board::VIEW {
+            bail!("no numbers for {view:?}");
+        }
+        Ok(board::stats(&self.board_read(ASKED_WITHIN)?, self.words))
     }
 
     /// UnifyTerm 0.26's: a pull request's Actions as a timeline, opened from its row by `A`; the
@@ -267,9 +420,10 @@ impl GitHub {
             .get("item")
             .and_then(Value::as_str)
             .context(words.not_a_pr)?;
-        let target =
-            Target::named(item, true).with_context(|| format!("no pull request {item:?}"))?;
-        match self.runs.of(self.gh()?, &self.peer, &target) {
+        // A pull request's (opened from the lists) or a run's (from the table of runs).
+        let source =
+            actions::Source::named(item).with_context(|| format!("no pull request {item:?}"))?;
+        match self.runs.of(self.gh()?, &self.peer, &source) {
             actions::Now::Read(runs) if runs.is_empty() => bail!("{}", words.no_runs),
             actions::Now::Read(runs) => Ok(json!({"rows": actions::rows(&runs, words)})),
             actions::Now::Reading => bail!("{}", words.runs_reading),
@@ -468,15 +622,78 @@ impl GitHub {
         );
     }
 
+    /// An action on the table of runs: a run's timeline, its failed jobs run again, its page.
+    fn board_action(&self, action: &str, params: &Value) -> Result<Value> {
+        let words = self.words;
+        match action {
+            "actions" if self.timelines => {
+                let item = rpc::text(params, "item")?;
+                let run = self
+                    .board()?
+                    .run(item)
+                    .with_context(|| format!("{}: {item}", words.no_run))?;
+                Ok(
+                    json!({"open": {"view": actions::VIEW, "item": actions::run_id(&run.repo, run.id)}}),
+                )
+            }
+            "rerun_run" => {
+                let item = rpc::text(params, "item")?;
+                let run = self
+                    .board()?
+                    .run(item)
+                    .with_context(|| format!("{}: {item}", words.no_run))?;
+                if !matches!(
+                    run.state(),
+                    actions::State::Failure | actions::State::Cancelled
+                ) {
+                    return Ok(json!({"note": words.nothing_failed}));
+                }
+                self.gh()?.text(
+                    &[
+                        "run",
+                        "rerun",
+                        &run.id.to_string(),
+                        "--failed",
+                        "-R",
+                        &run.repo,
+                    ],
+                    None,
+                    self.action_within,
+                )?;
+                self.board()?.forget();
+                self.peer.changed(board::VIEW, None);
+                Ok(json!({"note": words.rerun_run_started}))
+            }
+            "run_page" => {
+                let item = rpc::text(params, "item")?;
+                let run = self
+                    .board()?
+                    .run(item)
+                    .with_context(|| format!("{}: {item}", words.no_run))?;
+                self.peer.open(&run.html_url, ASKED_WITHIN)?;
+                Ok(json!({"note": words.opened}))
+            }
+            other => bail!("no action {other:?}"),
+        }
+    }
+
     fn action(&self, params: &Value) -> Result<Value> {
         let view = params.get("view").and_then(Value::as_str).unwrap_or(INBOX);
         let words = self.words;
-        match rpc::text(params, "action")? {
+        let action = rpc::text(params, "action")?;
+        if view == board::VIEW && action != "refresh" {
+            return self.board_action(action, params);
+        }
+        match action {
             "refresh" => {
                 self.wake();
                 if self.timelines {
                     self.runs.forget();
                     self.peer.changed(actions::VIEW, None);
+                }
+                if let Some(board) = &self.board {
+                    board.forget();
+                    self.peer.changed(board::VIEW, None);
                 }
                 Ok(json!({"note": words.refreshing}))
             }
@@ -687,6 +904,9 @@ impl rpc::Plugin for GitHub {
             "action/run" => Ok(self.action(params)?),
             "tool/call" => Ok(tools::call(self, params)),
             "spans/list" if self.timelines => Ok(self.spans(params)?),
+            "rows/list" if self.board.is_some() => Ok(self.board_rows(params)?),
+            "row/get" if self.board.is_some() => Ok(self.board_row(params)?),
+            "stats/get" if self.board.is_some() && self.stats => Ok(self.board_stats(params)?),
             "file/get" => Err(Refusal::new(rpc::FAILED, "this version shows no files")),
             other => Err(Refusal::no_method(other)),
         }

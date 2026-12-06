@@ -6,7 +6,9 @@
 //! `diffs` (by `owner/repo#number`, as `gh pr diff` prints it; none: GitHub's "too large"), and
 //! `runs` (by commit, as `gh run list` gives them), `workflow_runs` (by commit, as `GET
 //! actions/runs?head_sha=` gives them) and `jobs` (by run id, as `GET actions/runs/<id>/jobs`; none:
-//! GitHub's 404). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
+//! GitHub's 404), `my_repos` (as `GET user/repos` gives them), `repo_runs` (by `owner/repo`, as `GET
+//! actions/runs` with no commit gives them; none: GitHub's 404) and `run` (by run id, as `GET
+//! actions/runs/<id>`; none: 404). Each call is added to DIR/calls.jsonl. DIR/slow holds milliseconds to
 //! wait before answering; DIR/signed-out makes every call say gh is not signed in.
 
 #![allow(clippy::too_many_lines)]
@@ -78,10 +80,29 @@ fn main() {
                 .collect();
             print(&Value::Array(rows));
         }
+        ["api", path] if path.starts_with("user/repos?") => {
+            print(world.get("my_repos").unwrap_or(&json!([])));
+        }
         ["api", path] if path.starts_with("repos/") => {
             let (route, query) = path.split_once('?').unwrap_or((path, ""));
             let parts: Vec<&str> = route.split('/').collect();
             match parts.as_slice() {
+                ["repos", owner, name, "actions", "runs"] if !query.contains("head_sha=") => {
+                    let Some(runs) = world["repo_runs"].get(format!("{owner}/{name}")).cloned()
+                    else {
+                        eprintln!("gh: Not Found (HTTP 404)");
+                        std::process::exit(1);
+                    };
+                    let count = runs.as_array().map_or(0, Vec::len);
+                    print(&json!({"total_count": count, "workflow_runs": runs}));
+                }
+                ["repos", _, _, "actions", "runs", id] => {
+                    let Some(run) = world["run"].get(*id).cloned() else {
+                        eprintln!("gh: Not Found (HTTP 404)");
+                        std::process::exit(1);
+                    };
+                    print(&run);
+                }
                 ["repos", _, _, "actions", "runs"] => {
                     let sha = query
                         .split('&')

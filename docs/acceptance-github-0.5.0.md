@@ -1,0 +1,28 @@
+# github 0.5.0: the Actions of all your repositories in one table
+
+## Why
+
+The person's order of 2026-12-05 ("这3个都做，做完发版"), the second of three: a table of the recent workflow runs across their repositories, the failed and the waiting first; a run opens as 0.4.0's timeline; `r` reruns its failed jobs, asked first. "Recent": the newest run of each workflow on each branch (the person: "每个 workflow 各自最新，按你的理解就行"). Also the promise to UnifyTerm: the tests on `unifyterm-plugin` v0.26.2, and the README's note on the red "Reading…" of 0.26.0 and 0.26.1.
+
+## The design, and what it rests on
+
+- **Which repositories:** the settings' `actions_repos` (names GitHub would take, each once), else the person's 10 pushed to last (`actions_repo_count`, 1 to 30): `gh api user/repos?sort=pushed&affiliation=owner,collaborator,organization_member`, read again every 10 minutes or on `R`.
+- **Which runs:** each repository's latest 30 (`actions/runs?per_page=30&exclude_pull_requests=true`), 5 repositories at once; of those, the newest of each workflow on each branch, so a failure since fixed on its branch is not shown. A pull request's runs are 0.4.0's timeline's (on its row in My PRs).
+- **Order:** failed, waiting, running, cancelled, passed, skipped; the newest first within each. A repository whose runs could not be read: a red row first, its details saying why; it keeps the runs read of it before (a read that failed is not "no runs").
+- **Reads:** as the timeline's: answered from what was read; a read older than 30 s is read again in the background when a run is going or waiting or the read failed, 120 s when every run has ended; UnifyTerm told only when it changed. The first read waited for up to 8 s ("Reading the workflow runs…"). A run's details: half the answer's time for the first read, the rest for its jobs (`actions/runs/<id>/jobs`).
+- **Actions:** `r` reruns the failed jobs (`gh run rerun <id> --failed -R <repo>`; `sends` and `confirm`: UnifyTerm asks first; a run that did not fail is said, nothing sent); `w` the run's page; `A` (0.26) the run's timeline (`open: {view: actions, item: <repo>/runs/<id>}`, read with `gh api repos/<repo>/actions/runs/<id>`); `R`.
+- **Hosts:** the table from UnifyTerm 0.15 (tables), its numbers and components from 0.25, `A` from 0.26; with 0.14 or older the manifest and every answer are 0.4.0's.
+
+Shannon's methods used: similar problem (0.4.0's timeline reads and docker's table: kept, read in the background, told when they differ); simplify (one REST call a repository, no GraphQL; the newest run of each workflow and branch rather than a window of time); inversion (what would make the table lie: a failure hidden by a later run on another branch, a read failure shown as "no runs", a fixed failure kept red; each answered above).
+
+New risk looked at: GitHub's rate (10 calls every 30 s while a run goes, and one every 10 minutes for the repositories: about 1,200 an hour of the 5,000 gh's token has; a quarter of that when every run has ended; only while UnifyTerm asks); the threads (one read at a time, `reading`); a rerun is GitHub's own and asked first.
+
+## Before the rounds
+
+- Tests: unit 27 (repositories named, the newest of each workflow and branch, order, filters, lengths, rows, numbers, details, a read standing 30 or 120 s, runs kept over a failed read), plugin 22 (as UnifyTerm 0.26: the table, its order, filters, search, numbers, details with jobs, the unreadable row, `w`, `r` on a passed and on a failed run, `A`, the timeline of a run, an unknown run, `R` reading the repositories again; as 0.15: the repositories named, no numbers, no `A`; as 0.14: no table; every repository unreadable; no runs; a run's details when its jobs are slow).
+- Found by my tests, my expectations: jobs with no runner read as never run (the fake's data, not the code: a job's wait is from `created_at` to `started_at` once a runner took it); the words of "every repository unreadable".
+- **Found by my review: a run's details could take 30 s** (its jobs read with the background's limit, `READ_WITHIN`), after up to 8 s waiting for the first read; UnifyTerm waits 10 s and then takes the plugin as stuck. Classified: one place, the same root as git 0.1.0's (one answer's time shared by its parts). Fixed: `Board::now` and `jobs_of` take the time they may use; the details give the first read half, the jobs the rest. Plugin test: jobs that take 12 s: the details within 10 s, saying the jobs took too long.
+- **Found by my review: a repository not read this time (a network EOF here, once in 4 reads) lost its runs**: its failed run left the table for 30 to 120 s, only the red row standing. Classified: structural (a failed read taken as "no runs"). Fixed: the runs read of it before are kept, the red row says why it was not read now. Unit test.
+- Mutations 14: 13 caught at first; `B8` (a read standing 120 s while a run goes) not caught: the rule moved into `stands_for`, unit test, caught. 14 of 14.
+- Old hosts against the released 0.4.0 (its Windows program from the release): as UnifyTerm 0.11 and 0.14, the manifest and the Notifications' and My PRs' items: 6,804 bytes each, alike but for the version.
+- Read live (the person's own GitHub, read only, a scratch test not kept, in Chinese): 10 repositories, 66 rows (失败 1, 运行中 1, 成功 43, 已跳过 21), none unreadable; the first answer "正在读取 Actions 运行…" at 8.0 s, in at 9.0 s, again in 4 ms; Failed 1, Running 1; a run's details 2.7 s (9 fields, its jobs); its timeline 5 rows in 3.8 s. Earlier, before the fixes: in at 16.8 s; `gh api` of one repository's runs 4.1 to 5.4 s, 375 to 404 KB.

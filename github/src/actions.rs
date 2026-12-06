@@ -1,5 +1,6 @@
 //! A pull request's Actions as a timeline (UnifyTerm 0.26): the newest run of each workflow on its
-//! head commit, its jobs under it, each job's steps under the job.
+//! head commit, its jobs under it, each job's steps under the job. Or one run's, opened from the
+//! table of runs (`board`).
 //!
 //! Read through gh's REST calls: the head commit (`gh pr view --json headRefOid`), the runs of
 //! that commit (`actions/runs?head_sha=`), and each run's jobs with their steps
@@ -39,7 +40,7 @@ const FRESH_DONE: Duration = Duration::from_secs(60);
 /// (UnifyTerm waits 10 s; the plugin gives up before that).
 const FIRST_WAIT: Duration = ASKED_WITHIN;
 /// How long a read in the background may take, each call.
-const READ_WITHIN: Duration = Duration::from_secs(30);
+pub const READ_WITHIN: Duration = Duration::from_secs(30);
 /// The pull requests whose reads are kept, and the ended runs whose jobs are kept.
 const KEPT_MOST: usize = 16;
 const DONE_KEPT_MOST: usize = 64;
@@ -70,11 +71,11 @@ impl State {
         Self::Failure,
     ];
 
-    fn word(self, words: &Words) -> &'static str {
+    pub fn word(self, words: &Words) -> &'static str {
         words.states[self as usize]
     }
 
-    fn color(self) -> &'static str {
+    pub fn color(self) -> &'static str {
         match self {
             Self::Skipped | Self::Queued => "faint",
             Self::Success => "green",
@@ -85,7 +86,7 @@ impl State {
     }
 
     /// GitHub's status and conclusion of a run, a job or a step.
-    fn of(status: &str, conclusion: Option<&str>) -> Self {
+    pub fn of(status: &str, conclusion: Option<&str>) -> Self {
         match status {
             "completed" => match conclusion.unwrap_or_default() {
                 "success" | "neutral" => Self::Success,
@@ -140,9 +141,31 @@ pub struct Run {
     pub updated_at: Option<String>,
     #[serde(default, deserialize_with = "or_default")]
     pub html_url: String,
+    /// The branch it ran on, the commit's title, who started it.
+    #[serde(default, deserialize_with = "or_default")]
+    pub head_branch: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub display_title: String,
+    #[serde(default)]
+    pub actor: Option<Actor>,
     /// Its jobs (read apart).
     #[serde(skip)]
     pub jobs: Vec<Job>,
+    /// Its repository, `owner/name` (set when read).
+    #[serde(skip)]
+    pub repo: String,
+}
+
+impl Run {
+    pub fn state(&self) -> State {
+        State::of(&self.status, self.conclusion.as_deref())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Actor {
+    #[serde(default, deserialize_with = "or_default")]
+    pub login: String,
 }
 
 /// GitHub may write null where a field has nothing (a run's `name`, by its schema): read as
@@ -209,7 +232,7 @@ pub struct Step {
 }
 
 /// A time GitHub wrote (RFC 3339), in milliseconds; none when it wrote none.
-fn millis(time: Option<&String>) -> Option<i64> {
+pub fn millis(time: Option<&String>) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(time?)
         .ok()
         .map(|time| time.timestamp_millis())
@@ -312,7 +335,7 @@ fn run_name(run: &Run) -> String {
 
 /// A run's label: its name, its attempt when it was run again, and what started it when two runs
 /// shown have one name.
-fn run_label(run: &Run, twin: bool, words: &Words) -> String {
+pub fn run_label(run: &Run, twin: bool, words: &Words) -> String {
     let mut label = run_name(run);
     let attempt = run.attempt.unwrap_or(1);
     if attempt > 1 {
@@ -397,6 +420,47 @@ fn newest(mut runs: Vec<Run>) -> Vec<Run> {
     runs
 }
 
+/// Whose runs a timeline draws: a pull request's (its newest commit's), or one run's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    Pr(Target),
+    Run { repo: String, id: u64 },
+}
+
+impl Source {
+    /// The id it is kept by, and named by in an `open`: `owner/name#12`, `owner/name/runs/34`.
+    pub fn id(&self) -> String {
+        match self {
+            Self::Pr(target) => target.id(),
+            Self::Run { repo, id } => run_id(repo, *id),
+        }
+    }
+
+    /// A pull request's id, or a run's.
+    pub fn named(item: &str) -> Option<Self> {
+        if let Some((repo, id)) = item.rsplit_once("/runs/") {
+            let target = Target::named(&format!("{repo}#1"), false)?;
+            return Some(Self::Run {
+                repo: target.repo,
+                id: id.parse().ok().filter(|id| *id > 0)?,
+            });
+        }
+        Target::named(item, true).map(Self::Pr)
+    }
+
+    fn repo(&self) -> &str {
+        match self {
+            Self::Pr(target) => &target.repo,
+            Self::Run { repo, .. } => repo,
+        }
+    }
+}
+
+/// A run's id: its repository's, then its number.
+pub fn run_id(repo: &str, id: u64) -> String {
+    format!("{repo}/runs/{id}")
+}
+
 /// What is known of a pull request's runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Now {
@@ -449,7 +513,7 @@ impl Runs {
 
     /// The runs of `target` as known now: read before (read again in the background when old),
     /// or read now, waited for up to [`FIRST_WAIT`].
-    pub fn of(&self, gh: &Gh, peer: &Peer, target: &Target) -> Now {
+    pub fn of(&self, gh: &Gh, peer: &Peer, target: &Source) -> Now {
         let pr = target.id();
         let mut inner = self.inner();
         let stale = inner
@@ -496,7 +560,7 @@ impl Runs {
     }
 
     /// Reads `target`'s runs, keeps them, and tells the timeline when they differ from before.
-    fn read(&self, gh: &Gh, peer: &Peer, target: &Target) {
+    fn read(&self, gh: &Gh, peer: &Peer, target: &Source) {
         let pr = target.id();
         let now = match self.read_runs(gh, target) {
             Ok(runs) => Now::Read(runs),
@@ -531,7 +595,22 @@ impl Runs {
         changed
     }
 
-    fn read_runs(&self, gh: &Gh, target: &Target) -> Result<Vec<Run>> {
+    fn read_runs(&self, gh: &Gh, source: &Source) -> Result<Vec<Run>> {
+        let runs = match source {
+            Source::Pr(target) => Self::pr_runs(gh, target)?,
+            Source::Run { repo, id } => {
+                let read = gh.json(
+                    &["api", &format!("repos/{repo}/actions/runs/{id}")],
+                    READ_WITHIN,
+                )?;
+                vec![serde_json::from_value(read).context("GitHub's run could not be read")?]
+            }
+        };
+        self.with_jobs(gh, source.repo(), runs)
+    }
+
+    /// The newest run of each workflow on `target`'s newest commit.
+    fn pr_runs(gh: &Gh, target: &Target) -> Result<Vec<Run>> {
         let number = target.number.to_string();
         let head = gh.json(
             &[
@@ -562,8 +641,11 @@ impl Runs {
                 .context("GitHub gave no workflow runs")?,
         )
         .context("GitHub's workflow runs could not be read")?;
-        let mut runs = newest(runs);
-        // Each run's jobs at once: an ended run's as read before.
+        Ok(newest(runs))
+    }
+
+    /// `runs` with their jobs, each run's read at once: an ended run's as read before.
+    fn with_jobs(&self, gh: &Gh, repo: &str, mut runs: Vec<Run>) -> Result<Vec<Run>> {
         let reads: Vec<_> = runs
             .iter()
             .map(|run| {
@@ -574,12 +656,11 @@ impl Runs {
                     .iter()
                     .find(|(kept, _)| *kept == key)
                     .map(|(_, jobs)| jobs.clone());
-                let (gh, repo, ended) =
-                    (gh.clone(), target.repo.clone(), run.status == "completed");
+                let (gh, repo, ended) = (gh.clone(), repo.to_owned(), run.status == "completed");
                 // Kept once read when the run has ended: its jobs change no more.
                 std::thread::spawn(move || match done {
                     Some(jobs) => Ok((key, jobs, false)),
-                    None => jobs_of(&gh, &repo, key.0).map(|jobs| (key, jobs, ended)),
+                    None => jobs_of(&gh, &repo, key.0, READ_WITHIN).map(|jobs| (key, jobs, ended)),
                 })
             })
             .collect();
@@ -594,15 +675,16 @@ impl Runs {
                 inner.done.drain(..over);
             }
             run.jobs = jobs;
+            repo.clone_into(&mut run.repo);
         }
         Ok(runs)
     }
 }
 
 /// The jobs of a run's latest attempt, with their steps.
-fn jobs_of(gh: &Gh, repo: &str, run: u64) -> Result<Vec<Job>> {
+pub fn jobs_of(gh: &Gh, repo: &str, run: u64, within: Duration) -> Result<Vec<Job>> {
     let path = format!("repos/{repo}/actions/runs/{run}/jobs?per_page={PAGE}");
-    let listed = gh.json(&["api", &path], READ_WITHIN)?;
+    let listed = gh.json(&["api", &path], within)?;
     let Some(jobs) = listed.get("jobs").cloned() else {
         bail!("GitHub gave no jobs of run {run}");
     };
@@ -684,6 +766,10 @@ mod tests {
             started_at: Some(at(created)),
             updated_at: Some(at(created + 60)),
             html_url: format!("https://github.com/o/r/actions/runs/{id}"),
+            head_branch: String::new(),
+            display_title: String::new(),
+            actor: None,
+            repo: String::new(),
             jobs: Vec::new(),
         }
     }

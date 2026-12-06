@@ -8,10 +8,13 @@ use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
 use unifyterm_plugin::host::Host;
 use unifyterm_plugin::types::{
-    ActionDone, ActionRunParams, Compose, HostInfo, InitializeParams, Item, ItemsListParams,
-    SpanRow, SpansListParams, StartedFor, Thread, ThreadGetParams, Tone, ToolCallParams,
+    ActionDone, ActionRunParams, Compose, HostInfo, InitializeParams, Item, ItemsListParams, Row,
+    RowGetParams, SpanRow, SpansListParams, StartedFor, StatsGetParams, Thread, ThreadGetParams,
+    Tone, ToolCallParams,
 };
-use unifyterm_plugin::wire::{CallTool, GetThread, ListItems, ListSpans, Notice, RunAction};
+use unifyterm_plugin::wire::{
+    CallTool, GetRow, GetStats, GetThread, ListItems, ListRows, ListSpans, Notice, RunAction,
+};
 
 /// The longest a test waits for what the plugin says unasked.
 const WAIT: Duration = Duration::from_secs(15);
@@ -1340,7 +1343,7 @@ fn unifyterm_0_26_opens_a_pull_request_s_actions_as_a_timeline() {
         "every action's key reaches it"
     );
     let views: Vec<&str> = manifest.views.iter().map(|view| view.id.as_str()).collect();
-    assert_eq!(views, ["inbox", "prs", "actions"]);
+    assert_eq!(views, ["inbox", "prs", "actions", "runs"]);
     let actions_by: Vec<String> = manifest
         .actions
         .iter()
@@ -1361,8 +1364,10 @@ fn unifyterm_0_26_opens_a_pull_request_s_actions_as_a_timeline() {
             "rerun r inbox,prs",
             "open o inbox,prs",
             "refresh R ",
-            "actions A inbox,prs",
-            "open_run w actions"
+            "actions A inbox,prs,runs",
+            "open_run w actions",
+            "rerun_run r runs",
+            "run_page w runs"
         ],
         "a timeline's rows are runs, jobs and steps: the lists' actions are not on them"
     );
@@ -1566,9 +1571,37 @@ fn unifyterm_0_25_is_given_no_timeline() {
     let raw = raw_manifest(&fixture, "0.25.0");
     assert!(raw.get("rules").is_none());
     assert!(!raw.to_string().contains("timeline"));
-    assert!(
-        !raw.to_string().contains("\"views\":[\"inbox\""),
-        "the actions as before: on every view"
+    let views: Vec<&Value> = raw["views"]
+        .as_array()
+        .expect("views")
+        .iter()
+        .map(|view| &view["id"])
+        .collect();
+    assert_eq!(views, [&json!("inbox"), &json!("prs"), &json!("runs")]);
+    let actions_by: Vec<String> = raw["actions"]
+        .as_array()
+        .expect("actions")
+        .iter()
+        .map(|action| {
+            format!(
+                "{} {}",
+                action["id"].as_str().unwrap_or_default(),
+                action["views"]
+            )
+        })
+        .collect();
+    assert_eq!(
+        actions_by,
+        [
+            "comment [\"inbox\",\"prs\"]",
+            "approve [\"inbox\",\"prs\"]",
+            "rerun [\"inbox\",\"prs\"]",
+            "open [\"inbox\",\"prs\"]",
+            "refresh null",
+            "rerun_run [\"runs\"]",
+            "run_page [\"runs\"]"
+        ],
+        "the lists' actions on the lists, the table's on the table; no timeline's"
     );
     let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.25.0");
     notices_until(&mut client, synced);
@@ -1633,5 +1666,335 @@ fn no_runs_a_failed_read_and_a_slow_one_are_said() {
     std::fs::remove_file(fixture.gh().join("slow")).expect("fast again");
     let rows = spans(&mut client, Some("acme/app#130")).expect("in");
     assert_eq!(spans_text(&rows)[..CI_ROWS.len()], CI_ROWS);
+    client.shutdown();
+}
+
+fn repo_run(
+    repo: &str,
+    id: u64,
+    name: &str,
+    workflow: u64,
+    branch: &str,
+    (status, conclusion): (&str, Option<&str>),
+    created: &str,
+) -> Value {
+    let ended = chrono::DateTime::parse_from_rfc3339(created).expect("a time")
+        + chrono::Duration::minutes(2);
+    json!({"id": id, "name": name, "workflow_id": workflow, "event": "push", "status": status,
+           "conclusion": conclusion, "run_attempt": 1, "created_at": created, "run_started_at": created,
+           "updated_at": ended.to_rfc3339(), "head_branch": branch, "display_title": format!("Fix {id}"),
+           "actor": {"login": "lin"}, "html_url": format!("https://github.com/{repo}/actions/runs/{id}")})
+}
+
+/// The person's repositories: acme/app (CI failed on main since it passed, CI running on dev,
+/// Release waiting, Lint passed), acme/web (Pages cancelled), acme/gone (GitHub says 404).
+fn board_world() -> Value {
+    let mut world = world();
+    let t = |time: &str| format!("2026-12-01T{time}:00Z");
+    world["my_repos"] =
+        json!([{"full_name": "acme/app"}, {"full_name": "acme/web"}, {"full_name": "acme/gone"}]);
+    world["repo_runs"] = json!({
+        "acme/app": [
+            repo_run("acme/app", 700, "CI", 1, "main", ("completed", Some("failure")), &t("09:00")),
+            repo_run("acme/app", 699, "CI", 1, "main", ("completed", Some("success")), &t("08:00")),
+            repo_run("acme/app", 701, "CI", 1, "dev", ("in_progress", None), &t("09:10")),
+            repo_run("acme/app", 702, "Release", 3, "main", ("queued", None), &t("09:20")),
+            repo_run("acme/app", 703, "Lint", 2, "main", ("completed", Some("success")), &t("08:30"))
+        ],
+        "acme/web": [
+            repo_run("acme/web", 800, "Pages", 9, "main", ("completed", Some("cancelled")), &t("07:00"))
+        ]
+    });
+    world["run"] = json!({"700": repo_run("acme/app", 700, "CI", 1, "main", ("completed", Some("failure")), &t("09:00"))});
+    world["jobs"] = json!({"700": [
+        gh_job(901, 700, "test (ubuntu)", "completed", Some("success"),
+               [Some(&t("09:00")), Some(&t("09:00")), Some(&t("09:01"))], json!([])),
+        gh_job(902, 700, "test (macos)", "completed", Some("failure"),
+               [Some(&t("09:00")), Some(&t("09:00")), Some(&t("09:02"))], json!([]))
+    ]});
+    // Both ran (a runner took each).
+    for job in world["jobs"]["700"].as_array_mut().expect("jobs") {
+        job["runner_name"] = json!("runner-1");
+    }
+    world
+}
+
+fn board_rows(
+    client: &mut Client,
+    filter: Option<&str>,
+    query: Option<&str>,
+) -> anyhow::Result<Vec<Row>> {
+    client
+        .call::<ListRows>(&ItemsListParams {
+            view: "runs".into(),
+            filter: filter.map(str::to_owned),
+            query: query.map(str::to_owned),
+            cursor: None,
+        })
+        .map(|list| list.rows)
+}
+
+fn row_ids(rows: &[Row]) -> Vec<&str> {
+    rows.iter().map(|row| row.id.as_str()).collect()
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn unifyterm_0_26_shows_the_runs_of_the_person_s_repositories_the_failed_first() {
+    use unifyterm_plugin::manifest::Component;
+    let fixture = Fixture::new(&board_world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    let view = client
+        .manifest
+        .views
+        .iter()
+        .find(|view| view.id == "runs")
+        .expect("the table");
+    let columns: Vec<&str> = view
+        .columns
+        .iter()
+        .map(|column| column.id.as_str())
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            "repo", "workflow", "branch", "event", "state", "started", "took"
+        ]
+    );
+    assert_eq!(view.components.len(), 3);
+    assert!(matches!(view.components[0], Component::Stats { .. }));
+
+    let all = board_rows(&mut client, None, None).expect("rows");
+    assert_eq!(
+        row_ids(&all),
+        [
+            "unread:acme/gone",
+            "acme/app/runs/700",
+            "acme/app/runs/702",
+            "acme/app/runs/701",
+            "acme/web/runs/800",
+            "acme/app/runs/703"
+        ],
+        "the unreadable, failed, waiting, running, cancelled, passed; CI on main as it is now"
+    );
+    assert_eq!(all[1].cells["repo"], "acme/app");
+    assert_eq!(all[1].cells["workflow"], "CI");
+    assert_eq!(all[1].cells["branch"], "main");
+    assert_eq!(all[1].cells["event"], "push");
+    assert_eq!(
+        all[1].cells["state"],
+        json!({"text": "failure", "color": "red"})
+    );
+    assert_eq!(all[1].cells["took"], "2m 00s");
+    assert_eq!(
+        all[0].cells["state"],
+        json!({"text": "unreadable", "color": "red"})
+    );
+    assert_eq!(
+        row_ids(&board_rows(&mut client, Some("Failed"), None).expect("rows")),
+        ["unread:acme/gone", "acme/app/runs/700"]
+    );
+    assert_eq!(
+        row_ids(&board_rows(&mut client, Some("Running"), None).expect("rows")),
+        ["acme/app/runs/702", "acme/app/runs/701"]
+    );
+    assert_eq!(
+        row_ids(&board_rows(&mut client, Some("All"), Some("DEV")).expect("rows")),
+        ["acme/app/runs/701"]
+    );
+
+    let stats = client
+        .call::<GetStats>(&StatsGetParams {
+            view: "runs".into(),
+            ..StatsGetParams::default()
+        })
+        .expect("numbers");
+    let numbers: Vec<(String, Value)> = stats
+        .stats
+        .iter()
+        .map(|stat| (stat.label.clone(), stat.value.clone()))
+        .collect();
+    assert_eq!(
+        numbers,
+        [
+            ("Failed".to_owned(), json!(1)),
+            ("Running".to_owned(), json!(1)),
+            ("Queued".to_owned(), json!(1)),
+            ("Repositories".to_owned(), json!(3))
+        ]
+    );
+
+    let details = client
+        .call::<GetRow>(&RowGetParams {
+            view: "runs".into(),
+            id: "acme/app/runs/700".into(),
+        })
+        .expect("details");
+    let field = |label: &str| {
+        details
+            .fields
+            .iter()
+            .find(|field| field.label == label)
+            .map(|field| field.value.clone())
+    };
+    assert_eq!(field("Commit").as_deref(), Some("Fix 700"));
+    assert_eq!(field("By").as_deref(), Some("lin"));
+    assert_eq!(
+        details.text,
+        "Jobs\nsuccess    test (ubuntu)  1m 00s\nfailure    test (macos)  2m 00s"
+    );
+    let gone = client
+        .call::<GetRow>(&RowGetParams {
+            view: "runs".into(),
+            id: "unread:acme/gone".into(),
+        })
+        .expect("details");
+    assert!(gone.text.contains("404"), "{}", gone.text);
+
+    // Actions: the page, a rerun (asked first by UnifyTerm), the timeline.
+    fixture.host.acted();
+    act_done(&mut client, "run_page", "runs", Some("acme/app/runs/700")).expect("opened");
+    assert_eq!(
+        fixture.host.opens(),
+        ["https://github.com/acme/app/actions/runs/700"]
+    );
+    let passed =
+        act_done(&mut client, "rerun_run", "runs", Some("acme/app/runs/703")).expect("ran");
+    assert_eq!(passed.note.as_deref(), Some("Nothing failed in this run"));
+    assert!(fixture.calls_with("rerun").is_empty(), "nothing run again");
+    let rerun = act_done(&mut client, "rerun_run", "runs", Some("acme/app/runs/700")).expect("ran");
+    assert_eq!(rerun.note.as_deref(), Some("The failed jobs run again"));
+    let reruns = fixture.calls_with("rerun");
+    assert_eq!(reruns.len(), 1);
+    assert_eq!(
+        reruns[0]["args"],
+        json!(["run", "rerun", "700", "--failed", "-R", "acme/app"])
+    );
+    let open = act_done(&mut client, "actions", "runs", Some("acme/app/runs/700")).expect("ran");
+    assert_eq!(
+        serde_json::to_value(&open).expect("JSON")["open"],
+        json!({"view": "actions", "item": "acme/app/runs/700"})
+    );
+    let timeline = spans(&mut client, Some("acme/app/runs/700")).expect("the timeline");
+    assert_eq!(
+        spans_text(&timeline),
+        [
+            "CI:",
+            "test (ubuntu) <run:700>: success 09:00:00-09:01:00",
+            "test (macos) <run:700>: failure 09:00:00-09:02:00"
+        ]
+    );
+    let refused =
+        act_done(&mut client, "rerun_run", "runs", Some("acme/app/runs/1")).expect_err("no run");
+    assert!(
+        format!("{refused:#}").contains("No such run"),
+        "{refused:#}"
+    );
+
+    // R reads the person's repositories again too.
+    assert_eq!(
+        api_calls(&fixture, "user/repos"),
+        1,
+        "the repositories read once"
+    );
+    act_done(&mut client, "refresh", "runs", None).expect("ran");
+    let until = Instant::now() + WAIT;
+    while api_calls(&fixture, "user/repos") < 2 {
+        assert!(Instant::now() < until, "not read again");
+        let _ = board_rows(&mut client, None, None);
+        client.notices(Duration::from_millis(200));
+    }
+    client.shutdown();
+}
+
+#[test]
+fn the_runs_of_the_repositories_named_older_hosts_and_nothing_to_show() {
+    let fixture = Fixture::new(&board_world());
+    let mut client = fixture.start_at(
+        &json!({"actions_repos": ["acme/web", "../x"]}),
+        StartedFor::Window,
+        None,
+        "0.15.0",
+    );
+    let view = client
+        .manifest
+        .views
+        .iter()
+        .find(|view| view.id == "runs")
+        .expect("the table");
+    assert!(
+        view.components.is_empty(),
+        "UnifyTerm 0.15 draws the table alone"
+    );
+    assert_eq!(
+        row_ids(&board_rows(&mut client, None, None).expect("rows")),
+        ["acme/web/runs/800"]
+    );
+    assert_eq!(
+        api_calls(&fixture, "user/repos"),
+        0,
+        "the repositories named are read"
+    );
+    let stats = client.call::<GetStats>(&StatsGetParams {
+        view: "runs".into(),
+        ..StatsGetParams::default()
+    });
+    assert!(stats.is_err(), "no numbers before 0.25");
+    let refused = act_done(&mut client, "actions", "runs", Some("acme/web/runs/800"))
+        .expect_err("no timeline");
+    assert!(format!("{refused:#}").contains("no action"), "{refused:#}");
+    client.shutdown();
+
+    let mut old = fixture.start_at(&json!({}), StartedFor::Window, None, "0.14.0");
+    assert!(
+        old.manifest.views.iter().all(|view| view.id != "runs"),
+        "no table before 0.15"
+    );
+    let refused = board_rows(&mut old, None, None).expect_err("no tables");
+    assert!(format!("{refused:#}").contains("rows/list"), "{refused:#}");
+    old.shutdown();
+
+    let mut world = board_world();
+    world["my_repos"] = json!([{"full_name": "acme/gone"}]);
+    fixture.set_world(&world);
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    let refused = board_rows(&mut client, None, None).expect_err("none read");
+    let said = format!("{refused:#}");
+    assert!(
+        said.contains("the Actions could not be read: gh api") && said.contains("404"),
+        "{said}"
+    );
+    client.shutdown();
+    world["my_repos"] = json!([]);
+    fixture.set_world(&world);
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    let refused = board_rows(&mut client, None, None).expect_err("none");
+    assert!(
+        format!("{refused:#}").contains("No workflow runs in these repositories"),
+        "{refused:#}"
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_run_s_details_come_within_unifyterm_s_wait_when_its_jobs_are_slow() {
+    let fixture = Fixture::new(&board_world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    board_rows(&mut client, None, None).expect("rows");
+    std::fs::write(fixture.gh().join("slow"), "12000").expect("slow");
+    let began = Instant::now();
+    let details = client
+        .call::<GetRow>(&RowGetParams {
+            view: "runs".into(),
+            id: "acme/app/runs/700".into(),
+        })
+        .expect("the details, without the jobs");
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        began.elapsed()
+    );
+    assert!(details.text.contains("took more than"), "{}", details.text);
+    std::fs::remove_file(fixture.gh().join("slow")).expect("fast again");
     client.shutdown();
 }
