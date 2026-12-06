@@ -4,7 +4,7 @@
 //! Read as JSON values, not into typed structs: Tailscale adds fields often, and gives `null`
 //! for a list it has none of; a field missing or `null` reads as nothing, never as a failed read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -130,6 +130,7 @@ impl Status {
         match self.backend.as_str() {
             "Stopped" => words.stopped.to_owned(),
             "NeedsLogin" | "NeedsMachineAuth" => words.needs_login.to_owned(),
+            "" => words.not_running_bare.to_owned(),
             other => words.not_running.replace("{state}", &one_line(other)),
         }
     }
@@ -213,21 +214,22 @@ pub fn parse(printed: &str) -> Result<Status> {
         })
         .unwrap_or_default();
     let backend = text(&all, "BackendState");
-    let mut machines = Vec::new();
+    // Each machine with the key Tailscale gives it: the peers' map key, this machine's own.
+    let mut found: Vec<(String, Machine)> = Vec::new();
     if let Some(own) = all.get("Self").filter(|own| own.is_object()) {
-        let mut own = machine(own, true, &owners);
-        own.online = backend == RUNNING;
-        machines.push(own);
+        let mut machine = machine(own, true, &owners);
+        machine.online = backend == RUNNING;
+        found.push((text(own, "PublicKey"), machine));
     }
     if let Some(peers) = all.get("Peer").and_then(Value::as_object) {
-        machines.extend(peers.values().map(|peer| machine(peer, false, &owners)));
+        found.extend(
+            peers
+                .iter()
+                .filter(|(_, peer)| peer.is_object())
+                .map(|(key, peer)| (one_line(key), machine(peer, false, &owners))),
+        );
     }
-    // A machine with no id (never seen from Tailscale) is named by its name.
-    for machine in &mut machines {
-        if machine.id.is_empty() {
-            machine.id.clone_from(&machine.name);
-        }
-    }
+    let mut machines = unique(found);
     let tailnet = all
         .pointer("/CurrentTailnet/Name")
         .and_then(Value::as_str)
@@ -238,6 +240,35 @@ pub fn parse(printed: &str) -> Result<Status> {
         tailnet,
         machines,
     })
+}
+
+/// Every row is found by its id, so no two machines share one: Tailscale's id, else (none, or
+/// one already taken) the machine's key, else that with a number.
+fn unique(found: Vec<(String, Machine)>) -> Vec<Machine> {
+    let mut taken = HashSet::new();
+    found
+        .into_iter()
+        .map(|(key, mut machine)| {
+            let mut id = [&machine.id, &key]
+                .into_iter()
+                .find(|id| !id.is_empty() && !taken.contains(id.as_str()))
+                .cloned()
+                .unwrap_or_default();
+            let base = if id.is_empty() {
+                machine.name.clone()
+            } else {
+                id.clone()
+            };
+            let mut more = 1;
+            while id.is_empty() || taken.contains(&id) {
+                more += 1;
+                id = format!("{base} {more}");
+            }
+            taken.insert(id.clone());
+            machine.id = id;
+            machine
+        })
+        .collect()
 }
 
 /// This machine first, then those online by name, then those offline, the last seen first.
@@ -623,6 +654,8 @@ mod tests {
             odd.not_running(words),
             "Tailscale is not running (Starting)"
         );
+        let unsaid = parse("{}").expect("read");
+        assert_eq!(unsaid.not_running(words), "Tailscale is not running");
     }
 
     #[test]
@@ -737,6 +770,64 @@ mod tests {
             "new: taken as it is"
         );
         assert!(watch.changes(&read(false), all).is_empty(), "and stays so");
+    }
+
+    #[test]
+    fn every_machine_has_its_own_id() {
+        let mut all: Value = serde_json::from_str(&status(&[
+            peer("n1", "birch", true),
+            peer("n2", "cedar", false),
+        ]))
+        .expect("JSON");
+        all["Peer"]["k-again"] = json!({"ID": "n1", "HostName": "birch-again", "Online": true});
+        all["Peer"]["k-none-1"] = json!({"HostName": "twin"});
+        all["Peer"]["k-none-2"] = json!({"ID": "", "HostName": "twin"});
+        all["Peer"]["k-null"] = json!(null);
+        all["Peer"]["k-text"] = json!("not a machine");
+        let read = parse(&all.to_string()).expect("read");
+        let ids: Vec<&str> = read.machines.iter().map(|m| m.id.as_str()).collect();
+        let distinct: HashSet<&str> = ids.iter().copied().collect();
+        assert_eq!(
+            ids.len(),
+            6,
+            "this machine, five peers, nothing for null or text: {ids:?}"
+        );
+        assert_eq!(distinct.len(), ids.len(), "{ids:?}");
+        assert!(ids.iter().all(|id| !id.is_empty()), "{ids:?}");
+        // Two claim n1: the first in Tailscale's order keeps it, the other is found by its key.
+        let claimed: Vec<&str> = read
+            .machines
+            .iter()
+            .filter(|m| m.name.starts_with("birch"))
+            .map(|m| m.id.as_str())
+            .collect();
+        assert!(
+            claimed.contains(&"n1") && claimed.contains(&"key0") != claimed.contains(&"k-again"),
+            "{claimed:?}"
+        );
+        assert_eq!(
+            read.machine("k-none-1").map(|m| m.name.as_str()),
+            Some("twin")
+        );
+        let same = unique(vec![
+            (
+                String::new(),
+                Machine {
+                    name: "x".into(),
+                    ..Machine::default()
+                },
+            ),
+            (
+                String::new(),
+                Machine {
+                    name: "x".into(),
+                    ..Machine::default()
+                },
+            ),
+            (String::new(), Machine::default()),
+        ]);
+        let ids: Vec<&str> = same.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["x 2", "x 3", " 2"], "no key: the name and a number");
     }
 
     #[test]

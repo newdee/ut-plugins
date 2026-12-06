@@ -63,6 +63,8 @@ pub struct Words {
     pub needs_login: &'static str,
     /// `{state}`: Tailscale's own word for it.
     pub not_running: &'static str,
+    /// When Tailscale gave no word for its state.
+    pub not_running_bare: &'static str,
     pub no_machine: &'static str,
     pub no_address: &'static str,
 }
@@ -117,6 +119,7 @@ const ZH: Words = Words {
     stopped: "Tailscale 已停止：运行 tailscale up",
     needs_login: "Tailscale 需要登录：运行 tailscale up",
     not_running: "Tailscale 没有在运行（{state}）",
+    not_running_bare: "Tailscale 没有在运行",
     no_machine: "没有这台机器",
     no_address: "这台机器没有地址",
 };
@@ -171,6 +174,7 @@ const EN: Words = Words {
     stopped: "Tailscale is stopped: run tailscale up",
     needs_login: "Tailscale needs you to log in: run tailscale up",
     not_running: "Tailscale is not running ({state})",
+    not_running_bare: "Tailscale is not running",
     no_machine: "No such machine",
     no_address: "This machine has no address",
 };
