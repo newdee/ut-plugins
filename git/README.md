@@ -77,10 +77,15 @@ index's lock that an editor's or an agent's git may want, and with no prompt for
 53 repositories under one folder were read in 3.2 seconds the first time; 305 small ones in 17
 seconds on Windows (the table says it is reading until the first read is in). A round that takes
 long is followed by a rest four times as long, when that is longer than 30 seconds: git runs a fifth
-of the time at most.
+of the time at most. A round has a minute (`R` 50 seconds); one the time runs out on leaves the
+repositories it did not get to as they were read before, and the next round reads those first. A
+repository never read yet keeps the table saying "Reading the repositories… (138/305)". One whose
+git was given 4 seconds and did not end is unreadable, and its details say so.
 
 UnifyTerm is told to read the table again only when something changed. In a run for agents (`ut
-mcp`), the repositories are read when asked, at most every 30 seconds.
+mcp`), the repositories are read when asked, at most every 30 seconds, for up to 8 seconds (UnifyTerm
+waits 10): with many, the first answers say how many are read so far (305 here: in the third
+answer), and later ones may show a few as read a round or two before.
 
 ## Tests
 

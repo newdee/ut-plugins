@@ -42,6 +42,9 @@ const LOOKED_MOST: usize = 20_000;
 pub const BRANCHES_MOST: usize = 50;
 /// How many repositories are read at once.
 const READ_AT_ONCE: usize = 8;
+/// A read the time ran out on is the repository's state (slow, said so) only when it was given
+/// this long; given less, what it said is the cut's, and it is read again next time.
+const READ_FAIR: Duration = Duration::from_secs(4);
 
 /// A repository found: where, and its name (its folder under the root, `/` between).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,8 +283,20 @@ impl Git {
         }
     }
 
-    /// Reads every repository found, several at once, all within `within`.
-    pub fn read_all(&self, found: &[Found], within: Duration) -> Vec<Repo> {
+    /// Reads what `found` holds by `until`; `None` when the time ran out on it before it was
+    /// given [`READ_FAIR`].
+    pub fn read_by(&self, found: &Found, until: Instant) -> Option<Repo> {
+        let given = until.saturating_duration_since(Instant::now());
+        if given.is_zero() {
+            return None;
+        }
+        let repo = self.read(found, given);
+        trusted(repo.read.is_ok(), Instant::now() >= until, given).then_some(repo)
+    }
+
+    /// Reads the repositories in `found`'s order, several at once, all within `within`: each one
+    /// read, or `None` when the time ran out first ([`Self::read_by`]).
+    pub fn read_all(&self, found: &[Found], within: Duration) -> Vec<Option<Repo>> {
         let until = Instant::now() + within;
         let next = AtomicUsize::new(0);
         let mut read: Vec<Option<Repo>> = vec![None; found.len()];
@@ -293,19 +308,25 @@ impl Git {
                     loop {
                         let at = next.fetch_add(1, Ordering::Relaxed);
                         let Some(one) = found.get(at) else { return };
-                        let repo = self.read(one, until.saturating_duration_since(Instant::now()));
+                        let repo = self.read_by(one, until);
                         if let Some(slot) = slots.get(at) {
                             **slot
                                 .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(repo);
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) = repo;
                         }
                     }
                 });
             }
         });
         drop(slots);
-        read.into_iter().flatten().collect()
+        read
     }
+}
+
+/// A read is the repository's state when it succeeded, ended in time, or was given
+/// [`READ_FAIR`] before the time ran out.
+fn trusted(succeeded: bool, ran_out: bool, given: Duration) -> bool {
+    succeeded || !ran_out || given >= READ_FAIR
 }
 
 /// The options every git call is given, before its own `args`.
@@ -793,6 +814,19 @@ mod tests {
         std::fs::write(tree.join(".git"), "gitdir: ../.git/worktrees/tree\n").expect("written");
         std::fs::write(repo.join(".git/worktrees/tree/CHERRY_PICK_HEAD"), "x").expect("written");
         assert_eq!(doing(&tree), Some(Doing::CherryPicking));
+    }
+
+    #[test]
+    fn a_read_cut_by_the_round_s_end_is_not_the_repository_s_state() {
+        let fair = READ_FAIR;
+        let less = READ_FAIR.saturating_sub(Duration::from_millis(1));
+        assert!(trusted(true, true, less), "read, though late");
+        assert!(
+            trusted(false, false, less),
+            "failed in time: git's own failure"
+        );
+        assert!(!trusted(false, true, less), "cut short: read again");
+        assert!(trusted(false, true, fair), "slow with time enough: said");
     }
 
     #[test]

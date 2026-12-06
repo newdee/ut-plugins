@@ -737,3 +737,64 @@ fn a_fetch_asks_nothing_on_the_terminal_and_a_failure_is_named() {
     );
     client.shutdown();
 }
+
+fn slow_git() -> PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_unifyterm-git"))
+        .parent()
+        .expect("its folder")
+        .join("examples")
+        .join(format!("slow_git{}", std::env::consts::EXE_SUFFIX))
+}
+
+#[test]
+fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
+    // 16 repositories whose status takes 5 s (`examples/slow_git.rs`), read 8 at once, in a run
+    // for tools (8 s an answer): the first 8 are read; the other 8 begin with 3 s left, less than a
+    // fair 4, and are not taken as unreadable but read first by the next answer.
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path().join("root");
+    for n in 0..16 {
+        let one = root.join(format!("slow{n:02}"));
+        std::fs::create_dir_all(&one).expect("made");
+        git(&one, &["init", "-q"]);
+    }
+    let params = InitializeParams {
+        protocol: unifyterm_plugin::PROTOCOL,
+        host: HostInfo {
+            name: "UnifyTerm".into(),
+            version: "0.26.0".into(),
+            os: std::env::consts::OS.into(),
+        },
+        data_dir: folder.path().join("data"),
+        settings: json!({"roots": [root.to_string_lossy()], "depth": 2,
+                         "git": [slow_git().to_string_lossy()]}),
+        proxy: None,
+        locale: "en".into(),
+        started_for: StartedFor::Tools,
+    };
+    let (mut client, _) = Client::start(
+        &[env!("CARGO_BIN_EXE_unifyterm-git").to_owned()],
+        &params,
+        Host::new("git", None),
+    )
+    .expect("started");
+    let mut all_rows = || {
+        client
+            .call::<ListRows>(&ItemsListParams {
+                view: "repos".into(),
+                filter: Some("All".into()),
+                ..ItemsListParams::default()
+            })
+            .map(|list| list.rows)
+    };
+    let first = all_rows().expect_err("not all read");
+    assert!(
+        format!("{first:#}").contains("Reading the repositories… (8/16)"),
+        "{first:#}"
+    );
+    let all = all_rows().expect("all read");
+    assert_eq!(all.len(), 16);
+    let states: Vec<&Value> = all.iter().map(|row| &row.cells["state"]["text"]).collect();
+    assert!(states.iter().all(|state| *state == "clean"), "{states:?}");
+    client.shutdown();
+}

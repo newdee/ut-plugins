@@ -11,6 +11,7 @@
 mod repo;
 mod words;
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -58,6 +59,25 @@ struct Kept {
     read_at: Option<Instant>,
     /// Why nothing could be read (no git).
     failed: Option<String>,
+    /// The rounds run, and the round each repository was last read in: the oldest read first.
+    rounds: u64,
+    read_in: HashMap<PathBuf, u64>,
+    /// Repositories found but never read (the rounds' time ran out before them).
+    unread: usize,
+}
+
+impl Kept {
+    /// "Reading the repositories… (read/all)" while some found were never read.
+    fn reading(&self, words: &Words) -> Option<String> {
+        (self.unread > 0).then(|| {
+            format!(
+                "{} ({}/{})",
+                words.reading,
+                self.repos.len(),
+                self.repos.len() + self.unread
+            )
+        })
+    }
 }
 
 struct Plugin {
@@ -168,8 +188,9 @@ impl Plugin {
         })
     }
 
-    /// Finds the repositories (again, when `find_again` or when it is time) and reads them all,
-    /// all within `within`. Whether what is kept changed (git becoming unable to run too).
+    /// Finds the repositories (again, when `find_again` or when it is time) and reads them, the
+    /// oldest read first, all within `within`; those the time ran out on keep what was read
+    /// before. Whether what is kept changed (git becoming unable to run too).
     fn round(&self, within: Duration, find_again: bool) -> bool {
         let _one = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
         let until = Instant::now() + within;
@@ -195,14 +216,29 @@ impl Plugin {
         };
         let refound = known.is_none();
         let found = known.unwrap_or_else(|| repo::find(&self.roots, self.depth));
-        let repos = git.read_all(&found, left());
+        let order = oldest_first(&found, &self.kept().read_in);
+        let read = git.read_all(&order, left());
         let mut kept = self.kept();
+        kept.rounds += 1;
+        let round = kept.rounds;
+        let fresh: HashMap<PathBuf, Repo> = order
+            .iter()
+            .zip(read)
+            .filter_map(|(one, repo)| Some((one.path.clone(), repo?)))
+            .collect();
+        for path in fresh.keys() {
+            kept.read_in.insert(path.clone(), round);
+        }
+        let (repos, unread) = merged(&found, fresh, &kept.repos);
+        kept.read_in
+            .retain(|path, _| found.iter().any(|one| &one.path == path));
         if refound {
             kept.found = found;
             kept.found_at = Some(Instant::now());
         }
-        let changed = kept.repos != repos || kept.failed.is_some();
+        let changed = kept.repos != repos || kept.failed.is_some() || kept.unread != unread;
         kept.repos = repos;
+        kept.unread = unread;
         kept.failed = None;
         kept.read_at = Some(Instant::now());
         drop(kept);
@@ -230,10 +266,10 @@ impl Plugin {
             }
             return Ok(());
         }
-        let stale = self
-            .kept()
-            .read_at
-            .is_none_or(|at| at.elapsed() >= self.refresh);
+        let stale = {
+            let kept = self.kept();
+            kept.unread > 0 || kept.read_at.is_none_or(|at| at.elapsed() >= self.refresh)
+        };
         if stale {
             self.round(ASKED_WITHIN, false);
         }
@@ -247,6 +283,9 @@ impl Plugin {
         let kept = self.kept();
         if let Some(failed) = &kept.failed {
             bail!("{failed}");
+        }
+        if let Some(reading) = kept.reading(self.words) {
+            bail!("{reading}");
         }
         if kept.repos.is_empty() {
             let roots: Vec<String> = self
@@ -411,6 +450,9 @@ impl Plugin {
             {
                 return Ok((repo.clone(), Some(branch.clone())));
             }
+        }
+        if let Some(reading) = kept.reading(self.words) {
+            bail!("{reading}");
         }
         bail!("{}: {id}", self.words.no_repo)
     }
@@ -640,6 +682,12 @@ impl Plugin {
             "refresh" => {
                 self.round(self.action_within, true);
                 self.tell();
+                if self.kept().unread > 0 {
+                    // The rest is read by the rounds, at once.
+                    if let Some(wake) = &*self.wake.lock().unwrap_or_else(PoisonError::into_inner) {
+                        let _ = wake.send(());
+                    }
+                }
                 if let Some(failed) = &self.kept().failed {
                     bail!("{failed}");
                 }
@@ -736,7 +784,7 @@ impl Plugin {
                         let left = until
                             .saturating_duration_since(Instant::now())
                             .max(Duration::from_secs(2));
-                        let again = git.read(&found, left);
+                        let again = git.read_by(&found, Instant::now() + left);
                         results
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
@@ -754,7 +802,10 @@ impl Plugin {
                 if let Err(why) = fetched {
                     failed.push(why);
                 }
-                if let Some(slot) = kept.repos.iter_mut().find(|repo| repo.path == again.path) {
+                // (One the time ran out on keeps what was read before.)
+                if let Some(again) = again
+                    && let Some(slot) = kept.repos.iter_mut().find(|repo| repo.path == again.path)
+                {
                     *slot = again;
                 }
             }
@@ -776,7 +827,12 @@ impl Plugin {
             if self.round(ROUND_WITHIN, false) {
                 self.tell();
             }
-            let pause = pause_after(self.refresh, began.elapsed());
+            // Some never read: read on after the usual pause, not a long one.
+            let pause = if self.kept().unread > 0 {
+                self.refresh
+            } else {
+                pause_after(self.refresh, began.elapsed())
+            };
             match woken.recv_timeout(pause) {
                 Ok(()) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -819,8 +875,8 @@ impl rpc::Plugin for Plugin {
 }
 
 /// A repository fetched: its place among those asked for, whether the fetch went (else why
-/// not), and the repository read again.
-type Fetched = (usize, std::result::Result<(), String>, Repo);
+/// not), and the repository read again (`None`: the time ran out on it).
+type Fetched = (usize, std::result::Result<(), String>, Option<Repo>);
 
 /// Which repositories and branches a filter keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -859,6 +915,35 @@ impl Wanted {
             Self::Behind => branch.behind > 0,
         }
     }
+}
+
+/// `found`, those never read first, then those read the longest ago (a round the time ran out on
+/// is made up by the next).
+fn oldest_first(found: &[Found], read_in: &HashMap<PathBuf, u64>) -> Vec<Found> {
+    let mut order = found.to_vec();
+    order.sort_by_key(|one| read_in.get(&one.path).copied().unwrap_or(0));
+    order
+}
+
+/// The repositories `found`, in its order: as just read, else as read before; and how many have
+/// neither.
+fn merged(
+    found: &[Found],
+    mut fresh: HashMap<PathBuf, Repo>,
+    before: &[Repo],
+) -> (Vec<Repo>, usize) {
+    let mut unread = 0;
+    let repos = found
+        .iter()
+        .filter_map(|one| {
+            let repo = fresh
+                .remove(&one.path)
+                .or_else(|| before.iter().find(|repo| repo.path == one.path).cloned());
+            unread += usize::from(repo.is_none());
+            repo
+        })
+        .collect();
+    (repos, unread)
 }
 
 /// The rest after a round that took `took`: `refresh`, or [`PAUSE_PER_ROUND`] times `took`.
@@ -1078,6 +1163,47 @@ mod tests {
         assert!(cut.is_some());
         let small = file(1);
         assert_eq!(cut_diff(&small), (small.as_str(), None));
+    }
+
+    #[test]
+    fn a_repository_the_time_ran_out_on_keeps_what_was_read_before() {
+        let repo = |name: &str, said: &str| Repo {
+            path: PathBuf::from(name),
+            name: name.into(),
+            read: Err(said.into()),
+        };
+        let found: Vec<Found> = ["a", "b", "c"]
+            .iter()
+            .map(|name| Found {
+                path: PathBuf::from(name),
+                name: (*name).into(),
+            })
+            .collect();
+        let fresh = HashMap::from([(PathBuf::from("b"), repo("b", "now"))]);
+        let before = [
+            repo("a", "before"),
+            repo("b", "before"),
+            repo("gone", "before"),
+        ];
+        let order = oldest_first(
+            &found,
+            &HashMap::from([(PathBuf::from("a"), 2), (PathBuf::from("b"), 1)]),
+        );
+        let names: Vec<&str> = order.iter().map(|one| one.name.as_str()).collect();
+        assert_eq!(names, ["c", "b", "a"], "never read, then the oldest read");
+        let (repos, unread) = merged(&found, fresh, &before);
+        assert_eq!(repos, [repo("a", "before"), repo("b", "now")]);
+        assert_eq!(unread, 1, "c never read");
+        let kept = Kept {
+            repos,
+            unread,
+            ..Kept::default()
+        };
+        assert_eq!(
+            kept.reading(Words::of(false)).as_deref(),
+            Some("Reading the repositories… (2/3)")
+        );
+        assert_eq!(Kept::default().reading(Words::of(false)), None);
     }
 
     #[test]
