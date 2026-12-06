@@ -624,7 +624,8 @@ mod tests {
             "1 .M N... 100644 100644 100644 b b src/b.rs",
             "1 MM N... 100644 100644 100644 c c src/c.rs",
             "2 R. N... 100644 100644 100644 d d R100 new name.rs",
-            "old name.rs",
+            // The old path: begins as an entry would, and is none.
+            "2024 old name.rs",
             "u UU N... 100644 100644 100644 100644 e e e both.rs",
             "? notes.txt",
             "! ignored.log",
@@ -760,6 +761,10 @@ mod tests {
             .map(|found| found.name)
             .collect();
         assert!(deeper.contains(&"deep/x/y/z".to_owned()));
+        assert!(
+            !deeper.contains(&"work/b/inner".to_owned()),
+            "nothing under a repository is looked into: {deeper:?}"
+        );
         let itself = find(&[root.join("a")], 3);
         assert_eq!(itself.len(), 1);
         assert_eq!(
@@ -788,5 +793,42 @@ mod tests {
         std::fs::write(tree.join(".git"), "gitdir: ../.git/worktrees/tree\n").expect("written");
         std::fs::write(repo.join(".git/worktrees/tree/CHERRY_PICK_HEAD"), "x").expect("written");
         assert_eq!(doing(&tree), Some(Doing::CherryPicking));
+    }
+
+    #[test]
+    fn a_long_output_is_read_only_up_to_its_most() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let repo = folder.path();
+        let run = |args: &[&str]| {
+            let done = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .output()
+                .expect("git runs");
+            assert!(done.status.success(), "{args:?}");
+        };
+        run(&["init", "-q"]);
+        let line = "x".repeat(99);
+        std::fs::write(repo.join("big.txt"), format!("{line}\n").repeat(20_000)).expect("written");
+        run(&["add", "big.txt"]);
+        let git = Git {
+            program: Program::from_setting(None, "git", "git").expect("git"),
+        };
+        let (out, cut) = git
+            .printed_up_to(repo, &["diff", "--cached"], 10_000, Duration::from_secs(20))
+            .expect("read");
+        assert!(cut, "cut at its most");
+        assert!(out.len() <= 10_000 + 101, "{}", out.len());
+        let (whole, cut) = git
+            .printed_up_to(
+                repo,
+                &["diff", "--cached"],
+                4_000_000,
+                Duration::from_secs(20),
+            )
+            .expect("read");
+        assert!(!cut);
+        assert!(whole.len() > 2_000_000);
     }
 }

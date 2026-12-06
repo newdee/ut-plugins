@@ -493,6 +493,11 @@ fn unifyterm_0_26_shows_the_repositories_with_work_left_first() {
         no_page["note"], "This repository has no web address",
         "a folder's remote has no page"
     );
+    // `origin` over another remote, though another comes first.
+    git(
+        &world.root().join("local"),
+        &["remote", "add", "fork", "git@github.com:me/local.git"],
+    );
     git(
         &world.root().join("local"),
         &["remote", "add", "origin", "git@github.com:acme/local.git"],

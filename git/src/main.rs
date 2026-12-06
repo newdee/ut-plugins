@@ -326,10 +326,9 @@ impl Plugin {
             let cells = &mut row["cells"];
             cells["branch"] = json!(branch_shown(status, words));
             cells["files"] = count(status.files);
-            if status.upstream.is_some() && !status.gone {
-                cells["ahead"] = count(status.ahead);
-                cells["behind"] = count(status.behind);
-            }
+            // None with no upstream (or one gone): git counts nothing then.
+            cells["ahead"] = count(status.ahead);
+            cells["behind"] = count(status.behind);
             cells["stash"] = count(status.stashes);
             if let Some(last) = status.last {
                 cells["last"] = json!(last);
@@ -353,10 +352,8 @@ impl Plugin {
                 "state": tag(state, color)
             }
         });
-        if branch.upstream.is_some() && !branch.gone {
-            row["cells"]["ahead"] = count(branch.ahead);
-            row["cells"]["behind"] = count(branch.behind);
-        }
+        row["cells"]["ahead"] = count(branch.ahead);
+        row["cells"]["behind"] = count(branch.behind);
         if let Some(last) = branch.last {
             row["cells"]["last"] = json!(last);
         }
@@ -1152,6 +1149,20 @@ mod tests {
         };
         assert_eq!(repo_state(&failed, words).0, "unreadable");
         assert!(Wanted::Unfinished.keeps(&failed) && !Wanted::Unpushed.keeps(&failed));
+        let branch_behind = Status {
+            branches: vec![Branch {
+                name: "f".into(),
+                behind: 1,
+                ..Branch::default()
+            }],
+            ..clean.clone()
+        };
+        assert_eq!(
+            repo_state(&repo(branch_behind.clone()), words).0,
+            "behind",
+            "another branch behind"
+        );
+        assert!(Wanted::Behind.keeps(&repo(branch_behind)));
         assert!(
             !Wanted::Unfinished.keeps(&repo(behind)),
             "behind alone is no work left here"
