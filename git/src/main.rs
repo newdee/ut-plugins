@@ -252,14 +252,14 @@ impl Plugin {
         self.peer.changed(CHANGES, None);
     }
 
-    /// What is kept is fresh enough to answer from: in a window's run, the rounds keep it (the
-    /// first is waited for); in a run for tools, it is read now when old.
-    fn fresh(&self) -> Result<()> {
+    /// What is kept is fresh enough to answer from, within `within`: in a window's run, the
+    /// rounds keep it (the first is waited for); in a run for tools, it is read now when old.
+    fn fresh(&self, within: Duration) -> Result<()> {
         if self.watching.load(Ordering::Relaxed) {
             let kept = self.kept();
             let (kept, _) = self
                 .read
-                .wait_timeout_while(kept, ASKED_WITHIN, |kept| kept.read_at.is_none())
+                .wait_timeout_while(kept, within, |kept| kept.read_at.is_none())
                 .unwrap_or_else(PoisonError::into_inner);
             if kept.read_at.is_none() {
                 bail!("{}", self.words.reading);
@@ -271,7 +271,7 @@ impl Plugin {
             kept.unread > 0 || kept.read_at.is_none_or(|at| at.elapsed() >= self.refresh)
         };
         if stale {
-            self.round(ASKED_WITHIN, false);
+            self.round(within, false);
         }
         // (A failure is kept, and said by `known`.)
         Ok(())
@@ -279,7 +279,7 @@ impl Plugin {
 
     /// What is kept, after [`Self::fresh`]; refused when nothing could be read or nothing is found.
     fn known(&self) -> Result<MutexGuard<'_, Kept>> {
-        self.fresh()?;
+        self.fresh(ASKED_WITHIN)?;
         let kept = self.kept();
         if let Some(failed) = &kept.failed {
             bail!("{failed}");
@@ -435,8 +435,9 @@ impl Plugin {
 
     /// The repository a row (or an item) names, and the branch when it is a branch's row.
     fn named(&self, id: &str) -> Result<(Repo, Option<Branch>)> {
-        // Asked before the first round is in (a row's details, an action): it is waited for.
-        self.fresh()?;
+        // Asked before the first round is in (a row's details, an action): it is waited for, half
+        // the answer's time at most (the rest is the row's or the thread's own git's).
+        self.fresh(ASKED_WITHIN / 2)?;
         let kept = self.kept();
         for repo in &kept.repos {
             if repo.id() == id {

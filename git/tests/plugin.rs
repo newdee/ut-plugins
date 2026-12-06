@@ -746,15 +746,13 @@ fn slow_git() -> PathBuf {
         .join(format!("slow_git{}", std::env::consts::EXE_SUFFIX))
 }
 
-#[test]
-fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
-    // 16 repositories whose status takes 5 s (`examples/slow_git.rs`), read 8 at once, in a run
-    // for tools (8 s an answer): the first 8 are read; the other 8 begin with 3 s left, less than a
-    // fair 4, and are not taken as unreadable but read first by the next answer.
+/// A run for tools over repositories named `names` under a folder of their own, read with
+/// `examples/slow_git.rs`: the status of those named `slow…` takes 5 s.
+fn slow_world(names: &[String]) -> (tempfile::TempDir, Client) {
     let folder = tempfile::tempdir().expect("a folder");
     let root = folder.path().join("root");
-    for n in 0..16 {
-        let one = root.join(format!("slow{n:02}"));
+    for name in names {
+        let one = root.join(name);
         std::fs::create_dir_all(&one).expect("made");
         git(&one, &["init", "-q"]);
     }
@@ -772,12 +770,22 @@ fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
         locale: "en".into(),
         started_for: StartedFor::Tools,
     };
-    let (mut client, _) = Client::start(
+    let (client, _) = Client::start(
         &[env!("CARGO_BIN_EXE_unifyterm-git").to_owned()],
         &params,
         Host::new("git", None),
     )
     .expect("started");
+    (folder, client)
+}
+
+#[test]
+fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
+    // 16 repositories whose status takes 5 s, read 8 at once, in a run for tools (8 s an answer):
+    // the first 8 are read; the other 8 begin with 3 s left, less than a fair 4, and are not taken
+    // as unreadable but read first by the next answer.
+    let names: Vec<String> = (0..16).map(|n| format!("slow{n:02}")).collect();
+    let (_folder, mut client) = slow_world(&names);
     let mut all_rows = || {
         client
             .call::<ListRows>(&ItemsListParams {
@@ -796,5 +804,34 @@ fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
     assert_eq!(all.len(), 16);
     let states: Vec<&Value> = all.iter().map(|row| &row.cells["state"]["text"]).collect();
     assert!(states.iter().all(|state| *state == "clean"), "{states:?}");
+    client.shutdown();
+}
+
+#[test]
+fn a_row_asked_first_leaves_its_own_git_time() {
+    // In a run for tools, a row's details asked before any read: the read takes half the
+    // answer's time at most, so the row's own git still has the rest.
+    let mut names = vec!["a-quick".to_owned()];
+    names.extend((0..16).map(|n| format!("slow{n:02}")));
+    let (folder, mut client) = slow_world(&names);
+    let id = folder
+        .path()
+        .join("root")
+        .join("a-quick")
+        .to_string_lossy()
+        .into_owned();
+    let began = std::time::Instant::now();
+    let row = client
+        .call::<GetRow>(&RowGetParams {
+            view: "repos".into(),
+            id,
+        })
+        .expect("its details");
+    assert!(row.text.contains("No commits yet"), "{}", row.text);
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(8),
+        "{:?}",
+        began.elapsed()
+    );
     client.shutdown();
 }
