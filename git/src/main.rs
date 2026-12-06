@@ -43,6 +43,8 @@ const STATUS_LINES_MOST: usize = 200;
 /// The most commits listed in a row's details.
 const COMMITS_MOST: &str = "20";
 const RECENT_COMMITS: &str = "5";
+/// The rest after a round, at least, in rounds' lengths: git runs a fifth of the time at most.
+const PAUSE_PER_ROUND: u32 = 4;
 /// How many repositories are fetched at once.
 const FETCH_AT_ONCE: usize = 4;
 
@@ -765,14 +767,17 @@ impl Plugin {
         }
     }
 
-    /// Reads the repositories every [`Self::refresh`], or at once when woken; tells the views
-    /// when what is kept changed.
+    /// Reads the repositories every [`Self::refresh`] (or [`PAUSE_PER_ROUND`] times as long as
+    /// a round took, when longer: many repositories are not read without rest), or at once when
+    /// woken; tells the views when what is kept changed.
     fn watch(&self, woken: &Receiver<()>) {
         loop {
+            let began = Instant::now();
             if self.round(ROUND_WITHIN, false) {
                 self.tell();
             }
-            match woken.recv_timeout(self.refresh) {
+            let pause = pause_after(self.refresh, began.elapsed());
+            match woken.recv_timeout(pause) {
                 Ok(()) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -854,6 +859,11 @@ impl Wanted {
             Self::Behind => branch.behind > 0,
         }
     }
+}
+
+/// The rest after a round that took `took`: `refresh`, or [`PAUSE_PER_ROUND`] times `took`.
+fn pause_after(refresh: Duration, took: Duration) -> Duration {
+    refresh.max(took * PAUSE_PER_ROUND)
 }
 
 /// The folders looked through: the settings' `roots` (a folder or a list; `~` is the home
@@ -1068,6 +1078,16 @@ mod tests {
         assert!(cut.is_some());
         let small = file(1);
         assert_eq!(cut_diff(&small), (small.as_str(), None));
+    }
+
+    #[test]
+    fn many_repositories_are_read_with_rest_between() {
+        let refresh = Duration::from_secs(30);
+        assert_eq!(pause_after(refresh, Duration::from_secs(3)), refresh);
+        assert_eq!(
+            pause_after(refresh, Duration::from_secs(17)),
+            Duration::from_secs(68)
+        );
     }
 
     #[test]

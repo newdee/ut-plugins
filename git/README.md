@@ -74,7 +74,10 @@ and `git for-each-ref` of its branches and its stash (and `git rev-list` to coun
 log` when HEAD is detached). An operation half done is read from the repository's git folder
 (`MERGE_HEAD`, `rebase-merge`, …). Each git is run with `GIT_OPTIONAL_LOCKS=0`, so it never takes the
 index's lock that an editor's or an agent's git may want, and with no prompt for a password. Here,
-53 repositories under one folder were read in 3.2 seconds the first time.
+53 repositories under one folder were read in 3.2 seconds the first time; 305 small ones in 17
+seconds on Windows (the table says it is reading until the first read is in). A round that takes
+long is followed by a rest four times as long, when that is longer than 30 seconds: git runs a fifth
+of the time at most.
 
 UnifyTerm is told to read the table again only when something changed. In a run for agents (`ut
 mcp`), the repositories are read when asked, at most every 30 seconds.
