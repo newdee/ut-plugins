@@ -84,3 +84,16 @@ A scratch test, not kept (Windows):
 
 - Windows (1180528): git's tests 5 runs, each 13 + 8 passed. Three fresh plugin processes over the same repositories (every filter's rows, the numbers, 5 rows' details, the changes' list with their times set aside, a thread): 9,413 bytes each, byte for byte alike.
 - **The Mac: git's tests 5 runs: 4 passed whole; the first, 7 of 8 plugin tests passed, 1 failed.** Its output was not kept (the loop kept only the totals). Run 6 times more with the failures' words: 8 of 8 each time; no process left over (`ps` during a run: only that run's). Not shown to be outside the code, so taken as the code's (the tests'). The two tests that hang on time asserted more than the design holds: that the first answer over 16 slow repositories had read exactly 8 (true when the machine is idle; that first run also built 13 repositories with git in the tests beside it), and that a row's details came within 8 s (the design gives 10). Fixed in the tests: the first answer says "(k/16)" with k below 16; all 16 are read, none unreadable, by the third answer; the details come within UnifyTerm's 10 s. The mutations they are there for still caught: `G35`, `G37`, `G38`, `G40` (4 of 4).
+## The sixth count
+
+### Round 1 (clean 1): reproducibility
+
+- f19d00e. Windows: git's tests 5 runs, each 13 + 8 passed, no failure's words. The Mac (Rust 1.100.1): 5 runs, each 13 + 8 passed, each run's whole output kept and searched for `----` and `panicked`: none (the first run right after the build passed too).
+### Round 2 (clean 2): static consistency
+
+- Every constant used (21 of 21), every word (61 of 61); the settings the README names are the ones read (`roots`, `depth` 0 to 8, `refresh_seconds` 10 to 3600, `git`, `locale` by the kit). The README read against the code: the round's minute and `R`'s 50 s, the fair 4 s, "(138/305)", the run for tools' 8 s, half for a row's read (not said: inside an answer). `cargo fmt --check` 0; clippy of the workspace 0; the workspace's tests 306 passed, 0 failed, 7 ignored.
+### Round 3 (clean 3): edges
+
+- The edges' scratch test of round 3 of the first count, on f19d00e. Windows: 305 repositories, "Reading the repositories…" at 8.04 s, then 356 rows (305 repositories, 50 branch rows of 60, one more each); `broken` and `lost` unreadable with git's words; `detached 4bf1021`; `main (no commits yet)` with its staged diff; a path with spaces and Chinese and the branch `功能/测试`; an unknown id "No such repository"; a fetch with no remote "Fetched 1"; a root that does not exist and a root at depth 0 that is no repository "No Git repositories under these folders"; settings of the wrong kinds to the defaults (the home folder: 54 repositories here). `told changed at None`: the scratch's way of looking, not the code's: its rows call was waiting inside the plugin for the first read and returned at 18.7 s, and the loop stopped before reading the notice sent just after (on the Mac the notice came at 2.65 s, with the rows). The Mac: 305 repositories, the first answer after 2.65 s with 356 rows; the link looping to the root not followed (0 rows); the file named with a line break counted (`files` 2); the rest as on Windows (the home folder: 30). 1 passed on each.
+
+**Acceptance passed: rounds 1 to 3 of the sixth count clean in a row.**
