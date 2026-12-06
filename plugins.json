@@ -58,6 +58,34 @@
       }
     },
     {
+      "name": "git",
+      "title": "Git",
+      "description": "The Git repositories under your folders in UnifyTerm: which have changes not committed, commits not pushed, stashes, and their changes as a diff, through git",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/git",
+      "needs": [
+        "git"
+      ],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.0/unifyterm-git-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "916fcf73587bc5580c9f4d846300b01aa8727ac904f98f32074c42f80900de49"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.0/unifyterm-git-0.1.0-aarch64-apple-darwin",
+          "sha256": "ab29172509bcdf75bca2d7c3512de87b4187849fd810f81fdd141918f1343bf0"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.0/unifyterm-git-0.1.0-x86_64-apple-darwin",
+          "sha256": "53a06dc33aad6a069abc8d5dc357e4af5cd6d4f9f9c7d3db4eec584f59e5dfbe"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.0/unifyterm-git-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "ea54a0339d2b325c5dd97444041a60f276c7fe35813f3d09c02933c0a6cfb2d1"
+        }
+      }
+    },
+    {
       "name": "github",
       "title": "GitHub",
       "description": "GitHub notifications and your pull requests with their checks and changes in UnifyTerm, and a pull request's Actions as a timeline (0.26), through gh",
