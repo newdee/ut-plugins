@@ -2106,3 +2106,56 @@ fn a_repository_github_names_twice_is_read_once() {
     );
     client.shutdown();
 }
+
+#[test]
+fn when_every_read_fails_the_runs_read_before_still_act_and_stay() {
+    let fixture = Fixture::new(&board_world());
+    let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+    board_rows(&mut client, None, None).expect("rows");
+    std::fs::write(fixture.gh().join("signed-out"), "").expect("signed out");
+    act(&mut client, "refresh", "runs", None, None).expect("R");
+    let mut refused = None;
+    for _ in 0..50 {
+        if let Err(why) = board_rows(&mut client, None, None) {
+            refused = Some(why.to_string());
+            break;
+        }
+        client.notices(Duration::from_millis(200));
+    }
+    let refused = refused.expect("the read that failed is said");
+    assert!(refused.contains("gh auth login"), "{refused}");
+    // UnifyTerm keeps showing the rows: their actions still find their runs.
+    fixture.host.acted();
+    act_done(&mut client, "run_page", "runs", Some("acme/app/runs/700")).expect("opened");
+    assert_eq!(
+        fixture.host.opens(),
+        ["https://github.com/acme/app/actions/runs/700"]
+    );
+    let timeline = act_done(&mut client, "actions", "runs", Some("acme/app/runs/700")).expect("A");
+    assert!(timeline.open.is_some(), "{timeline:?}");
+    // Signed in again, acme/web not read now: its run stays, through the reads that failed.
+    std::fs::remove_file(fixture.gh().join("signed-out")).expect("signed in");
+    let mut world = board_world();
+    world["repo_runs"]
+        .as_object_mut()
+        .expect("runs")
+        .remove("acme/web");
+    fixture.set_world(&world);
+    act(&mut client, "refresh", "runs", None, None).expect("R");
+    let mut rows = Vec::new();
+    for _ in 0..50 {
+        if let Ok(read) = board_rows(&mut client, None, None) {
+            rows = read;
+            if row_ids(&rows).contains(&"unread:acme/web") {
+                break;
+            }
+        }
+        client.notices(Duration::from_millis(200));
+    }
+    let ids = row_ids(&rows);
+    assert!(
+        ids.contains(&"unread:acme/web") && ids.contains(&"acme/web/runs/800"),
+        "{ids:?}"
+    );
+    client.shutdown();
+}

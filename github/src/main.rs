@@ -171,7 +171,13 @@ pub struct GitHub {
 impl GitHub {
     fn greeted(hello: &Hello, peer: Peer) -> Self {
         let gh = Program::from_setting(hello.settings.get("gh"), "gh", "gh")
-            .map(|program| Gh::new(program, hello.proxy.as_deref()))
+            .map(|program| {
+                Gh::new(
+                    program,
+                    hello.proxy.as_deref(),
+                    Words::of(hello.chinese()).sign_in,
+                )
+            })
             .map_err(|error| format!("{error:#}"));
         let kept_at = hello.data_dir.as_ref().map(|dir| dir.join("state.json"));
         let kept = kept_at

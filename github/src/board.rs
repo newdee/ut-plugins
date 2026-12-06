@@ -113,6 +113,9 @@ pub enum Seen {
 #[derive(Debug, Default)]
 struct Inner {
     read: Option<(Instant, std::result::Result<Read, String>)>,
+    /// The last read that went: its runs stay at hand (the rows UnifyTerm keeps showing, their
+    /// actions) when a later read fails.
+    good: Option<Read>,
     /// Made old (`R`, a rerun): read again when next asked for.
     old: bool,
     reading: bool,
@@ -175,25 +178,29 @@ impl Board {
     /// A run read, by its row's id.
     pub fn run(&self, id: &str) -> Option<Run> {
         let inner = self.inner();
-        let (_, Ok(read)) = inner.read.as_ref()? else {
-            return None;
-        };
-        read.runs
+        inner
+            .good
+            .as_ref()?
+            .runs
             .iter()
             .find(|run| run_id(&run.repo, run.id) == id)
             .cloned()
     }
 
     /// Reads, keeps what was read, and tells the table when it differs from before. A repository
-    /// not read this time keeps the runs read of it before (its row says why it was not read).
+    /// not read this time keeps the runs last read of it (its row says why it was not read), even
+    /// when the reads between failed.
     fn read(&self, gh: &Gh, peer: &Peer) {
         let read = self.read_all(gh).map_err(|why| format!("{why:#}"));
         let changed = {
             let mut inner = self.inner();
-            let read = match (read, &inner.read) {
-                (Ok(read), Some((_, Ok(before)))) => Ok(kept_over(read, before)),
+            let read = match (read, &inner.good) {
+                (Ok(read), Some(before)) => Ok(kept_over(read, before)),
                 (read, _) => read,
             };
+            if let Ok(read) = &read {
+                inner.good = Some(read.clone());
+            }
             inner.reading = false;
             inner.old = false;
             let changed = inner.read.as_ref().map(|(_, before)| before) != Some(&read);

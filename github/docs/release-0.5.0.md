@@ -21,6 +21,11 @@ Your repositories (`gh api user/repos?sort=pushed`, again every 10 minutes or on
 - The tests run with UnifyTerm 0.26.2's own client (`unifyterm-plugin` v0.26.2).
 - With UnifyTerm 0.26.0 and 0.26.1, a red "Reading…" said while a first read is not in (a pull request's changes, a timeline, the table of runs) stays after it comes, until you leave the view. UnifyTerm 0.26.2 takes it back.
 
+## Fixed
+
+- **gh not signed in** is said in your language, with how to sign in (`gh auth login`), wherever it shows: a pull request, the Actions timeline, the table of runs, agents' tools. Before, only the Notifications' line did; elsewhere it read "gh is not signed in", in English.
+- **After a read fails** (offline, signed out), UnifyTerm keeps showing what it had: now `w` on a timeline's row still opens its page, and `w`, `r` and `A` on a run's row still find the run. Before, they said there was no such run until a read went again.
+
 ## Not changed
 
 - With UnifyTerm 0.14 or older: no table of runs, nothing more read; the manifest and every answer are as in 0.4.0.

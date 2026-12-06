@@ -17,27 +17,29 @@ const PRS_MOST: u32 = 30;
 /// The latest reviews of each pull request read, to tell where its review stands.
 const REVIEWS_MOST: u32 = 20;
 
-/// gh, and what its environment is given (the proxy).
+/// gh, what its environment is given (the proxy), and the words that say it is not signed in.
 #[derive(Debug, Clone)]
 pub struct Gh {
     program: Program,
     env: Vec<(String, String)>,
+    sign_in: &'static str,
 }
 
-/// gh is not signed in: nothing can be read until the person signs in.
+/// gh is not signed in: nothing can be read until the person signs in. It says so in the
+/// person's words, and how to sign in, wherever it is shown.
 #[derive(Debug)]
-pub struct SignedOut;
+pub struct SignedOut(pub &'static str);
 
 impl std::fmt::Display for SignedOut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("gh is not signed in")
+        f.write_str(self.0)
     }
 }
 
 impl std::error::Error for SignedOut {}
 
 impl Gh {
-    pub fn new(program: Program, proxy: Option<&str>) -> Self {
+    pub fn new(program: Program, proxy: Option<&str>, sign_in: &'static str) -> Self {
         // gh (Go) takes its proxy from the environment, socks5:// too.
         let env = proxy
             .map(|proxy| {
@@ -46,7 +48,11 @@ impl Gh {
                     .to_vec()
             })
             .unwrap_or_default();
-        Self { program, env }
+        Self {
+            program,
+            env,
+            sign_in,
+        }
     }
 
     /// Runs gh with `args` (and `input`), waiting at most `within`: what it printed, or why it
@@ -67,7 +73,7 @@ impl Gh {
             &output.err
         };
         if said.contains("gh auth login") {
-            return Err(anyhow::Error::new(SignedOut));
+            return Err(anyhow::Error::new(SignedOut(self.sign_in)));
         }
         bail!(
             "gh {} failed: {}",

@@ -26,3 +26,27 @@ New risk looked at: GitHub's rate (10 calls every 30 s while a run goes, and one
 - Mutations 14: 13 caught at first; `B8` (a read standing 120 s while a run goes) not caught: the rule moved into `stands_for`, unit test, caught. 14 of 14.
 - Old hosts against the released 0.4.0 (its Windows program from the release): as UnifyTerm 0.11 and 0.14, the manifest and the Notifications' and My PRs' items: 6,804 bytes each, alike but for the version.
 - Read live (the person's own GitHub, read only, a scratch test not kept, in Chinese): 10 repositories, 66 rows (失败 1, 运行中 1, 成功 43, 已跳过 21), none unreadable; the first answer "正在读取 Actions 运行…" at 8.0 s, in at 9.0 s, again in 4 ms; Failed 1, Running 1; a run's details 2.7 s (9 fields, its jobs); its timeline 5 rows in 3.8 s. Earlier, before the fixes: in at 16.8 s; `gh api` of one repository's runs 4.1 to 5.4 s, 375 to 404 KB.
+
+## The first count
+
+### Round 1 (clean 1): static consistency
+
+- Every word used (71 of 71), every constant (37 of 37); the settings the README names are read (`actions_repos`, `actions_repo_count` 1 to 30, with the rest as 0.4.0). The README and the notes read against the code (75e7909): the order of states, the newest of each workflow and branch, the search's fields, 30/120 s, 10 minutes, 5 at once, 8 s and the details' share, the runs kept over a failed read, `r` on a run that did not fail. `cargo fmt --check` 0; clippy of the workspace 0; the workspace's tests 309 passed, 0 failed, 7 ignored.
+
+### Round 2 (clean 2): the mechanisms live (input changed, output changes), and macOS
+
+- Changed one input at a time (a scratch test, not kept, then two kept): `actions_repos = ["acme/web"]`: the one row of acme/web. `actions_repo_count = 1`: all three repositories' rows: **the pretend gh gave every repository whatever `per_page` asked**; the plugin asks GitHub for `per_page=1` (`board.rs`, `repos_now`), and GitHub gives at most that many. The checker's gap, not the code's: the pretend gh now gives `per_page` at most (f5e0c7e), and a plugin test holds the count: acme/app's 4 rows only.
+- A newer passing run on `main` put in the world: told (`view/changed` of `runs`) after 30.5 s with no `R` (a run going: 30 s), 700 gone and 710 in. With `R`: my scratch read the rows at once and saw the old ones; by design (as 0.4.0's timeline) `R` answers at once, the read goes on in the background, and UnifyTerm is told when it is in. A plugin test now waits for that: Failed then shows the unreadable row and acme/web's new failure 810, not 700.
+- On the Mac (macOS on Apple silicon, f5e0c7e): `cargo +1.100.1 clippy --workspace --all-targets --locked -D warnings` 0; the github tests 3 times: 27 + 24 passed (1 ignored) each, 16.1, 16.0, 16.0 s. A run before that failed all 22 plugin tests at once in 0.00 s: `tempdir()` (plugin.rs:117) could not make a folder in the `TMPDIR` I set, which did not exist yet (my command; the unit tests passed; made, and all passed).
+- Windows: the github tests 24 passed, 1 ignored (with the two new ones).
+
+### Round 3 (found a problem: the count starts again): edges and degraded input, reproducibility
+
+- Scratch (not kept), the plugin as UnifyTerm 0.26 starts it:
+  - GitHub's list of repositories with `acme/app` twice, `../x`, `a`, a null name, an entry with no name: the bad names left out (4 repositories asked), but **acme/app's runs came twice, rows with the same id twice** (700, 702, 701, 703). The settings' names were made unique (in `Repos::of`, case kept apart); GitHub's list was not, and GitHub's names are the same in any case (`ACME/app` in the settings read acme/app a second time).
+  - A repository answering `"not runs"`: a red row, its details "GitHub's workflow runs could not be read: invalid type: string \"not runs\", expected a sequence". A run with every field null: `#900`, empty branch and event, no times; `completed` with no conclusion: failure (as 0.4.0); `waiting`: queued; `startup_failure`: failure; a `created_at` that is not a time: the start from `run_started_at`.
+  - `actions_repos` of `acme/app` twice, ` acme/web `, `bad`, `5`, `""`, `../../etc`: acme/app once, acme/web; an empty list: the person's repositories (6 rows); a string, not a list: that one (1 row); `actions_repo_count` 999: 30.
+  - 30 repositories of 30 runs each: 420 rows, 77,371 bytes, in 0.75 s the first time; Failed with a search again in 1.2 ms.
+  - Three processes, the same world with no run going: rows of 3 filters, every row's details, the numbers: 4,140 bytes each, the same.
+- Classified: common (two sources of names, one made unique, and that one by exact text) and structural (uniqueness held at one entry, not where both meet). Fixed at the root: one `unique` (GitHub's names in any case, the first spelling kept, the order kept) for both. Looked at for new bugs: names that were unique come out as before (unit test); a name in two cases is one repository on GitHub, so nothing is lost. Tests: unit (cases, the settings, the order), plugin (GitHub's list naming acme/app twice: each row once, acme/app's runs asked once). Mutations: dropping `unique` and comparing by exact text: 2 of 2 caught.
+- Windows: the github tests 28 + 25 passed, 1 ignored; clippy 0.

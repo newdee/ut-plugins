@@ -476,6 +476,9 @@ struct Kept {
     pr: String,
     at: Instant,
     now: Now,
+    /// The runs last read well: their pages stay at hand when a later read fails (UnifyTerm keeps
+    /// showing the rows).
+    good: Option<Vec<Run>>,
     /// Made old (`R`): read again when next asked for.
     old: bool,
 }
@@ -553,10 +556,7 @@ impl Runs {
             .kept
             .iter()
             .rev()
-            .find_map(|kept| match &kept.now {
-                Now::Read(runs) => page_of(runs, row),
-                _ => None,
-            })
+            .find_map(|kept| page_of(kept.good.as_ref()?, row))
     }
 
     /// Reads `target`'s runs, keeps them, and tells the timeline when they differ from before.
@@ -580,12 +580,17 @@ impl Runs {
             .kept
             .iter()
             .position(|kept| kept.pr == pr)
-            .map(|at| inner.kept.remove(at).now);
-        let changed = before.as_ref() != Some(&now);
+            .map(|at| inner.kept.remove(at));
+        let changed = before.as_ref().map(|kept| &kept.now) != Some(&now);
+        let good = match &now {
+            Now::Read(runs) => Some(runs.clone()),
+            _ => before.and_then(|kept| kept.good),
+        };
         inner.kept.push(Kept {
             pr: pr.to_owned(),
             at: Instant::now(),
             now,
+            good,
             old: false,
         });
         let over = inner.kept.len().saturating_sub(KEPT_MOST);
@@ -1107,12 +1112,33 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_read_leaves_the_pages_of_the_runs_read_before() {
+        let runs = Runs::default();
+        let mut one = run(1, "CI", 1, "push", 0);
+        one.html_url = "https://github.com/o/r/actions/runs/1".into();
+        runs.keep("o/r#1", Now::Read(vec![one.clone()]));
+        assert!(
+            runs.keep("o/r#1", Now::Failed("EOF".into())),
+            "told: the read failed"
+        );
+        runs.keep("o/r#1", Now::Failed("EOF again".into()));
+        assert_eq!(runs.page("run:1").as_deref(), Some(one.html_url.as_str()));
+        runs.keep("o/r#1", Now::Read(Vec::new()));
+        assert_eq!(
+            runs.page("run:1"),
+            None,
+            "a read that went says what is now"
+        );
+    }
+
+    #[test]
     fn a_read_stands_shorter_while_a_run_has_not_ended() {
         let mut ended = run(1, "CI", 1, "push", 0);
         let kept = |now: Now, ago: Duration| Kept {
             pr: "o/r#1".into(),
             at: Instant::now().checked_sub(ago).expect("a time"),
             now,
+            good: None,
             old: false,
         };
         assert!(kept(Now::Read(vec![ended.clone()]), Duration::from_secs(30)).fresh());
