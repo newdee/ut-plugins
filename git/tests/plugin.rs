@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
@@ -203,7 +204,7 @@ impl World {
             started_for,
         };
         let host = Host::new("git", None);
-        let (client, left_out) = Client::start(
+        let (mut client, left_out) = Client::start(
             &[env!("CARGO_BIN_EXE_unifyterm-git").to_owned()],
             &params,
             host.clone(),
@@ -213,6 +214,9 @@ impl World {
             left_out.is_empty(),
             "UnifyTerm leaves nothing out: {left_out:?}"
         );
+        if started_for == StartedFor::Window {
+            first_read(&mut client);
+        }
         (client, host)
     }
 
@@ -234,6 +238,24 @@ fn rows(client: &mut Client, filter: Option<&str>, query: Option<&str>) -> Vec<R
         })
         .expect("listed")
         .rows
+}
+
+/// Waits until a window's run has read once, as a person sees the rows before pressing a key:
+/// on a busy machine the first round may take longer than one answer waits.
+fn first_read(client: &mut Client) {
+    let until = Instant::now() + Duration::from_mins(1);
+    loop {
+        let asked = client.call::<ListRows>(&ItemsListParams {
+            view: "repos".into(),
+            ..ItemsListParams::default()
+        });
+        match asked {
+            Err(error)
+                if format!("{error:#}").contains("Reading the repositories")
+                    && Instant::now() < until => {}
+            _ => return,
+        }
+    }
 }
 
 /// Each row as `name state` (a branch's row indented under its repository's).

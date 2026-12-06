@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-git"
 description = "Git in UnifyTerm: the repositories under your folders, which have work not committed or not pushed, and their changes."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
