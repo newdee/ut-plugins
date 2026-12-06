@@ -190,6 +190,34 @@
           "sha256": "4a9e9fdfc92bb6f89a153d52f5ee6f706275710be971ce211c1016b4ba85e54b"
         }
       }
+    },
+    {
+      "name": "tailscale",
+      "title": "Tailscale",
+      "description": "The machines of your tailnet in UnifyTerm: online or offline, direct or through a relay, their addresses and owners, a note when one goes online or offline, ping and SSH in a tab, through the tailscale command",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/tailscale",
+      "needs": [
+        "tailscale"
+      ],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.1.0/unifyterm-tailscale-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "7d2bb5fa3aaf3ed3dfc539accd1e1268989345e88140883d5d6c8afe465f19f6"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.1.0/unifyterm-tailscale-0.1.0-aarch64-apple-darwin",
+          "sha256": "2e814d8eecd6cdec44d21610c2ece49ea8b68f954ff8a71a4fcbace1fbbc6137"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.1.0/unifyterm-tailscale-0.1.0-x86_64-apple-darwin",
+          "sha256": "3b14006e15a076b7c113f4039b18a93eae5571f3a5733ed2cc774b61cde58678"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.1.0/unifyterm-tailscale-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "66822970f5c1117027bf566ffd8c2bcaa3a36f8dcef6fb5467769c2263ad2216"
+        }
+      }
     }
   ]
 }
