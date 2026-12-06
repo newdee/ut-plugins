@@ -28,6 +28,6 @@ ut plugin check -- /path/to/unifyterm-git-0.1.0-<target>
 ut plugin add git -- /path/to/unifyterm-git-0.1.0-<target>
 ```
 
-Tested: the tests pass on Windows 11 x64 and macOS on Apple silicon here, and on Windows, macOS and Linux on GitHub Actions, over real repositories made with git, with UnifyTerm 0.26's own client; as UnifyTerm 0.26, 0.24 and `ut mcp` start it. Read here over 53 real repositories.
+Tested: the tests pass on Windows 11 x64 and macOS on Apple silicon here, and on Windows, macOS and Linux on GitHub Actions, over real repositories made with git, with UnifyTerm 0.26.2's own client; as UnifyTerm 0.26, 0.24 and `ut mcp` start it. Read here over 53 real repositories.
 
 Acceptance record: [`docs/acceptance-git-0.1.0.md`](https://github.com/newdee/ut-plugins/blob/git-v0.1.0/docs/acceptance-git-0.1.0.md).

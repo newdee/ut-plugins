@@ -14,6 +14,9 @@ reads, and fetches only when you press `u`.
 - UnifyTerm 0.15.0 or later (tables); 0.22.0 for agents to read the table; 0.25.0 for the branches' rows, the numbers and the colored diff. `ut plugin install` needs 0.13.0.
 - The `git` command.
 
+With UnifyTerm 0.26.0 and 0.26.1, the red "Reading the repositories…" said while the first read is
+not in stays after the rows come, until you leave the view; 0.26.2 takes it back.
+
 ## Install
 
 With UnifyTerm 0.15.0 or later: `ut plugin install git`.
@@ -81,4 +84,4 @@ mcp`), the repositories are read when asked, at most every 30 seconds.
 `cargo test -p unifyterm-git` makes real repositories with git in a folder of the test's own (in
 step, changed, ahead, behind, stashed, with branches ahead and gone, a merge left with a conflict,
 no remote, no commit, one under `node_modules`) and runs the plugin as UnifyTerm 0.26, 0.24 and as
-`ut mcp` start it, with UnifyTerm's own client (`unifyterm-plugin` v0.26.0).
+`ut mcp` start it, with UnifyTerm's own client (`unifyterm-plugin` v0.26.2).
