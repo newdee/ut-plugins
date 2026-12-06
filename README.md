@@ -15,6 +15,7 @@ tags (`feishu-v0.1.0`).
 | [rss](rss/) | RSS, Atom and JSON feeds, read as text |
 | [ics](ics/) | Calendars published as ICS links (Google, Outlook, iCloud) |
 | [docker](docker/) | Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15); their CPU and memory as charts (0.16) |
+| [git](git/) | The Git repositories under your folders, those with work left in them first, their branches and their changes as a diff, through git (UnifyTerm 0.15; the branches and numbers 0.25) |
 | [procs](procs/) | The machine's processes as a table, the busiest first (UnifyTerm 0.15); the CPU, memory, network and disks as charts (0.16); the TCP connections and the listening ports with their processes; the processes as a tree under the machine's numbers (0.25) |
 
 [`kit/`](kit/) is what the plugins share (the protocol's loop, running a program, fetching a web

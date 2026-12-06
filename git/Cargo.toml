@@ -1,0 +1,33 @@
+[package]
+name = "unifyterm-git"
+description = "Git in UnifyTerm: the repositories under your folders, which have work not committed or not pushed, and their changes."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "git"
+title = "Git"
+description = "The Git repositories under your folders in UnifyTerm: which have changes not committed, commits not pushed, stashes, and their changes as a diff, through git"
+needs = ["git"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-git"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.26.0" }
+tempfile = "3"

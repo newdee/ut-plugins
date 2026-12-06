@@ -2732,6 +2732,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-git"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "tempfile",
+ "unifyterm-plugin",
+ "ut-plugin-kit",
+]
+
+[[package]]
 name = "unifyterm-github"
 version = "0.4.0"
 dependencies = [
