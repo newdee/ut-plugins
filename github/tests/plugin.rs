@@ -2159,3 +2159,45 @@ fn when_every_read_fails_the_runs_read_before_still_act_and_stay() {
     );
     client.shutdown();
 }
+
+#[test]
+fn the_runs_table_gives_the_same_bytes_for_the_same_world() {
+    // No run going: nothing depends on the clock.
+    let mut world = board_world();
+    world["repo_runs"]["acme/app"]
+        .as_array_mut()
+        .expect("runs")
+        .retain(|run| run["status"] == "completed");
+    let mut dumps = Vec::new();
+    for _ in 0..3 {
+        let fixture = Fixture::new(&world);
+        let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
+        let mut dump = String::new();
+        for filter in [None, Some("Failed"), Some("Running")] {
+            let rows = board_rows(&mut client, filter, None).expect("rows");
+            dump.push_str(&serde_json::to_string(&rows).expect("JSON"));
+            for row in &rows {
+                let details = client
+                    .call::<GetRow>(&RowGetParams {
+                        view: "runs".into(),
+                        id: row.id.clone(),
+                    })
+                    .expect("details");
+                dump.push_str(&serde_json::to_string(&details).expect("JSON"));
+            }
+        }
+        let stats = client
+            .call::<GetStats>(&StatsGetParams {
+                view: "runs".into(),
+                filter: None,
+                item: None,
+            })
+            .expect("numbers");
+        dump.push_str(&serde_json::to_string(&stats).expect("JSON"));
+        dumps.push(dump);
+        client.shutdown();
+    }
+    assert!(dumps[0].len() > 1000, "{}", dumps[0]);
+    assert_eq!(dumps[0], dumps[1]);
+    assert_eq!(dumps[1], dumps[2]);
+}
