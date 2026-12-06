@@ -841,3 +841,29 @@ fn only_what_the_table_shows_is_news() {
     );
     client.shutdown();
 }
+
+#[test]
+fn many_presses_of_r_during_a_read_make_one_read_more() {
+    let fixture = Fixture::new(&world());
+    let mut client = fixture.start(&json!({}), StartedFor::Window, "0.26.0");
+    rows(&mut client, None, None).expect("rows");
+    assert_eq!(reads(&fixture), 1, "the first read");
+    std::fs::write(fixture.ts().join("slow"), "800").expect("slow");
+    act(&mut client, "refresh", None).expect("R");
+    let until = Instant::now() + WAIT;
+    while reads(&fixture) < 2 {
+        assert!(Instant::now() < until, "R read: {:?}", fixture.calls());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A call is written down as it starts: this read takes 800 ms more; four presses during it
+    // are one read more, then 10 s of rest.
+    for _ in 0..4 {
+        act(&mut client, "refresh", None).expect("R");
+    }
+    let until = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(reads(&fixture), 3, "{:?}", fixture.calls());
+    client.shutdown();
+}

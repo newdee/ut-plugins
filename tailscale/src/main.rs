@@ -12,7 +12,7 @@ mod words;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -407,13 +407,13 @@ impl Plugin {
         }
     }
 
-    /// Reads in the background until the run ends: every `refresh_seconds`, and when woken.
+    /// Reads in the background until the run ends: every `refresh_seconds`, and when woken (many
+    /// wakes during a read make one read more).
     fn watch(&self, woken: &Receiver<()>) {
         loop {
             self.read_now();
-            match woken.recv_timeout(self.refresh) {
-                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
+            if !rpc::rest(woken, self.refresh) {
+                return;
             }
         }
     }
