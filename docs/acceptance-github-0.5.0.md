@@ -50,3 +50,50 @@ New risk looked at: GitHub's rate (10 calls every 30 s while a run goes, and one
   - Three processes, the same world with no run going: rows of 3 filters, every row's details, the numbers: 4,140 bytes each, the same.
 - Classified: common (two sources of names, one made unique, and that one by exact text) and structural (uniqueness held at one entry, not where both meet). Fixed at the root: one `unique` (GitHub's names in any case, the first spelling kept, the order kept) for both. Looked at for new bugs: names that were unique come out as before (unit test); a name in two cases is one repository on GitHub, so nothing is lost. Tests: unit (cases, the settings, the order), plugin (GitHub's list naming acme/app twice: each row once, acme/app's runs asked once). Mutations: dropping `unique` and comparing by exact text: 2 of 2 caught.
 - Windows: the github tests 28 + 25 passed, 1 ignored; clippy 0.
+
+## The second count
+
+### Round 1 (found problems: the count starts again): code correctness, error paths
+
+Read board.rs and the table's actions in main.rs line by line, and how UnifyTerm takes a refused read (uni-term `plugin_view.rs:1059`, `plugin_side.rs:337`: only an answer replaces the rows; a refusal is written in the view's line and the rows stay).
+
+- The search: lowercased in `board_rows` (main.rs:336) before `rows` compares: right.
+- Every repository unreadable (offline, signed out): the read is a refusal, UnifyTerm keeps the rows and says why: right. **But the refusal replaced the last good read in the board's one slot**: `w`, `r` and `A` on the rows still shown said "no such run"; and a later read that left a repository unread could not keep its runs (only an `Ok` before was looked at). **The same in 0.4.0's timeline**: a failed read of a pull request's runs replaced them, and `w` on its rows found no page.
+- **gh not signed in was said in English, without how to sign in, everywhere but the Notifications' line**: `SignedOut`'s text was fixed in gh.rs ("gh is not signed in"), not the words' `sign_in`. Shown in a pull request, the timeline, the table, agents' tools; in Chinese too. In 0.4.0 already.
+- Classified: both common (two stores; every refusal path) and structural: one slot held both "what was read well" and "how the last read went"; a sentence for the person not in words.rs. Fixed at the root: the board keeps `good` beside `read`, the timeline's `Kept` keeps `good` beside `now` (actions and kept runs use it; the table, the timeline and their lines use the latest); `Gh` is made with the words' `sign_in` and `SignedOut` carries it. Looked at for new bugs: a read that goes replaces `good` (a run gone from GitHub is gone from the actions: unit test); the timeline's `changed` is still the latest against the one before; `SignedOut` is still found by type (the Notifications' line, main.rs:882).
+- Tests: unit (the timeline: a read, two failures, the page still found; a read with no runs: gone); plugin (a good read; signed out and `R`: refused, saying `gh auth login`; `w` opens the run's page, `A` opens its timeline; signed in, acme/web not read: its row red and its run 800 still there). Mutations 4: the English text back, `good` never kept, the timeline's `good` dropped on a failure, not taken from a read: 4 of 4 caught (the last as a second form; the first form did not compile).
+- Windows: the github tests 29 + 26 passed, 1 ignored; clippy 0; fmt 0.
+
+## The third count
+
+### Round 1 (found a problem: the count starts again): static consistency
+
+- The README against the code after d639d01: the unread row and its runs staying, the 8 s, the status line's "gh is not signed in: run gh auth login in a terminal" (now said everywhere): right. Words 71 of 71 used. Hosts the tests start: 0.14, 0.15, 0.24, 0.25, 0.26 (11 tests), as the notes say; 0.11 by the comparison with 0.4.0 before the rounds.
+- **The notes' live read was measured before the fixes** ("71 rows, read in 17 seconds; answered again in 3 ms"); after them: 66 rows, in at 9.0 s, again in 4 ms. Fixed (the notes, not the code).
+- Workspace: clippy 0; the tests 315 passed, 0 failed, 7 ignored.
+
+## The fourth count
+
+### Round 1 (clean 1): logic and invariants, at every entry
+
+Scratch (not kept), as UnifyTerm 0.26, 0.25, 0.24, 0.15, 0.14 and `ut mcp` start it:
+
+- 5 filters (with a name that is no filter) by 7 searches (none, `acme`, `CI` in capitals, `main`, `gone`, `zzz`, spaces): 35 answers, every row id once in each; each of the 92 rows' details answered.
+- `A`, `r`, `w` on the unread row and on an id that is no row: each refused, "No such run: …"; `r` with no item: refused; no rerun sent to gh (0 in the calls), no page opened.
+- 0.14: `rows/list` and `stats/get` not methods; 0.15 and 0.24: rows (6), no numbers; 0.25: numbers; `A` on the table only for 0.26. `ut mcp`: rows answered (6); the table not offered to agents (no `agents`), as the README says nothing of it.
+- Workspace: the tests 315 passed, 0 failed, 7 ignored (fe71934).
+
+### Round 2 (clean 2): reproducibility, and macOS
+
+- Windows (fe71934): the github tests 5 times running: 29 + 26 passed (1 ignored) each, 17.8, 16.6, 16.1, 16.8, 16.8 s.
+- The Mac (fe71934): clippy (`+1.100.1`, the workspace, `-D warnings`) 0; the github tests 3 times: 29 + 26 passed (1 ignored) each, 15.4 s each.
+- The same world (no run going) in three processes: the rows of 3 filters, every row's details, the numbers: the same bytes. Kept as a test (the scratch of the first count's round 3 made one): `the_runs_table_gives_the_same_bytes_for_the_same_world`, passed.
+
+### Round 3 (clean 3): the mechanisms on live data, and in Chinese
+
+- The person's own GitHub, read only (scratch, not kept), c4bf652, in Chinese: 10 repositories, 66 rows (失败 1, 成功 44, 已跳过 21), none unreadable; the first answer at 7.2 s with the rows (the first read in by then), again in 1.9 ms; 失败 1, 进行中 0; numbers 失败 1, 运行中 0, 排队 0, 仓库 10; a run's details in 2.1 s (9 fields, its jobs); its timeline 5 rows in 3.9 s.
+- In English, `actions_repos` naming this repository and one that does not exist: 2 repositories, 11 rows: 10 runs and 1 red row (unreadable).
+- Signed out, in Chinese (the pretend gh): the table "读不到 Actions: gh 没有登录：在终端运行 gh auth login"; a pull request's thread "gh 没有登录：在终端运行 gh auth login".
+- Windows: the github tests 29 + 27 passed, 1 ignored; clippy of the workspace 0.
+
+Acceptance passed: rounds 1 to 3 of the fourth count found nothing.
