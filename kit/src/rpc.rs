@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -446,9 +446,41 @@ pub fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
         .with_context(|| format!("no {key}"))
 }
 
+/// For reads in the background: waits `pause`, or until woken (`R`). Wakes that came while the
+/// last read ran count as one: ten presses make one read, not ten in a row. False when the run
+/// ended (every sender dropped, as `stop` does).
+pub fn rest(woken: &Receiver<()>, pause: Duration) -> bool {
+    let go_on = match woken.recv_timeout(pause) {
+        Ok(()) | Err(RecvTimeoutError::Timeout) => true,
+        Err(RecvTimeoutError::Disconnected) => false,
+    };
+    while woken.try_recv().is_ok() {}
+    go_on
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_wakes_are_one_rest_and_a_run_ended_says_so() {
+        let (wake, woken) = channel();
+        for _ in 0..10 {
+            wake.send(()).expect("sent");
+        }
+        let began = std::time::Instant::now();
+        assert!(rest(&woken, Duration::from_secs(5)), "woken: go on");
+        assert!(began.elapsed() < Duration::from_secs(1), "at once");
+        let began = std::time::Instant::now();
+        assert!(rest(&woken, Duration::from_millis(200)), "the pause: go on");
+        assert!(
+            began.elapsed() >= Duration::from_millis(200),
+            "the other nine were one: {:?}",
+            began.elapsed()
+        );
+        drop(wake);
+        assert!(!rest(&woken, Duration::from_secs(5)), "the run ended");
+    }
 
     #[test]
     fn the_hello_is_read_with_defaults() {

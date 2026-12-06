@@ -11,11 +11,12 @@ tags (`feishu-v0.1.0`).
 | Plugin | What it shows |
 |---|---|
 | [feishu](feishu/) | Feishu (Lark) chats and calendar, through lark-cli |
-| [github](github/) | GitHub notifications, pull requests and issues, and your pull requests' checks, through gh |
+| [github](github/) | GitHub notifications, pull requests and issues, and your pull requests' checks, through gh; the workflow runs of your repositories as a table, the failed first (UnifyTerm 0.15); a run's jobs and steps as a timeline (0.26) |
 | [rss](rss/) | RSS, Atom and JSON feeds, read as text |
 | [ics](ics/) | Calendars published as ICS links (Google, Outlook, iCloud) |
 | [docker](docker/) | Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15); their CPU and memory as charts (0.16) |
 | [git](git/) | The Git repositories under your folders, those with work left in them first, their branches and their changes as a diff, through git (UnifyTerm 0.15; the branches and numbers 0.25) |
+| [tailscale](tailscale/) | The machines of your tailnet as a table, online or offline, direct or through a relay, and a note when one goes online or offline; ping, SSH in a tab, through tailscale (UnifyTerm 0.15; the numbers 0.25) |
 | [procs](procs/) | The machine's processes as a table, the busiest first (UnifyTerm 0.15); the CPU, memory, network and disks as charts (0.16); the TCP connections and the listening ports with their processes; the processes as a tree under the machine's numbers (0.25) |
 
 [`kit/`](kit/) is what the plugins share (the protocol's loop, running a program, fetching a web

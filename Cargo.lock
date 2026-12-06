@@ -2927,6 +2927,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-tailscale"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde_json",
+ "tempfile",
+ "unifyterm-plugin 0.26.2",
+ "ut-plugin-kit",
+]
+
+[[package]]
 name = "universal-hash"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

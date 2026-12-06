@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["docker", "feishu", "git", "github", "ics", "kit", "procs", "rss", "xtask"]
+members = ["docker", "feishu", "git", "github", "ics", "kit", "procs", "rss", "tailscale", "xtask"]
 
 [workspace.package]
 edition = "2024"
