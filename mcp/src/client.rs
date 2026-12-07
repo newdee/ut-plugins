@@ -1349,6 +1349,11 @@ mod tests {
             assert_eq!(base64(text.as_bytes()), encoded);
         }
         assert_eq!(header_value("us-west 1"), "us-west 1");
+        // A line break would end the header and start another: encoded.
+        assert_eq!(
+            header_value("a\r\nX-Injected: 1"),
+            format!("=?base64?{}?=", base64(b"a\r\nX-Injected: 1"))
+        );
         // The specification's own example.
         assert_eq!(
             header_value("Hello, 世界"),

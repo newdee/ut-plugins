@@ -168,3 +168,20 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   of 4 Mi ESC characters is at most 4 MiB + 100 written; 100 tools of ESC descriptions stay
   within 2 MiB written. Each mutated back to UTF-8 bytes (3 mutations): killed.
 - After: mcp unit 35, plugin 22, all passed; clippy and fmt clean; no `fake_mcp` left.
+### Round 4 (2026-12-07): edges and damaged input. Clean: count 1
+
+- A damaged `calls.json` (half a file): read as empty (the kit moves it aside), so nothing is
+  open; the call is refused "not open". Test `a_damaged_list_of_open_servers_opens_none`:
+  passed (one call before the damage reached the server, none after).
+- An unreadable `calls.json` (held by another program): the kit starts without it: nothing open.
+  The kit's own tests cover both (`kit/src/state.rs`, 4 tests).
+- A person's answer that is neither yes nor no (`"maybe"`): "cannot", nothing called; added to
+  the driver's loop with "cannot" and -32601: passed.
+- A header value with a line break (`a\r\nX-Injected: 1`, a header injection): sent as
+  `=?base64?…?=` (only space and printable ASCII go as they are); unit test line added: passed.
+- Already covered, rechecked: arguments not an object (refused, before any ask); a question
+  over 500 characters (cut, unit tests at 499/500/501 and a frame over 500); a host version of
+  exactly 0.30.0 (`NEW` in the tests: 285 s); calls to a server of 1000 tools (the tool found by
+  name).
+- Tests: mcp unit 35, plugin 23; workspace 21 suites, 398 passed, 0 failed; clippy 0 errors; no
+  `fake_mcp` left. No problem found in the code: the new tests passed at their first run.

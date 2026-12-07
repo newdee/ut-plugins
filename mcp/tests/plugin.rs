@@ -1571,7 +1571,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
     );
 
     // No way to ask (the agent shows no questions; an older UnifyTerm): nothing is called.
-    for answer in ["cannot", "-32601"] {
+    for answer in ["cannot", "-32601", "maybe"] {
         let (done, asked) = call_answering(&fixture, NEW, answer, &arguments);
         assert_eq!(done["isError"], true, "{answer}");
         assert!(done.get("maybeSent").is_none(), "{answer}: {done}");
@@ -2004,5 +2004,33 @@ fn servers_gone_from_every_file_leave_the_open_list_at_the_next_c() {
     assert_eq!(opened(), ["notes"]);
     fixture.claude(&json!({"docs": docs, "notes": notes}), &[]);
     assert_eq!(cell(&row_of(&mut window, "docs"), "calls"), "");
+    window.shutdown();
+}
+
+#[test]
+fn a_damaged_list_of_open_servers_opens_none() {
+    let fixture = Fixture::new();
+    fixture.claude(
+        &json!({"docs": fixture.stdio("docs", &["--era", "legacy", "--callables"])}),
+        &[],
+    );
+    let mut window = fixture.window();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    let search = json!({"server": "docs", "tool": "search", "arguments": {"q": "x"}});
+    assert_eq!(
+        call_answering(&fixture, NEW, "no", &search).0["isError"],
+        false
+    );
+    // Half a file (a disk that filled up, a hand that edited it): nothing is open.
+    let file = fixture.path("data").join("calls.json");
+    std::fs::write(&file, "{\"docs\": {\"at\": 1, \"finger").expect("written");
+    let (done, _) = call_answering(&fixture, NEW, "no", &search);
+    assert_eq!(done["isError"], true, "{done}");
+    assert!(
+        done.to_string().contains("not open to agents' calls"),
+        "{done}"
+    );
+    assert_eq!(calls_in(&fixture, "docs"), 1, "the first call alone");
     window.shutdown();
 }
