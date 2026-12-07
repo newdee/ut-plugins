@@ -2136,3 +2136,48 @@ fn a_server_closed_while_an_agents_run_lives_is_closed_to_it_at_once() {
     run.shutdown();
     window.shutdown();
 }
+
+#[test]
+fn a_server_you_add_is_called_by_an_agents_run_started_before() {
+    let fixture = Fixture::new();
+    fixture.claude(&json!({}), &[]);
+    let web = fixture.web(
+        "mine",
+        &["--era", "legacy", "--token", "tok-999", "--callables"],
+    );
+    let mut window = fixture.window();
+    // A run for agents lives as long as the agent's session: here, from before the add.
+    let mut agents = fixture.start(&json!({}), StartedFor::Tools, NEW);
+    add(
+        &fixture,
+        &mut window,
+        "mine",
+        &format!("{}?k={SECRET}", web.url()),
+        Some("tok-999"),
+    )
+    .expect("added");
+    assert_eq!(settled(&mut window)["mine"], "ready");
+    act(&mut window, "calls", Some("mine")).expect("opened");
+    // Its address and token are UnifyTerm's secrets, read as the call goes.
+    let search = json!({"server": "mine", "tool": "search", "arguments": {"q": "x"}});
+    let (error, text) = tool(&mut agents, "call", search.clone());
+    assert!(!error, "{text}");
+    assert!(
+        !text.contains(SECRET) && !text.contains("tok-999"),
+        "{text}"
+    );
+    // Removed in the window: gone for the same run.
+    window
+        .call_waiting::<RemoveSource>(
+            &SourceRemoveParams {
+                view: "added".into(),
+                id: "mine".into(),
+            },
+            Duration::from_mins(1),
+        )
+        .expect("removed");
+    let (error, text) = tool(&mut agents, "call", search);
+    assert!(error && text.contains("mine"), "{text}");
+    agents.shutdown();
+    window.shutdown();
+}

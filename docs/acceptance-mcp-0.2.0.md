@@ -306,3 +306,34 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   time, on both; `the_same_world_gives_agents_the_same_bytes` in each (three runs for agents,
   each its own process, equal bytes). No `fake_mcp` left on either.
 - No problem found.
+### Round 11 (2026-12-07): invariants at every entry. Found: not counted
+
+- Entries to `tools/call`: one (`call_tool`, then `Plugin::call_server`, then `client::call`); the
+  gates come first in it (a run for agents, the server found and probeable, opened with the same
+  fingerprint, its probe ready with the same fingerprint, the tool in it, arguments an object, the
+  person's yes for a tool that may destroy). Asking: one entry (`ask_person`, only from
+  `call_tool`, after the run-for-agents gate). Keys: every failure text goes through `hidden`;
+  `reach_of`'s errors name no value.
+- **A server the person added could not be called by a run for agents started before the add**
+  ("Did not start: No such server: mine"); one removed stayed reachable to it by its old secret
+  names. `reach_of` looked in the list held in memory since the run started, where the list
+  shown to agents (`servers()`) read `added.json` fresh. A run for agents lives as long as the
+  agent's session, so this is the usual case, not a corner: add a server, open it, ask the agent.
+  Common: the assumption of round 6 (a run for agents reads the window's files at each use);
+  `calls.json` and `probes.json` had a reader each (`kept_calls`, `kept_probes`), the person's
+  list had its reading written inside `servers()`, and `reach_of` went around it. Structural:
+  now one reader, `kept_added`, used by both. Every other use of the lists in memory is in the
+  window's run only (actions, adds, removes, keeping a probe): read, listed. Never released: 0.1.0
+  made no calls from a run for agents. No test called a server the person added: new test
+  `a_server_you_add_is_called_by_an_agents_run_started_before` (add, probe, open in the window;
+  the earlier run calls it, no key in the answer; removed in the window: refused to the same
+  run) passed; with `reach_of` on the list in memory (M22): failed.
+- Window's run unchanged (`kept_added` gives it the list in memory, as before).
+- After: Windows workspace fmt 0, clippy (all features) 0. The first test run stopped at
+  git's `a_round_the_time_runs_out_on_is_made_up_by_the_next` (8 of 16 slow repositories
+  "unreadable"). Not this code, with evidence: git is not changed on this branch and uses none of
+  the kit's changed parts (`git grep` for `address::`, `text::fill`, `Fetcher` in git/src: none);
+  the test's own comment says how many are read depends on the machine's load, and it ran beside
+  the other 20 suites right after 22 mutation builds; alone 3 times: passed. The inference is
+  that load made the 5 s statuses late. Again with `--no-fail-fast`: 21 suites, 407 passed, 0
+  failed; no `fake_mcp` left.

@@ -252,11 +252,7 @@ impl Plugin {
     /// of its own; and the agents' files that did not read.
     pub fn servers(&self) -> (Vec<Server>, Vec<Unread>) {
         let mut read = self.folders.as_ref().map(configs::read).unwrap_or_default();
-        // A run for agents reads the person's list as the window's run last wrote it.
-        let added: Vec<Added> = match (&self.folder, self.hello.started_for) {
-            (Some(dir), StartedFor::Tools) => ut_plugin_kit::state::load(&dir.join("added.json")),
-            _ => self.added().clone(),
-        };
+        let added = self.kept_added();
         let file = self
             .folder
             .as_ref()
@@ -277,6 +273,16 @@ impl Plugin {
             unused: Vec::new(),
         }));
         (configs::servers(read.finds), read.unread)
+    }
+
+    /// The person's list as kept: in a run for agents, as the window's run last wrote it (a run
+    /// for agents lives as long as the agent's session; the person adds and removes meanwhile).
+    /// What lists the servers and what reaches one read it here alike.
+    fn kept_added(&self) -> Vec<Added> {
+        match (&self.folder, self.hello.started_for) {
+            (Some(dir), StartedFor::Tools) => ut_plugin_kit::state::load(&dir.join("added.json")),
+            _ => self.added().clone(),
+        }
     }
 
     /// The probes as kept: in a run for agents, as the window's run last wrote them.
@@ -820,10 +826,9 @@ impl Plugin {
             return Ok(found.reach.clone());
         }
         let added = self
-            .added()
-            .iter()
+            .kept_added()
+            .into_iter()
             .find(|added| added.name == found.name)
-            .cloned()
             .with_context(|| format!("{}: {}", self.words.no_server, found.name))?;
         let url = self
             .peer
