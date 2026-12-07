@@ -1115,7 +1115,11 @@ impl Http {
             .http_status_as_error(false)
             .timeout_global(Some(context.within))
             .user_agent(format!("unifyterm-mcp/{}", context.client_version));
-        if let Some(proxy) = context.proxy {
+        // A server on this machine: never through a proxy (UnifyTerm's or the environment's), where
+        // `127.0.0.1` is the proxy's machine.
+        if ut_plugin_kit::address::is_loopback(url) {
+            config = config.proxy(None);
+        } else if let Some(proxy) = context.proxy {
             let proxy =
                 ureq::Proxy::new(proxy).map_err(|error| Failure::Network(error.to_string()))?;
             config = config.proxy(Some(proxy));

@@ -1,5 +1,5 @@
 //! A web address fetched with a time limit, through the proxy UnifyTerm gives (else the one the
-//! environment names), at most so many bytes, and asked only for what changed since the last time
+//! environment names; never for this machine: [`crate::address`]), at most so many bytes, and asked only for what changed since the last time
 //! (`If-None-Match`, `If-Modified-Since`).
 
 use std::time::Duration;
@@ -56,6 +56,9 @@ impl Fetcher {
             bail!("not a web address (http or https): {url}");
         }
         let mut request = self.agent.get(url.trim());
+        if crate::address::is_loopback(url) {
+            request = request.config().proxy(None).build();
+        }
         if let Some(etag) = &before.etag {
             request = request.header("If-None-Match", etag);
         }
@@ -88,5 +91,46 @@ impl Fetcher {
             .read_to_vec()
             .map_err(|error| anyhow::anyhow!("reading the answer: {error}"))?;
         Ok(Got::New { body, marks })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read as _, Write as _};
+
+    use super::*;
+
+    /// A server on this machine that answers one request with `body`.
+    fn one_answer(body: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = listener.local_addr().expect("its address");
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut asked = [0_u8; 4096];
+                let _ = stream.read(&mut asked);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        format!("http://{address}/feed.xml")
+    }
+
+    #[test]
+    fn this_machine_is_fetched_past_the_proxy() {
+        // A proxy that answers nothing: through it, 127.0.0.1 would be its own machine.
+        let fetcher = Fetcher::new(
+            Duration::from_secs(5),
+            1024,
+            "test",
+            Some("http://127.0.0.1:9"),
+        )
+        .expect("a fetcher");
+        let got = fetcher
+            .get(&one_answer("<rss/>"), &Marks::default())
+            .expect("fetched");
+        assert!(matches!(got, Got::New { body, .. } if body == b"<rss/>"));
     }
 }

@@ -5,6 +5,7 @@
 //!   notices, and the plugin's own asks of UnifyTerm (`secret/*`, `host/open`). The keys
 //!   UnifyTerm takes before an action's are its own list: `unifyterm_plugin::keys` (0.19), which
 //!   each plugin's tests ask.
+//! - [`address`]: whether a web address names this machine (never through a proxy).
 //! - [`command`]: a program (gh) run with a time limit.
 //! - [`http`] (feature `http`): a web address fetched with a time limit, through the proxy given.
 //! - [`rules`]: the colors numbers take by their value (UnifyTerm 0.26), and a table's `trend`.
@@ -15,6 +16,7 @@
 //! - [`state`]: a JSON file the plugin keeps in its folder.
 //! - [`text`]: what text from others is made into before it is shown or given to agents.
 
+pub mod address;
 pub mod command;
 #[cfg(feature = "http")]
 pub mod http;

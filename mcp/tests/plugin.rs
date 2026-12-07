@@ -2073,3 +2073,32 @@ fn the_same_world_gives_agents_the_same_bytes() {
     }
     window.shutdown();
 }
+
+#[test]
+fn a_server_on_this_machine_is_reached_past_any_proxy() {
+    let fixture = Fixture::new();
+    let web = fixture.web("web", &["--era", "modern", "--callables"]);
+    fixture.claude(&json!({"web": {"type": "http", "url": web.url()}}), &[]);
+    // UnifyTerm's proxy, here one that answers nothing: 127.0.0.1 through it would be its own
+    // machine. (The environment's, ALL_PROXY on a Mac, goes the same way: the agent's proxy is
+    // set to none.)
+    let params = InitializeParams {
+        protocol: unifyterm_plugin::PROTOCOL,
+        host: HostInfo {
+            name: "UnifyTerm".into(),
+            version: NEW.into(),
+            os: std::env::consts::OS.into(),
+        },
+        data_dir: fixture.path("data"),
+        settings: json!({"home": fixture.home().to_string_lossy(),
+                         "app_data": fixture.path("appdata").to_string_lossy()}),
+        proxy: Some("http://127.0.0.1:9".into()),
+        locale: "en".into(),
+        started_for: StartedFor::Window,
+    };
+    let (mut window, _) =
+        Client::start(&[plugin()], &params, fixture.host.clone()).expect("started");
+    assert!(web.url().contains("127.0.0.1"), "{}", web.url());
+    assert_eq!(probe(&mut window, "web"), "ready");
+    window.shutdown();
+}
