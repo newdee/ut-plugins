@@ -228,7 +228,7 @@ again until the person turns it on again: what the person allowed was that comma
 - A result with `resultType: "input_required"` (the server asks the client for more) is not
   followed in 0.2.0: the answer says the tool wants input this plugin does not give.
 - The answer: the server's `content` (text kept; other kinds named, not passed: an image as
-  "[image, image/png, 41 KiB]"), its `structuredContent` as JSON text when given, and `isError` as
+  "[image, image/png, 41 bytes]"), its `structuredContent` as JSON text when no text gives it, and `isError` as
   the server set it. Within the plugin's line (8 MiB at UnifyTerm): cut at 4 MiB with a note.
   Every key the configuration holds is taken out of the answer, as from a reason.
 - Requests the server makes during the call (sampling, its own elicitation, roots) are answered

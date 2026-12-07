@@ -52,7 +52,7 @@ Built and tested on Windows (rounds not counted yet):
   to every path after the request goes (stdio and HTTP, both eras). Fixed at the root on both
   sides: `client::call` notes when `tools/call` was tried and returns `Called::Unsure` for what
   may have run (`may_have_run`: not a JSON-RPC error, HTTP 4xx or `input_required`); the tool's
-  answer then carries `maybeSent: true`; UnifyTerm was asked to count it (keepane #251).
+  answer then carries `maybeSent: true`; UnifyTerm was asked to count it (message #251).
   Risk: a call refused by the plugin's gates, or by the server before it ran, must stay
   uncounted. Tests: `needs_input` and an unknown tool carry no `maybeSent`; `fails` and the
   cancelled call carry it; unit test of `may_have_run` (6 may, 5 may not).
@@ -62,14 +62,14 @@ Built and tested on Windows (rounds not counted yet):
   arguments that fit exactly (500 characters became 499 + `…`); fixed, shortened only when they
   do not fit.
 - After these: unit 33, plugin 17, all passed; clippy clean; no `fake_mcp` left.
-- UnifyTerm agreed to `maybeSent` (keepane #252) and corrected two assumptions: past
+- UnifyTerm agreed to `maybeSent` (message #252) and corrected two assumptions: past
   `waitSeconds` 0.30 drops the late answer and does not restart the plugin (a comment and the
   design said it restarts: fixed); a UnifyTerm before 0.30 answers `person/confirm` with -32601,
   which the plugin already took as "cannot". **Found by review:** the refusal then said "your
   agent cannot show a question", wrong when UnifyTerm is the one that cannot ask: it now names
   both. The driver now also answers -32601 and "cannot": both refuse, ask once, call nothing,
   carry no `maybeSent`. Unit 33, plugin 17, all passed.
-- UnifyTerm v0.30.0 out (keepane #254, tag on ef9142d). The test crates moved to v0.30.0 (the
+- UnifyTerm v0.30.0 out (message #254, tag on ef9142d). The test crates moved to v0.30.0 (the
   lock: ef9142d0). `NEW` is 0.30.0; the cancel test runs as 0.28 (`OLD`), the 6 s path. Two tests
   added through `ut mcp`'s own `Toolbox`: no / yes / `maybeSent` / not counted / 12 s wait, and
   listing only with `agents = "send"` plus no way to ask. One expectation of the test was wrong
@@ -217,7 +217,7 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
 ### Round 6 (2026-12-07): code correctness: error paths, resources, runs side by side. Clean: count 1
 
 - **Two window runs saving `calls.json` from stale memory** (one could open a server the person
-  closed in the other): suspected, asked of UnifyTerm (keepane #261). Answer (#262): one window
+  closed in the other): suspected, asked of UnifyTerm (message #261). Answer (#262): one window
   run of a plugin at a time (the machine lock `plugin-NAME`; a second window says "runs in
   another UnifyTerm window" and takes over only when the first run ended, reading the files
   fresh); two data directories give two `calls.json`. The premise does not hold: no change.
@@ -237,3 +237,23 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   tools one at a time anyway.
 - Tests: Windows workspace fmt 0, clippy (all features) 0, 21 suites, 404 passed, 0 failed; no
   `fake_mcp` left. No problem in the code found; two tests made stronger.
+### Round 7 (2026-12-07): static consistency (docs against code, settings, privacy). Found: not counted
+
+- **A picture's size was short for base64 without padding**: `content_text` gave
+  `len / 4 * 3 - padding`, so "AA" (1 byte) was "0 bytes" and "AAA" (2) was "0 bytes". One place
+  (no other base64 size in the workspace: `git grep`), an edge left out. Fixed to
+  `(len - padding) * 3 / 4`; test `a_pictures_size_is_its_bytes_padded_or_not` (9 cases, padded,
+  unpadded, empty, around spaces) passed; with the old sum: failed ("AA": 0 bytes).
+- **The design said what the code does not**: section 9.4 named a picture "41 KiB" (the code
+  says bytes, as the README) and gave structured content "when given" (the code: when no text
+  gives it already, as the README and the code's comment). The design now says what the code does.
+- Checked and the same: every constant the README and the design name (1000 tools, 64 KiB a
+  schema, 200 characters, 32 KiB, 2 MiB of tools, 4 MiB of an answer and of `mcp_servers`, 500
+  characters, 300 s, 15 s, 6 s, 1 s, 5 to 50 for `probe_seconds`) against `mcp/src`; the one
+  setting (`probe_seconds`) is read; the four keys (`p`, `P`, `R`, `c`) and the three tools as the
+  README lists them.
+- Privacy scan of the 18 files the branch changes and its commit messages: the name of the tool
+  that carried messages to UnifyTerm stood in 4 lines of this record. It is already in records on
+  main the same way, so nothing new was out; still, named "message #" here, and the scan now looks
+  for it. After: 0 hits.
+- After: Windows workspace fmt 0, clippy (all features) 0, 21 suites, 405 passed, 0 failed.

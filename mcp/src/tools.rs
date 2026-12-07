@@ -266,7 +266,8 @@ fn content_text(block: &Value) -> String {
             format!(
                 "[{kind}, {}, {} bytes]",
                 at("mimeType"),
-                (data.len() / 4 * 3).saturating_sub(padding)
+                // Every 4 characters are 3 bytes, padded or not ("AAA" is 2).
+                (data.len() - padding) * 3 / 4
             )
         }
         "resource_link" => {
@@ -517,6 +518,31 @@ fn tools(plugin: &Plugin, arguments: &Value) -> anyhow::Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pictures_size_is_its_bytes_padded_or_not() {
+        let size = |data: &str| {
+            content_text(&json!({"type": "image", "mimeType": "image/png", "data": data}))
+        };
+        // Padded and unpadded base64 of 0 to 4 bytes, and around the data's own spaces.
+        for (data, bytes) in [
+            ("", 0),
+            ("AA==", 1),
+            ("AA", 1),
+            ("AAA=", 2),
+            ("AAA", 2),
+            ("AAAA", 3),
+            ("AAAAAA==", 4),
+            ("AAAAAA", 4),
+            (" AAAA\n", 3),
+        ] {
+            assert_eq!(
+                size(data),
+                format!("[image, image/png, {bytes} bytes]"),
+                "{data:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_calls_answer_gives_the_servers_words_without_keys_and_within_bounds() {

@@ -99,8 +99,8 @@ three say yes:
 3. **For a tool that may change or delete things, you say yes, each time.** MCP says a tool may,
    unless its server marks it read-only (`readOnlyHint`) or harmless (`destructiveHint: false`).
    The question comes up in your agent's own window (MCP elicitation), with the server, the tool
-   and the arguments (shortened to fit UnifyTerm's 500 characters). No answer in 2 minutes is no. An agent whose program shows no questions gets
-   "nothing was called".
+   and the arguments (shortened to fit UnifyTerm's 500 characters). No answer in 2 minutes is no.
+   An agent whose program shows no questions gets "nothing was called".
 
 The call connects as a probe does, in the era its probe found, sends `tools/call`, and disconnects.
 Over HTTP in the 2026-07-28 era it carries the headers the specification asks for: `Mcp-Name`, and
