@@ -25,6 +25,9 @@ use unifyterm_secrets::{FILE, Keeper, Key};
 /// The longest a test waits for what the plugin says unasked.
 const WAIT: Duration = Duration::from_secs(30);
 const NEW: &str = "0.28.0";
+/// The first UnifyTerm that gives a tool more than 10 s, asks the person and counts a call that
+/// may have been done.
+const ASKS: &str = "0.30.0";
 const SECRET: &str = "s3cret-value-123";
 
 fn plugin() -> String {
@@ -1385,20 +1388,22 @@ fn a_call_with_no_answer_in_time_is_cancelled_and_leaves_no_process() {
     assert_eq!(probe(&mut window, "docs"), "ready");
     let _ = std::fs::remove_file(&pid_file);
     act(&mut window, "calls", Some("docs")).expect("opened");
-    let mut run = agents(&fixture);
     let started = Instant::now();
     // This UnifyTerm waits 10 s for a tool: the plugin ends the request at 6, and the server
     // after it, in time.
-    let (error, text) = tool(
-        &mut run,
-        "call",
-        json!({"server": "docs", "tool": "slow_job"}),
+    let (done, _) = call_answering(
+        &fixture,
+        NEW,
+        "no",
+        &json!({"server": "docs", "tool": "slow_job"}),
     );
     let took = started.elapsed();
-    assert!(error, "{text}");
+    assert_eq!(done["isError"], true, "{done}");
+    assert_eq!(done["maybeSent"], true, "counted: it may have been done");
     assert!(
-        text.contains("No answer from docs in 6 s; it may have been done"),
-        "{text}"
+        done.to_string()
+            .contains("No answer from docs in 6 s; it may have been done"),
+        "{done}"
     );
     assert!(
         took < Duration::from_secs(10),
@@ -1419,13 +1424,61 @@ fn a_call_with_no_answer_in_time_is_cancelled_and_leaves_no_process() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    run.shutdown();
     window.shutdown();
 }
 
-/// A run for agents spoken to line by line, as `ut mcp` speaks to it, answering the plugin's
-/// `person/confirm` with `answer` and keeping each question asked.
-fn call_answering(fixture: &Fixture, answer: &str, arguments: &Value) -> (Value, Vec<String>) {
+#[test]
+fn a_unifyterm_that_waits_longer_gives_a_call_its_time_and_counts_what_may_have_been_done() {
+    let fixture = Fixture::new();
+    let docs = fixture.stdio(
+        "docs",
+        &["--era", "modern", "--callables", "--call-slow", "7"],
+    );
+    fixture.claude(&json!({"docs": docs}), &[]);
+    let mut window = fixture.window();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    let call = |tool: &str| {
+        call_answering(
+            &fixture,
+            ASKS,
+            "no",
+            &json!({"server": "docs", "tool": tool, "arguments": {}}),
+        )
+        .0
+    };
+    // 7 s: past what an older UnifyTerm allows (6), well within this one's.
+    let started = Instant::now();
+    let done = call("slow_job");
+    assert_eq!(done["isError"], false, "{done}");
+    assert!(done.to_string().contains("slow job done"), "{done}");
+    assert!(started.elapsed() >= Duration::from_secs(7));
+    assert!(done.get("maybeSent").is_none(), "a send like any: {done}");
+    // The tool ran and said it failed: counted.
+    let done = call("fails");
+    assert_eq!(
+        (done["isError"].clone(), done["maybeSent"].clone()),
+        (json!(true), json!(true)),
+        "{done}"
+    );
+    // Nothing done: not counted.
+    for tool in ["needs_input", "nothing"] {
+        let done = call(tool);
+        assert_eq!(done["isError"], true, "{tool}: {done}");
+        assert!(done.get("maybeSent").is_none(), "{tool}: {done}");
+    }
+    window.shutdown();
+}
+
+/// A run for agents spoken to line by line, as `ut mcp` of UnifyTerm `host` speaks to it,
+/// answering the plugin's `person/confirm` with `answer` and keeping each question asked; the
+/// answer whole (the test client keeps only the fields it knows).
+fn call_answering(
+    fixture: &Fixture,
+    host: &str,
+    answer: &str,
+    arguments: &Value,
+) -> (Value, Vec<String>) {
     use std::io::{BufRead as _, BufReader, Write as _};
     // What it says on its errors is kept, and shown should it end.
     let errors = fixture.path("logs").join("plugin-errors.log");
@@ -1441,7 +1494,7 @@ fn call_answering(fixture: &Fixture, answer: &str, arguments: &Value) -> (Value,
         protocol: unifyterm_plugin::PROTOCOL,
         host: HostInfo {
             name: "UnifyTerm".into(),
-            version: NEW.into(),
+            version: host.into(),
             os: std::env::consts::OS.into(),
         },
         data_dir: fixture.path("data"),
@@ -1498,7 +1551,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
     act(&mut window, "calls", Some("docs")).expect("opened");
     let arguments = json!({"server": "docs", "tool": "delete_page", "arguments": {"id": "page-7"}});
 
-    let (done, asked) = call_answering(&fixture, "no", &arguments);
+    let (done, asked) = call_answering(&fixture, ASKS, "no", &arguments);
     assert_eq!(done["isError"], true);
     assert!(done.to_string().contains("said no"), "{done}");
     assert_eq!(calls_in(&fixture, "docs"), 0, "not called");
@@ -1512,7 +1565,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
         "{question}"
     );
 
-    let (done, asked) = call_answering(&fixture, "yes", &arguments);
+    let (done, asked) = call_answering(&fixture, ASKS, "yes", &arguments);
     assert_eq!(done["isError"], false, "{done}");
     assert!(done.to_string().contains("deleted"), "{done}");
     assert_eq!(calls_in(&fixture, "docs"), 1, "called once");
@@ -1521,6 +1574,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
     // A tool the server marks read-only asks nothing.
     let (done, asked) = call_answering(
         &fixture,
+        ASKS,
         "no",
         &json!({"server": "docs", "tool": "search", "arguments": {"q": "x"}}),
     );

@@ -2,9 +2,9 @@ The MCP servers plugin for [UnifyTerm](https://github.com/newdee/unifyterm) ("MC
 
 ## New
 
-- **`mcp_call {server, tool, arguments}`** for agents: calls one tool of one server and gives back the server's answer (its texts, other content named, its structured content), at most 4 MiB, with no key of the configuration in it. Listed only where you let this plugin send (`agents = "send"`); counted with every send (`agents_most`).
+- **`mcp_call {server, tool, arguments}`** for agents: calls one tool of one server and gives back the server's answer (its texts, other content named, its structured content), at most 4 MiB, with no key of the configuration in it. Listed only where you let this plugin send (`agents = "send"`); counted with every send (`agents_most`). A call that may have been done (no answer in time, the server ended, the tool answered an error) is counted too and says so; one refused before it went is not.
 - **`c` Agents may call**: opens the server at the cursor to agents' calls, or closes it. Every server starts closed. A column "Calls" says "on"; details say "Calls: on" or "off". `mcp_servers` gives `calls`, `mcp_tools` gives `callable`.
-- **You are asked before a tool that may destroy**: every tool MCP counts as possibly changing or deleting things (no hints, or `destructiveHint`) asks you in your agent's own window, with the server, the tool and the arguments. No answer in 2 minutes is no. A tool its server marks read-only or harmless asks nothing.
+- **You are asked before a tool that may destroy**: every tool MCP counts as possibly changing or deleting things (no hints, or `destructiveHint`) asks you in your agent's own window, with the server, the tool and the arguments (shortened to fit the 500 characters UnifyTerm shows). No answer in 2 minutes is no. A tool its server marks read-only or harmless asks nothing.
 - **Calls speak both eras**, over stdio and Streamable HTTP. Over HTTP in the 2026-07-28 era with the headers the specification asks for (`Mcp-Name`, `Mcp-Param-…` from `x-mcp-header`, Base64 when a value is not plain ASCII).
 - **A call that takes too long is cancelled** (stdio: `notifications/cancelled`; HTTP: the request closed), its server ended, and the answer says it may have been done.
 
@@ -23,7 +23,7 @@ The MCP servers plugin for [UnifyTerm](https://github.com/newdee/unifyterm) ("MC
 ## Needs
 
 - UnifyTerm 0.15.0 or later; 0.21.0 for your own servers; 0.25.0 for the numbers.
-- For calls: a UnifyTerm that reads a tool's `waitSeconds` and passes `person/confirm` on (UNIFYTERM_VERSION). With an older one a call has 6 s, and a tool that may destroy is not called (nobody can be asked).
+- For calls: UnifyTerm 0.30.0 or later (a tool's `waitSeconds`, `person/confirm`, `maybeSent`). With an older one a call has 6 s, a tool that may destroy is not called (nobody can be asked), and a call that may have been done is not counted.
 - For the question: an agent whose MCP client shows elicitation (Claude Code, Codex).
 
 ## Install

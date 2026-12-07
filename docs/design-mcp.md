@@ -1,7 +1,7 @@
 # mcp: a design for the MCP servers plugin
 
 Status: decided by the user on 2026-12-07 (the three choices in section 2); 0.1.0 built to it.
-0.2.0 (section 9) decided the same day; it waits on three changes asked of UnifyTerm (9.5).
+0.2.0 (section 9) decided the same day; it needs UnifyTerm 0.30.0, which builds what was asked of it (9.5).
 Where the build changed the first draft, this page says so ("Changed in the build").
 
 In one line: the plugin **finds** the MCP servers of this machine's agents and the ones the person
@@ -247,7 +247,10 @@ hints are the server's word; the person turned that server on.
 Asking is UnifyTerm's (asked for, 9.5): the plugin asks the host `person/confirm {message}`;
 `ut mcp` passes it to the agent's client as MCP `elicitation/create`; the client shows it. The
 message says: the server, the tool, its title, "the server says it may change or delete things",
-and the arguments (cut at 2,000 characters). Accept is yes; decline, cancel or no answer in 2
+and the arguments as compact JSON. UnifyTerm shows at most 500 characters ("<plugin title>
+(<name>) asks: " before them), so the plugin shortens the arguments to the room the rest leaves
+(changed in the build: 2,000 characters first, which UnifyTerm would have cut, frame and all).
+Accept is yes; decline, cancel or no answer in 2
 minutes is no. A client that did not declare elicitation gets no question: the call is refused,
 "your agent cannot show a question; turn the tool's server off, or call it from an agent that
 can". The window run never asks (agents only call).
@@ -265,17 +268,27 @@ can". The window run never asks (agents only call).
 - The time the person takes to answer a question does not count (UnifyTerm stops the clock while
   it asks, 9.5).
 
-### 9.5 Asked of UnifyTerm (sent before building)
+### 9.5 Asked of UnifyTerm (agreed for 0.30.0)
 
 1. **A tool's wait**: `"waitSeconds": 1..300` in a manifest's tool entry; none is 10 (as now);
-   over 300 is refused by `ut plugin check`. Past it UnifyTerm acts as now (restarts the plugin)
-   and the answer says the call may have been done.
+   over 300 is refused (`Manifest::check`: the tool is left out, with why). Past it the answer
+   says the call may have been done, and the send stays counted. Older hosts ignore the field
+   and wait 10 s: with them the plugin gives a call 6 s.
 2. **Asking the person from a tool**: plugin to host `person/confirm {message}` answered
    `{"answer": "yes" | "no" | "cannot"}`. In `ut mcp`: `elicitation/create` to the client when it
    declared `elicitation`, else `cannot`; the wait's clock stops while asking; a limit of 2
-   minutes. The message shown with the plugin's name first (a plugin cannot speak as UnifyTerm).
+   minutes. The message shown with the plugin's name first (a plugin cannot speak as UnifyTerm),
+   cut at 500 characters. One ask per tool call, only while an agent's call to that plugin runs;
+   any other ask, and any ask in a window run, is `cannot`.
 3. **The send lock**: held while counting and writing, not while the tool runs, so one long call
-   does not hold every other agent's send (the turn waits 30 s today). The hour's most still holds.
+   does not hold every other agent's send (the turn waits 30 s today). The hour's most still holds:
+   a call reserves its place under the lock and the line is written after it.
+4. **A call that may have been done** (asked in the build): an error answer may carry
+   `"maybeSent": true`. The plugin sets it when the request went and no answer says what became of
+   it (its own deadline, the server ended, a broken connection, HTTP 5xx, an answer not MCP), and
+   when the tool ran and answered `isError`. UnifyTerm then counts the send, as for its own
+   timeout, and does not say "did not send". A refusal before the request, a JSON-RPC error, HTTP
+   4xx and `input_required` say nothing was done: not counted.
 
 ### 9.6 Risks
 
@@ -284,7 +297,8 @@ can". The window run never asks (agents only call).
 | One `mcp_call` reaches every turned-on server | the person turns servers on one by one; a changed server is off again |
 | A server lies in its hints (marks a destructive tool read-only) | the person turned that server on; the hints are shown in details, so the person sees the claim |
 | An agent sends a key in its arguments to the wrong server | not stopped; arguments are the agent's; keys the configuration holds are taken out of answers only |
-| A long call is cut and was done anyway | the answer says it may have been done |
+| A long call is cut and was done anyway | the answer says it may have been done, and the send is counted (`maybeSent`) |
+| The agent's client gives up before 300 s (its own tool timeout); `ut mcp` passes no cancel on | the plugin still ends the call at 285 s and the send is counted; the agent may not see the answer |
 | An agent without elicitation | destructive calls refused; read-only ones go through |
 
 ## 10. How it is built

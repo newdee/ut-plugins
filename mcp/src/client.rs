@@ -269,7 +269,12 @@ pub fn probe(reach: &Reach, context: &Context<'_>) -> Probed {
 pub enum Called {
     /// The server's `result`: its `content`, `structuredContent`, `isError`.
     Done(Value),
+    /// Nothing done: the request did not go, or the server answered that it did not do it (a
+    /// JSON-RPC error, an HTTP status under 500, wanting input).
     Failed(Failure),
+    /// The request went, and no answer came that says what became of it: the tool may have
+    /// run (no answer in time, the server ended, an answer that is not MCP, HTTP 5xx).
+    Unsure(Failure),
     /// HTTP 401: the server wants a sign-in the agent does its own way.
     SignIn,
 }
@@ -289,8 +294,10 @@ pub fn call(
     if era == MODERN {
         params["_meta"] = modern_meta(context.client_version);
     }
+    // Set once `tools/call` is tried: from then on the tool may have run.
+    let mut asked = false;
     let result = filled(reach, context).and_then(|filled| match filled {
-        Filled::Stdio(start) => call_stdio(&start, context, era, params, deadline),
+        Filled::Stdio(start) => call_stdio(&start, context, era, params, deadline, &mut asked),
         Filled::Http { url, headers } => {
             let extra = if era == MODERN {
                 call_headers(tool, arguments).map_err(Failure::NotCallable)?
@@ -298,14 +305,25 @@ pub fn call(
                 Vec::new()
             };
             Http::new(&url, headers, context)
-                .and_then(|http| http.call(context, era, params, extra, deadline))
+                .and_then(|http| http.call(context, era, params, extra, deadline, &mut asked))
         }
     });
     match result.and_then(|answer| call_result(&answer)) {
         Ok(result) => Called::Done(result),
         Err(Failure::Status(401, _)) => Called::SignIn,
+        Err(failure) if asked && may_have_run(&failure) => Called::Unsure(failure),
         Err(failure) => Called::Failed(failure),
     }
+}
+
+/// Whether a tool may have run although its call failed this way, once the request went: not
+/// when the server answered that it did not (a JSON-RPC error; a status under 500, as for a
+/// request it would not take; wanting input before it goes on).
+fn may_have_run(failure: &Failure) -> bool {
+    !matches!(
+        failure,
+        Failure::Refused(_) | Failure::WantsInput | Failure::Status(..=499, _)
+    )
 }
 
 /// The `result` of a `tools/call` answer; why not when it is an error, not MCP, or asks for
@@ -1021,6 +1039,7 @@ fn call_stdio(
     era: &str,
     params: Value,
     deadline: Instant,
+    asked: &mut bool,
 ) -> Result<Value, Failure> {
     let mut running = Running::start(start)?;
     let greeted = if era == MODERN {
@@ -1029,6 +1048,7 @@ fn call_stdio(
         greet_legacy(&mut running, context.client_version, deadline).map(|_| ())
     };
     let outcome = greeted.and_then(|()| {
+        *asked = true;
         let asked = running.ask("tools/call", params, deadline);
         if asked == Err(Failure::NoAnswer) {
             // The specification's way to say a request is no longer wanted.
@@ -1234,6 +1254,7 @@ impl Http {
         params: Value,
         extra: Vec<(String, String)>,
         deadline: Instant,
+        asked: &mut bool,
     ) -> Result<Value, Failure> {
         let greeted = if era == MODERN {
             Ok(())
@@ -1243,6 +1264,7 @@ impl Http {
         };
         let outcome = greeted.and_then(|()| {
             self.extra = extra;
+            *asked = true;
             let asked = self.ask("tools/call", params, deadline);
             self.extra.clear();
             asked
@@ -1364,6 +1386,29 @@ mod tests {
             call_headers(&good, &json!({"count": [3]})).is_err(),
             "a list cannot"
         );
+    }
+
+    #[test]
+    fn a_failed_call_may_have_run_unless_the_server_said_it_did_not() {
+        for failure in [
+            Failure::NoAnswer,
+            Failure::Ended("gone".into()),
+            Failure::Network("reset".into()),
+            Failure::NotMcp("tools/call".into()),
+            Failure::Status(500, String::new()),
+            Failure::Status(503, String::new()),
+        ] {
+            assert!(may_have_run(&failure), "{failure:?}");
+        }
+        for failure in [
+            Failure::Refused("no such tool".into()),
+            Failure::WantsInput,
+            Failure::Status(400, String::new()),
+            Failure::Status(404, String::new()),
+            Failure::Status(499, String::new()),
+        ] {
+            assert!(!may_have_run(&failure), "{failure:?}");
+        }
     }
 
     #[test]

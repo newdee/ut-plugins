@@ -17,8 +17,9 @@ use crate::{Answered, Plugin};
 pub const CALL_WAIT: u64 = 300;
 /// The most of a call's answer given (bytes): UnifyTerm reads a plugin's line of 8 MiB at most.
 const ANSWER_MOST: usize = 4 * 1024 * 1024;
-/// The most of the arguments the question shows (characters).
-const ARGUMENTS_SHOWN: usize = 2000;
+/// The most of a question UnifyTerm shows (characters): it cuts a longer one there, so the
+/// plugin shortens the arguments in it first.
+const ASK_MOST: usize = 500;
 
 pub fn offered() -> Value {
     json!([
@@ -69,8 +70,33 @@ pub fn call(plugin: &Plugin, params: &Value) -> Value {
     }
 }
 
+/// A failure of `mcp_call` that did nothing: UnifyTerm counts no send for it.
 fn failed(text: &str) -> Value {
     json!({"content": [{"type": "text", "text": text}], "isError": true})
+}
+
+/// A failure of `mcp_call` after which the tool may have run (it answered with an error, or no
+/// answer said what became of it): UnifyTerm 0.30 counts it as a send that may have been sent.
+fn maybe_sent(mut answer: Value) -> Value {
+    answer["maybeSent"] = json!(true);
+    answer
+}
+
+/// The question for a tool that may destroy, within [`ASK_MOST`] characters: the arguments are
+/// shortened to the room the rest leaves, then the whole, should the rest alone not fit.
+fn question_of(frame: &str, arguments: &Value) -> String {
+    const SLOT: &str = "{arguments}";
+    // `shortened(text, n)` gives n characters and `…` when it cuts.
+    let fit = |text: String, room: usize| {
+        if text.chars().count() <= room {
+            text
+        } else {
+            ut_plugin_kit::text::shortened(&text, room.saturating_sub(1))
+        }
+    };
+    let rest = frame.chars().count().saturating_sub(SLOT.chars().count());
+    let shown = fit(arguments.to_string(), ASK_MOST.saturating_sub(rest));
+    fit(frame.replace(SLOT, &shown), ASK_MOST)
 }
 
 /// `mcp_call`: the three gates (UnifyTerm's, the person's per server, the person's per call for
@@ -124,13 +150,10 @@ fn call_tool(plugin: &Plugin, arguments: &Value) -> Value {
         } else {
             format!(" — {}", tool.title)
         };
-        let shown = ut_plugin_kit::text::shortened(
-            &serde_json::to_string_pretty(&given).unwrap_or_default(),
-            ARGUMENTS_SHOWN,
+        let question = question_of(
+            &named(words.call_question).replace("{title}", &title),
+            &given,
         );
-        let question = named(words.call_question)
-            .replace("{title}", &title)
-            .replace("{arguments}", &shown);
         match plugin.ask_person(&question) {
             Answered::Yes => {}
             Answered::No => return failed(&named(words.call_declined)),
@@ -141,21 +164,33 @@ fn call_tool(plugin: &Plugin, arguments: &Value) -> Value {
     let within = plugin.call_within();
     let (called, secrets) = plugin.call_server(server, &good.era, tool, &given, within);
     match called {
-        Called::Done(result) => answer_of(
-            &result,
-            &named(words.call_done),
-            &named(words.call_error),
-            &secrets,
-            words.call_cut,
-        ),
+        Called::Done(result) => {
+            let answer = answer_of(
+                &result,
+                &named(words.call_done),
+                &named(words.call_error),
+                &secrets,
+                words.call_cut,
+            );
+            // The tool ran, and said it failed: what it did before is not known.
+            if answer["isError"] == true {
+                maybe_sent(answer)
+            } else {
+                answer
+            }
+        }
         Called::SignIn => failed(&format!("{}: {}", named(words.call_error), words.sign_in)),
-        Called::Failed(Failure::NoAnswer) => failed(&crate::hidden(
+        Called::Unsure(Failure::NoAnswer) => maybe_sent(failed(&crate::hidden(
             &words
                 .call_no_answer
                 .replace("{server}", id)
                 .replace("{n}", &within.as_secs().to_string()),
             &secrets,
-        )),
+        ))),
+        Called::Unsure(failure) => maybe_sent(failed(&crate::hidden(
+            &named(words.call_unsure).replace("{why}", &plugin.reason(&failure, within)),
+            &secrets,
+        ))),
         Called::Failed(failure) => failed(&crate::hidden(
             &format!(
                 "{}: {}",
@@ -514,6 +549,34 @@ mod tests {
             body.len() <= ANSWER_MOST + 10 && body.ends_with("(cut)"),
             "{}",
             body.len()
+        );
+    }
+
+    #[test]
+    fn a_question_fits_what_unifyterm_shows_and_keeps_its_frame() {
+        let frame = "Let an agent call delete of docs?\n\nArguments:\n{arguments}";
+        // Short: as it is, compact.
+        let question = question_of(frame, &json!({"id": "page-7"}));
+        assert_eq!(
+            question,
+            "Let an agent call delete of docs?\n\nArguments:\n{\"id\":\"page-7\"}"
+        );
+        // Long: the arguments shortened, the frame whole, 500 characters at most.
+        let long = json!({"text": "字".repeat(2000)});
+        let question = question_of(frame, &long);
+        assert_eq!(question.chars().count(), ASK_MOST, "{question}");
+        assert!(
+            question.starts_with("Let an agent call delete of docs?") && question.ends_with('…')
+        );
+        // A frame too long by itself (a long title): cut whole.
+        let frame = format!("{}{{arguments}}", "t".repeat(600));
+        let question = question_of(&frame, &json!({"id": 1}));
+        assert_eq!(question.chars().count(), ASK_MOST);
+        // At the edge: 500 exactly is not cut.
+        let frame = format!("{}{{arguments}}", "t".repeat(ASK_MOST - 8));
+        assert_eq!(
+            question_of(&frame, &json!({"id": 1})),
+            format!("{}{{\"id\":1}}", "t".repeat(ASK_MOST - 8))
         );
     }
 

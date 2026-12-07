@@ -50,9 +50,9 @@ const UNREAD_PREFIX: &str = "\u{1}file:";
 /// How long the plugin waits for the person's answer: UnifyTerm gives up at 2 minutes (and
 /// answers no), so this is only for a UnifyTerm that never answers.
 const ASK_WITHIN: Duration = Duration::from_secs(130);
-/// The first UnifyTerm that reads a tool's `waitSeconds` (asked of UnifyTerm; to be confirmed
-/// by its release).
-const WAITS_FROM: (u64, u64) = (0, 29);
+/// The first UnifyTerm that reads a tool's `waitSeconds`, passes `person/confirm` on and counts a
+/// send that `maybeSent` (0.30.0).
+const WAITS_FROM: (u64, u64) = (0, 30);
 /// Seconds left between the end of a call's request and UnifyTerm's end of its wait: for ending
 /// the server (up to [`ENDING`]) and answering.
 const CALL_MARGIN: u64 = 15;

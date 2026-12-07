@@ -9,11 +9,11 @@ the server is open, a tool that may destroy asks the person each time). Decided 
 
 ## What it waits on
 
-Three changes asked of UnifyTerm on 2026-12-07 (design 9.5): a tool's `waitSeconds`,
-`person/confirm` passed to the agent as MCP elicitation, and the send lock held only while
-counting. Until UnifyTerm releases them, the plugin is built against the shapes asked for:
-`WAITS_FROM` in `main.rs` is a guess (0.29) to be set to UnifyTerm's release, and the release notes
-name that version. The rounds that count start once the plugin is tested against that release.
+Changes asked of UnifyTerm on 2026-12-07 (design 9.5): a tool's `waitSeconds`, `person/confirm`
+passed to the agent as MCP elicitation, the send lock held only while counting; UnifyTerm agreed
+the same day, for 0.30.0, with the shapes now in 9.5. A fourth, `maybeSent`, was asked after
+(below). `WAITS_FROM` is 0.30. The rounds that count start once the plugin is tested against
+UnifyTerm's 0.30.0 tag.
 
 ## Before the count
 
@@ -44,3 +44,21 @@ Built and tested on Windows (rounds not counted yet):
   open in `calls.json` (the same configuration coming back would be open without the person):
   `c` now drops them.
 - After the fixes: the mcp tests 20 times in a row, 31 + 16 passed each; no `fake_mcp` left.
+- **Found by reading UnifyTerm's answer (design gap, structural): a call that may have been done
+  was not counted.** UnifyTerm drops a send's reservation on any error answer and tells the agent
+  "did not send". The plugin answers its own no-answer at 285 s (before UnifyTerm's timeout), and
+  a tool that ran and answered `isError`, as errors: neither would count, and both would read
+  "did not send". The root: the `sends` contract has two outcomes, and a call has three. Common
+  to every path after the request goes (stdio and HTTP, both eras). Fixed at the root on both
+  sides: `client::call` notes when `tools/call` was tried and returns `Called::Unsure` for what
+  may have run (`may_have_run`: not a JSON-RPC error, HTTP 4xx or `input_required`); the tool's
+  answer then carries `maybeSent: true`; UnifyTerm was asked to count it (keepane #251).
+  Risk: a call refused by the plugin's gates, or by the server before it ran, must stay
+  uncounted. Tests: `needs_input` and an unknown tool carry no `maybeSent`; `fails` and the
+  cancelled call carry it; unit test of `may_have_run` (6 may, 5 may not).
+- **Found by reading UnifyTerm's answer: the question was up to 2,000 characters of arguments;
+  UnifyTerm cuts the message at 500.** Fixed: `question_of` shortens the arguments (compact JSON)
+  to the room the frame leaves. Its edge test then found a fault: the room kept for `…` cut
+  arguments that fit exactly (500 characters became 499 + `…`); fixed, shortened only when they
+  do not fit.
+- After these: unit 33, plugin 17, all passed; clippy clean; no `fake_mcp` left.

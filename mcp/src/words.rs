@@ -128,6 +128,7 @@ pub struct Words {
     pub call_declined: &'static str,
     /// `{tool}`, `{title}` (with its dash, or nothing), `{server}`, `{arguments}`.
     pub call_question: &'static str,
+    pub call_unsure: &'static str,
     pub call_done: &'static str,
     pub call_error: &'static str,
     /// `{server}`, `{n}`: seconds.
@@ -238,6 +239,7 @@ static ENGLISH: Words = Words {
     call_not_ready: "{server} did not answer its last probe: the person probes it again with p in UnifyTerm",
     call_cannot_ask: "{tool} of {server} may change or delete things, and your agent cannot show the person a question: nothing was called",
     call_declined: "The person said no to calling {tool} of {server}: nothing was called",
+    call_unsure: "{tool} of {server}: {why}; it may have been done: look before you call it again",
     call_question: "Let an agent call {tool}{title} of the MCP server {server}? The server says this tool may change or delete things.\n\nArguments:\n{arguments}",
     call_done: "Called {tool} of {server}",
     call_error: "{tool} of {server} answered with an error",
@@ -348,6 +350,7 @@ static CHINESE: Words = Words {
     call_not_ready: "{server} 上次探测没有回答：请用户在 UnifyTerm 里按 p 再探测",
     call_cannot_ask: "{server} 的 {tool} 可能修改或删除东西，而你的 agent 不能向用户提问：没有调用",
     call_declined: "用户不同意调用 {server} 的 {tool}：没有调用",
+    call_unsure: "{server} 的 {tool}：{why}；可能已经做了：再调用前先看一眼",
     call_question: "允许 agent 调用 MCP 服务 {server} 的 {tool}{title} 吗？服务说这个工具可能修改或删除东西。\n\n参数：\n{arguments}",
     call_done: "已调用 {server} 的 {tool}",
     call_error: "{server} 的 {tool} 回答了错误",

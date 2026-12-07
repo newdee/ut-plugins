@@ -14,9 +14,9 @@ or when an agent calls a server you opened.
 ## Needs
 
 - UnifyTerm 0.15.0 or later (tables); 0.21.0 for your own servers; 0.25.0 for the numbers above
-  the table. `ut plugin install` needs 0.13.0. Calls: UnifyTerm with `waitSeconds` and
-  `person/confirm` (below); an older one gives a call 6 s and asks nobody, so a tool that may
-  change or delete things is not called.
+  the table. `ut plugin install` needs 0.13.0. Calls: UnifyTerm 0.30.0 (a tool's
+  `waitSeconds`, `person/confirm`, `maybeSent`); an older one gives a call 6 s and asks nobody, so
+  a tool that may change or delete things is not called.
 - Nothing else: the plugin speaks MCP itself.
 
 ## Install
@@ -92,13 +92,14 @@ three say yes:
 
 1. **You let this plugin send**: `agents = "send"` under `[plugins.mcp]`. Until then UnifyTerm does
    not even list `mcp_call`. UnifyTerm counts its calls with every send (`agents_most`, 20 an hour
-   unless you set more).
+   unless you set more). A call that may have been done (no answer in time, the tool answered an
+   error) counts too; one refused before it went does not.
 2. **You opened the server**: `c` on its row. And its last probe answered, with this configuration
    (a server changed since is probed again first: its tools may differ).
 3. **For a tool that may change or delete things, you say yes, each time.** MCP says a tool may,
    unless its server marks it read-only (`readOnlyHint`) or harmless (`destructiveHint: false`).
    The question comes up in your agent's own window (MCP elicitation), with the server, the tool
-   and the arguments. No answer in 2 minutes is no. An agent that cannot show a question (Claude
+   and the arguments (shortened to fit UnifyTerm's 500 characters). No answer in 2 minutes is no. An agent that cannot show a question (Claude
    Desktop, for one) gets "nothing was called".
 
 The call connects as a probe does, in the era its probe found, sends `tools/call`, and disconnects.
