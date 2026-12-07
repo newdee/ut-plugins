@@ -42,3 +42,19 @@ Three clean rounds in a row are needed; a problem found in the work starts the c
   right field beside a misspelt one (`descripton`); X5 killed.
 - After: xtask 13 passed; clippy 0. The command twice on its own output: the same bytes (SHA-256
   equal), nothing else in the tree changed.
+
+## Round 2 (2026-12-07): the mechanism, end to end, as UnifyTerm reads it. Clean: count 1
+
+- A release's path on a copy of main's `plugins.json` with a made-up program:
+  `cargo xtask catalog --tag rss-v0.5.0` wrote rss's entry with its Chinese (title "RSS", the
+  description); the other 8 entries got none (only `translations` adds them). rss without its
+  `[…translations.zh]`: `cargo xtask check --tag rss-v0.5.0` refused ("needs a title and a
+  description"); put back after.
+- **Read by UnifyTerm 0.31's own reader** (`unifyterm_plugin::source::catalog` from its source at
+  296033a, in a throwaway program in the temporary folder): for `zh-CN`, `zh-TW` and `zh`, all 9
+  plugins in Chinese (27 of 27 titles and descriptions); for `en-US`, all 9 in English.
+- **Read by UnifyTerm 0.30's reader** (tag v0.30.0, before translations): the 9 plugins, their
+  versions and English titles, nothing refused. No reader of the 15 versions in the cargo cache
+  refuses unknown fields (`deny_unknown_fields`: 0 in each `source.rs`).
+- Tests: xtask 13 passed; `cargo xtask check` for the 9 plugins at their versions: 9 passed. No
+  problem found.
