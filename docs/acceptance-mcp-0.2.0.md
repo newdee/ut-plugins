@@ -428,3 +428,12 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   problem; wrapped anyway, being mine.
 - Tests: fmt 0; mcp 36 + 29, rss 8 + 21, kit 33, xtask 13 passed; no `fake_mcp` left. No problem
   found.
+### Round 17 (2026-12-07): another system (macOS), on main as it now is. Clean: count 2
+
+- The Mac (c2c1376, the branch on main; its own clone in a temporary folder, put on the branch):
+  fmt 0; clippy (workspace, all features) 0 errors; the workspace 21 suites, 413 passed, 0 with a
+  failure, 0 `FAILED` or `panicked` lines (Windows has 412 tests: procs' macOS-only test is the
+  one more); git's slow test passed there; mcp's suites twice more: 36 + 29 each;
+  `cargo xtask check --tag mcp-v0.2.0` passed (the Chinese entry found); no `fake_mcp` left.
+- Windows: mcp's suites twice more, 36 + 29 each; no `fake_mcp` left.
+- No problem found.
