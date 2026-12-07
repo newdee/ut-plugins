@@ -376,3 +376,21 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   server's 60 s hang, and the run had every suite at once. Inference: load. Hardened: 20 s for
   the probe and the call (still killing M10, the end unbounded: checked).
 - After: Windows workspace fmt 0, clippy (all features) 0; the failed test again: passed (2.30 s).
+### Round 14 (2026-12-07): each mechanism alive, and another system. Found: not counted
+
+- 24 mutations (the 21 of round 9, and M22 to M24 for rounds 11 to 13), the whole mcp suite on
+  each: 23 killed, each by the test meant for it; M16 survives as before (a guard). `git diff`
+  after: empty.
+- The Mac (483543a): fmt 0, clippy (workspace, all features) 0, 21 suites, 0 with a failure, 0
+  `FAILED` or `panicked` lines; the same counts as Windows but procs' macOS-only test.
+- **Found while reading the catalog entries (for UnifyTerm 0.31's translations, message #267):
+  what 0.2.0 tells of itself said agents only read.** mcp's catalog description ("agents read the
+  same through two tools", shown on UnifyTerm's plugins page), the repository README's row, and
+  `main.rs`'s own comments ("through two tools that only read", "A run for agents never starts a
+  server"; and at the refusal of actions in a run for agents, "it never starts a server") were
+  0.1.0's. Not a word on calls, the thing 0.2.0 adds. Common to every place that describes the
+  plugin: searched (`git grep` for "two tools", "only read", "never starts a server" in mcp, the
+  design, the README): the rest is right (mcp's README; the design's section 8 is about the two
+  tools that read; 0.1.0's notes are 0.1.0's). Fixed: the description, the README's row and the
+  three comments now name `mcp_call`, the person's opening of a server, and the question before a
+  tool that may change things. A slip of the docs, not of a test: no code changed.

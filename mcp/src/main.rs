@@ -1,11 +1,13 @@
 //! UnifyTerm's MCP servers plugin: the MCP servers this machine's agents are set up with (their own
 //! files, only read) and the ones the person adds here, in one table; whether each answers, and
 //! what it says it does (its name, its instructions, its tools), for the person and, through two
-//! tools that only read, for agents. It never decides when a server is used: the agent does.
+//! tools that only read, for agents; and a third, `mcp_call`, that calls a tool of a server the
+//! person opened to calls. It never decides when a server is used: the agent does.
 //!
 //! A server is probed only when the person asks (`p`, `P`), in the background of the window's run;
 //! what a probe found is kept in the plugin's folder, where the runs for agents read it. A run
-//! for agents never starts a server. The design: `docs/design-mcp.md`.
+//! for agents starts a server only for an agent's call, never to probe. The design:
+//! `docs/design-mcp.md`.
 
 mod client;
 mod configs;
@@ -1207,8 +1209,8 @@ impl rpc::Plugin for Shared {
 
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
-        // A run for agents only reads: it never starts a server and never writes the plugin's
-        // files (the window's run does both). Held here, not left to what UnifyTerm asks of it.
+        // A run for agents probes nothing, acts on nothing and never writes the plugin's files
+        // (the window's run does all three); it starts a server only for `mcp_call`. Held here, not left to what UnifyTerm asks of it.
         if plugin.hello.started_for == StartedFor::Tools
             && (method == "action/run" || method.starts_with("sources/"))
         {

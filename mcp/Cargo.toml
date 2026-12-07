@@ -12,7 +12,7 @@ publish = false
 [package.metadata.ut-plugin]
 name = "mcp"
 title = "MCP servers"
-description = "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same through two tools"
+description = "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same, and (0.2) call the tools of the servers you open to them, asking you first before a tool that may change things"
 needs = []
 
 [package.metadata.ut-plugin.translations.zh]
