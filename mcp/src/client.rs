@@ -27,6 +27,9 @@ const MODERN_ERRORS: [i64; 3] = [-32020, -32021, -32022];
 /// The most tools kept of one server, pages of them read, and bytes of one tool's schema.
 pub const TOOLS_MOST: usize = 1000;
 const PAGES_MOST: usize = 50;
+/// The most a legacy session's end (`DELETE`) may take: within what a call leaves for ending
+/// its server after the request (`ENDING` in `main.rs`).
+const SESSION_END: Duration = Duration::from_secs(1);
 pub const SCHEMA_MOST: usize = 64 * 1024;
 /// The most bytes of one answer (a line over stdio, a body over HTTP).
 const ANSWER_MOST: u64 = 16 * 1024 * 1024;
@@ -1089,8 +1092,11 @@ impl Http {
         if !(lower.starts_with("http://") || lower.starts_with("https://")) {
             return Err(Failure::NotSpoken(crate::configs::shown_address(url)));
         }
+        // No request without an end: each sets its own (the time left, or a session's end's);
+        // this is the most any can take.
         let mut config = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .timeout_global(Some(context.within))
             .user_agent(format!("unifyterm-mcp/{}", context.client_version));
         if let Some(proxy) = context.proxy {
             let proxy =
@@ -1273,13 +1279,16 @@ impl Http {
         outcome
     }
 
-    /// Ends the legacy session, if one was given; a server that does not let a client end one
-    /// says 405.
+    /// Ends the legacy session, if one was given, within [`SESSION_END`] (a courtesy: the
+    /// server ends it by itself in time); a server that does not let a client end one says 405.
     fn end_session(&mut self) {
         if let Some(session) = self.session.take() {
             let _ = self
                 .agent
                 .delete(&self.url)
+                .config()
+                .timeout_global(Some(SESSION_END))
+                .build()
                 .header("Mcp-Session-Id", &session)
                 .header("MCP-Protocol-Version", &self.era)
                 .call();

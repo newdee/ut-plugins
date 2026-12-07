@@ -12,6 +12,7 @@ The MCP servers plugin for [UnifyTerm](https://github.com/newdee/unifyterm) ("MC
 
 - A server that changes after you opened it is closed again: what you opened was that command or address. One that changed since its last probe is probed again before it can be called.
 - On Windows a server's process tree is ended once, not twice: a call's end takes less time.
+- A legacy HTTP server that never answers the end of its session (`DELETE`) no longer holds a probe (the row stayed "probing") or a call: the end is given 1 s, and no request to a server goes without a time limit. (Since 0.1.0.)
 - The refusal of a run for agents now reads "A run for agents never probes or changes your list" (it may call, it never probes).
 
 ## Not in this version
@@ -24,7 +25,7 @@ The MCP servers plugin for [UnifyTerm](https://github.com/newdee/unifyterm) ("MC
 
 - UnifyTerm 0.15.0 or later; 0.21.0 for your own servers; 0.25.0 for the numbers.
 - For calls: UnifyTerm 0.30.0 or later (a tool's `waitSeconds`, `person/confirm`, `maybeSent`). With an older one a call has 6 s, a tool that may destroy is not called (nobody can be asked), and a call that may have been done is not counted.
-- For the question: an agent whose MCP client shows elicitation (Claude Code, Codex).
+- For the question: an agent whose MCP client declares and shows elicitation (MCP's questions to the person, in form mode).
 
 ## Install
 

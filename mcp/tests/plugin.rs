@@ -1897,3 +1897,82 @@ fn through_ut_mcp_mcp_call_is_offered_only_to_send_and_needs_a_way_to_ask() {
     toolbox.shutdown();
     window.shutdown();
 }
+
+#[test]
+fn a_call_over_http_with_no_answer_in_time_is_closed_and_answered_in_time() {
+    let fixture = Fixture::new();
+    let web = fixture.web(
+        "web",
+        &["--era", "modern", "--callables", "--call-slow", "30"],
+    );
+    let old_web = fixture.web(
+        "old_web",
+        &["--era", "legacy", "--callables", "--call-slow", "30"],
+    );
+    fixture.claude(
+        &json!({"web": {"type": "http", "url": web.url()},
+                "old_web": {"type": "http", "url": old_web.url()}}),
+        &[],
+    );
+    let mut window = fixture.window();
+    for id in ["web", "old_web"] {
+        assert_eq!(probe(&mut window, id), "ready", "{id}");
+        act(&mut window, "calls", Some(id)).expect("opened");
+    }
+    // As a UnifyTerm that waits 10 s: the plugin answers within it, its session ended or not.
+    for id in ["web", "old_web"] {
+        let started = Instant::now();
+        let (done, _) = call_answering(
+            &fixture,
+            OLD,
+            "no",
+            &json!({"server": id, "tool": "slow_job"}),
+        );
+        let took = started.elapsed();
+        assert_eq!(done["maybeSent"], true, "{id}: {done}");
+        assert!(
+            done.to_string().contains(&format!(
+                "No answer from {id} in 6 s; it may have been done"
+            )),
+            "{id}: {done}"
+        );
+        assert!(
+            took < Duration::from_secs(10),
+            "{id}: within UnifyTerm's wait: {took:?}"
+        );
+    }
+    window.shutdown();
+}
+
+#[test]
+fn a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call() {
+    let fixture = Fixture::new();
+    let web = fixture.web(
+        "old_web",
+        &["--era", "legacy", "--callables", "--delete-hangs"],
+    );
+    fixture.claude(&json!({"old_web": {"type": "http", "url": web.url()}}), &[]);
+    let mut window = fixture.window();
+    let started = Instant::now();
+    assert_eq!(probe(&mut window, "old_web"), "ready");
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(5), "the probe: {took:?}");
+    act(&mut window, "calls", Some("old_web")).expect("opened");
+    let started = Instant::now();
+    let (done, _) = call_answering(
+        &fixture,
+        NEW,
+        "no",
+        &json!({"server": "old_web", "tool": "search", "arguments": {"q": "x"}}),
+    );
+    let took = started.elapsed();
+    assert_eq!(done["isError"], false, "{done}");
+    assert!(took < Duration::from_secs(5), "the call: {took:?}");
+    let deletes = fixture
+        .log("old_web")
+        .iter()
+        .filter(|line| *line == "DELETE")
+        .count();
+    assert_eq!(deletes, 2, "each tried to end its session");
+    window.shutdown();
+}

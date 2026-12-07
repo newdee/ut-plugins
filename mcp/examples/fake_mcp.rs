@@ -57,6 +57,8 @@ struct Options {
     flood: usize,
     callables: bool,
     call_slow: u64,
+    /// Never answers a `DELETE` (a session's end): holds it open for a minute.
+    delete_hangs: bool,
 }
 
 fn options() -> Options {
@@ -90,6 +92,7 @@ fn options() -> Options {
             "--flood" => options.flood = value().parse().expect("MiB"),
             "--callables" => options.callables = true,
             "--call-slow" => options.call_slow = value().parse().expect("seconds"),
+            "--delete-hangs" => options.delete_hangs = true,
             // `--sleep`: the child's part, never ends.
             "--sleep" => loop {
                 std::thread::sleep(Duration::from_secs(60));
@@ -452,6 +455,10 @@ fn http(options: Options, port_file: PathBuf) {
             let session = header("mcp-session-id");
             if method == "DELETE" {
                 log(&options, "DELETE");
+                if options.delete_hangs {
+                    std::thread::sleep(Duration::from_secs(60));
+                    return;
+                }
                 if let Some(session) = session {
                     sessions.lock().expect("lock").remove(&session);
                 }

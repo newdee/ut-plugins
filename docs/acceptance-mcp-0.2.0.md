@@ -75,3 +75,34 @@ Built and tested on Windows (rounds not counted yet):
   listing only with `agents = "send"` plus no way to ask. One expectation of the test was wrong
   (3 calls reach the server; 4 do: `needs_input` reaches it and does nothing): fixed in the test.
   Unit 33, plugin 19, all passed.
+
+## Rounds
+
+### Round 1 (2026-12-07): static consistency. Found problems: not counted
+
+- Words: 107 declared, each set in both languages, none unused. Constants: 37, none used only
+  where declared. Workspace clippy 0 errors, fmt 0 diffs.
+- Claims of README, release notes and design checked against the code one by one. Held: the
+  three gates, `calls` / `callable`, 4 MiB, the question's 500, server requests answered -32601
+  (unit test `client.rs`), 285 s / 6 s. Not proven: the HTTP cancel. Test added
+  (`a_call_over_http_with_no_answer_in_time_is_closed_and_answered_in_time`): both eras answer
+  within 10 s as an old host, with `maybeSent`. Passed.
+- **Found: a legacy session's end (`DELETE`) had no time limit** (the agent had none; only
+  `post` set one). A server that never answers it held a probe for ever (the row "probing") and
+  a call (no answer; the run's next calls behind it). Common: the one `end_session` of probe and
+  call, since 0.1.0. Structural: "no request without an end" was kept by each request, not by
+  the agent. Fixed at the root: the agent's own limit is the context's time (no request can go
+  without one), and the `DELETE` has 1 s (within the 3 s a call leaves for ending its server).
+  Proved: test `a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call` (pretend
+  server `--delete-hangs`) with the fix 2.29 s, passed; the fix taken back: "still probing" after
+  30 s, failed. A slip on the way: the first failing run was the pretend server not starting
+  (`--test plugin` does not build the examples), not the hang; caught before it was taken as the
+  proof.
+- **Found: two claims without a source**: "Claude Desktop" cannot show a question (README) and
+  "(Claude Code, Codex)" show it (release notes). Both taken out; the release notes say what is
+  needed (a client that declares and shows elicitation).
+- Not the code: `unifyterm-github` `no_runs_a_failed_read_and_a_slow_one_are_said` failed once in
+  the workspace run ("Reading this pull request's Actions… (1)", a timing message). Evidence: this
+  branch changes nothing in `github/` (last commit there d7f069c); alone it passed 3 of 3
+  (15.4–15.9 s). Inference: the load of the workspace's tests at once. Left for github.
+- After the fixes: mcp unit 33, plugin 21, all passed; clippy clean; no `fake_mcp` left.
