@@ -292,3 +292,17 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   limit removed) survives, as before: it is a guard behind the request's own limit, which every
   path sets; recorded in round 2.
 - After: mcp 36 + 26, kit 33 passed; no `fake_mcp` left. No problem found.
+### Round 10 (2026-12-07): another system (macOS) and the same results run after run. Clean: count 2
+
+- The Mac (5d9eefa, Rust 1.100.1, its own temporary folder and pane): fmt 0; clippy (workspace,
+  all features) 0 errors; workspace tests 21 suites, 407 passed, 0 suites with a failure, 0
+  `FAILED` or `panicked` lines. One more than Windows (406): procs' unit suite has 26 on macOS, 25
+  on Windows, its macOS-only test (`procs/src/kinfo.rs`, `the_kernels_table_is_read_whole_…`);
+  procs is not changed on this branch. The other 20 suites: the same counts on both.
+- A slip in my check, not in the code: the first summary line on the Mac said "failed-suites 21"
+  because the `awk` read the wrong field (`$6` is "0", compared with "0;"). Counted again with
+  `grep`: 21 suites with " 0 failed", 0 without. Only that count was redone.
+- The same results: mcp's suites 3 times on the Mac and 3 times on Windows: 36 + 26 passed each
+  time, on both; `the_same_world_gives_agents_the_same_bytes` in each (three runs for agents,
+  each its own process, equal bytes). No `fake_mcp` left on either.
+- No problem found.
