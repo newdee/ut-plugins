@@ -312,7 +312,9 @@ UnifyTerm is older than 0.30): nothing was called". The window run never asks (a
   era, or both; that is slow, crashes, lists many pages, asks for sign-in; over stdio and HTTP.
   Agents' files in the tests are made up. No test reads the real home folder (settings `home` and
   `app_data` point the plugin at the test's folder).
-- The test client is the newest UnifyTerm tag (v0.28.0).
+- The test client is the newest UnifyTerm tag (v0.30.0). Calls are also tested through its
+  `tools::Toolbox`, the code of `ut mcp` itself: listing by `agents`, the person's question as
+  shown, the send journal (counted, `maybeSent`, not counted), the tool's wait.
 - Not read in 0.1.0: agents whose formats were not checked against their documentation (Kiro,
   opencode and others). Each is one reader more when wanted.
 

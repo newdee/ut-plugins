@@ -149,8 +149,9 @@ in 15 to 22 milliseconds; a real stdio server answered a probe in the 2025-11-25
 
 ## Tests
 
-`cargo test -p unifyterm-mcp` runs the plugin as UnifyTerm 0.28, 0.20 and `ut mcp` start it, with
-UnifyTerm's own client and secrets (`unifyterm-plugin`, `unifyterm-secrets` v0.28.0), over made-up
+`cargo test -p unifyterm-mcp` runs the plugin as UnifyTerm 0.30, 0.28, 0.20 and `ut mcp` start it,
+with UnifyTerm's own client and secrets (`unifyterm-plugin`, `unifyterm-secrets` v0.30.0); calls
+also through `ut mcp`'s own code (its toolbox: the send journal, the question, the wait), over made-up
 agents' files in a folder of the test's own, against a pretend server (`examples/fake_mcp.rs`): of
 either era or both, over stdio and HTTP, slow, crashing, paged, with a token, wanting a sign-in,
 leaking its key on its errors, flooding its output and errors, and starting a child of its own;

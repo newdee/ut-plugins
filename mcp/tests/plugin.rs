@@ -24,10 +24,11 @@ use unifyterm_secrets::{FILE, Keeper, Key};
 
 /// The longest a test waits for what the plugin says unasked.
 const WAIT: Duration = Duration::from_secs(30);
-const NEW: &str = "0.28.0";
-/// The first UnifyTerm that gives a tool more than 10 s, asks the person and counts a call that
-/// may have been done.
-const ASKS: &str = "0.30.0";
+/// The newest UnifyTerm: it gives a tool its `waitSeconds`, asks the person for a plugin and
+/// counts a call that may have been done (0.30).
+const NEW: &str = "0.30.0";
+/// A UnifyTerm before 0.30: 10 s for every tool, nobody asked.
+const OLD: &str = "0.28.0";
 const SECRET: &str = "s3cret-value-123";
 
 fn plugin() -> String {
@@ -1325,7 +1326,8 @@ fn calls_go_only_to_servers_the_person_opened_and_give_what_came_back() {
         "{text}"
     );
 
-    // A tool with no hints may destroy: this UnifyTerm asks nobody, so nothing is called.
+    // A tool with no hints may destroy: this host gives the plugin no way to ask (as the window,
+    // or an agent that shows no questions), so nothing is called.
     let before = calls_in(&fixture, "docs");
     let (error, text) = call(&mut run, "docs", "fetch", json!({"id": "7"}));
     assert!(error && text.contains("cannot be asked here"), "{text}");
@@ -1390,7 +1392,7 @@ fn a_call_with_no_answer_in_time_is_cancelled_and_leaves_no_process() {
     // after it, in time.
     let (done, _) = call_answering(
         &fixture,
-        NEW,
+        OLD,
         "no",
         &json!({"server": "docs", "tool": "slow_job"}),
     );
@@ -1438,7 +1440,7 @@ fn a_unifyterm_that_waits_longer_gives_a_call_its_time_and_counts_what_may_have_
     let call = |tool: &str| {
         call_answering(
             &fixture,
-            ASKS,
+            NEW,
             "no",
             &json!({"server": "docs", "tool": tool, "arguments": {}}),
         )
@@ -1554,7 +1556,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
     act(&mut window, "calls", Some("docs")).expect("opened");
     let arguments = json!({"server": "docs", "tool": "delete_page", "arguments": {"id": "page-7"}});
 
-    let (done, asked) = call_answering(&fixture, ASKS, "no", &arguments);
+    let (done, asked) = call_answering(&fixture, NEW, "no", &arguments);
     assert_eq!(done["isError"], true);
     assert!(done.to_string().contains("said no"), "{done}");
     assert_eq!(calls_in(&fixture, "docs"), 0, "not called");
@@ -1570,7 +1572,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
 
     // No way to ask (the agent shows no questions; an older UnifyTerm): nothing is called.
     for answer in ["cannot", "-32601"] {
-        let (done, asked) = call_answering(&fixture, ASKS, answer, &arguments);
+        let (done, asked) = call_answering(&fixture, NEW, answer, &arguments);
         assert_eq!(done["isError"], true, "{answer}");
         assert!(done.get("maybeSent").is_none(), "{answer}: {done}");
         assert!(
@@ -1581,7 +1583,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
     }
     assert_eq!(calls_in(&fixture, "docs"), 0, "not called");
 
-    let (done, asked) = call_answering(&fixture, ASKS, "yes", &arguments);
+    let (done, asked) = call_answering(&fixture, NEW, "yes", &arguments);
     assert_eq!(done["isError"], false, "{done}");
     assert!(done.to_string().contains("deleted"), "{done}");
     assert_eq!(calls_in(&fixture, "docs"), 1, "called once");
@@ -1590,7 +1592,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
     // A tool the server marks read-only asks nothing.
     let (done, asked) = call_answering(
         &fixture,
-        ASKS,
+        NEW,
         "no",
         &json!({"server": "docs", "tool": "search", "arguments": {"q": "x"}}),
     );
@@ -1697,5 +1699,201 @@ fn a_changed_server_is_closed_to_calls_until_the_person_opens_it_again() {
     let mut run = agents(&fixture);
     assert!(tool(&mut run, "call", search).0, "closed: refused");
     run.shutdown();
+    window.shutdown();
+}
+
+/// The plugin as `ut mcp` of UnifyTerm 0.30 is given it in the settings: agents may do
+/// `agents`, the person asked through `confirm`.
+fn given_to_ut_mcp(
+    fixture: &Fixture,
+    agents: unifyterm_plugin::manifest::Agents,
+    confirm: unifyterm_plugin::confirm::Confirm,
+) -> unifyterm_plugin::tools::Plugin {
+    unifyterm_plugin::tools::Plugin {
+        name: "mcp".into(),
+        command: vec![plugin()],
+        params: InitializeParams {
+            protocol: unifyterm_plugin::PROTOCOL,
+            host: HostInfo {
+                name: "UnifyTerm".into(),
+                version: NEW.into(),
+                os: std::env::consts::OS.into(),
+            },
+            data_dir: fixture.path("data"),
+            settings: json!({"home": fixture.home().to_string_lossy(),
+                             "app_data": fixture.path("appdata").to_string_lossy()}),
+            proxy: None,
+            locale: "en".into(),
+            started_for: StartedFor::Tools,
+        },
+        host: Host::new("mcp", None).asking(confirm),
+        agents,
+        most: 20,
+    }
+}
+
+/// A call of `mcp_call` through `ut mcp`, as the agent gets it: whether it is an error, and its
+/// texts.
+fn through_ut_mcp(
+    toolbox: &mut unifyterm_plugin::tools::Toolbox,
+    tool: &str,
+    arguments: &Value,
+) -> (bool, String) {
+    let answer = toolbox
+        .call(
+            "mcp_call",
+            &json!({"server": "docs", "tool": tool, "arguments": arguments}),
+        )
+        .expect("a tool of mcp");
+    let text = answer["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|piece| piece["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (answer["isError"] == true, text)
+}
+
+/// The pretend server `docs`, set up, probed and opened to calls; its calls take `slow` seconds.
+fn opened_docs(fixture: &Fixture, slow: &str) -> Client {
+    let docs = fixture.stdio(
+        "docs",
+        &["--era", "legacy", "--callables", "--call-slow", slow],
+    );
+    fixture.claude(&json!({"docs": docs}), &[]);
+    let mut window = fixture.window();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    window
+}
+
+#[test]
+fn through_ut_mcp_of_unifyterm_0_30_the_person_is_asked_sends_are_counted_and_a_call_waits() {
+    use std::sync::{Arc, Mutex};
+    use unifyterm_plugin::confirm::{Answer, Confirm};
+    use unifyterm_plugin::manifest::Agents;
+    use unifyterm_plugin::sent::Journal;
+    use unifyterm_plugin::tools::Toolbox;
+
+    let fixture = Fixture::new();
+    // 12 s: past the 10 s UnifyTerm gives a tool that declares no wait.
+    let window = opened_docs(&fixture, "12");
+    let shown = Arc::new(Mutex::new(Vec::<String>::new()));
+    let answer = Arc::new(Mutex::new(Answer::No));
+    let (seen, given) = (Arc::clone(&shown), Arc::clone(&answer));
+    let confirm = Confirm::by(Arc::new(move |message: &str| {
+        seen.lock().expect("shown").push(message.to_owned());
+        *given.lock().expect("answer")
+    }));
+    let journal = Journal::at(&fixture.path("unifyterm"));
+    let mut toolbox = Toolbox::start(
+        vec![given_to_ut_mcp(&fixture, Agents::Send, confirm)],
+        Some(journal.clone()),
+    );
+    let lines = || -> Vec<String> { journal.all().into_iter().map(|sent| sent.what).collect() };
+
+    // No: nothing called, nothing counted; the question as the agent's window shows it.
+    let long = json!({"id": "page-7", "note": "x".repeat(900)});
+    let (error, text) = through_ut_mcp(&mut toolbox, "delete_page", &long);
+    assert!(error && text.contains("said no"), "{text}");
+    assert_eq!(calls_in(&fixture, "docs"), 0);
+    assert!(lines().is_empty(), "{:?}", lines());
+    let question = shown.lock().expect("shown")[0].clone();
+    let (who, asked) = question.split_once(" asks: ").expect("who asks, first");
+    assert!(who.ends_with("(mcp)"), "{question}");
+    assert!(
+        asked.contains("delete_page")
+            && asked.contains("may change or delete things")
+            && asked.contains("page-7")
+            && asked.ends_with('…')
+            && asked.chars().count() <= 500,
+        "the plugin shortened it, not UnifyTerm: {asked}"
+    );
+
+    // Yes: called, and counted as a send.
+    *answer.lock().expect("answer") = Answer::Yes;
+    let (error, text) = through_ut_mcp(&mut toolbox, "delete_page", &json!({"id": "page-7"}));
+    assert!(!error && text.contains("deleted"), "{text}");
+    assert_eq!(lines().len(), 1, "{:?}", lines());
+    assert!(
+        lines()[0].starts_with("mcp_call: Called delete_page of docs"),
+        "{:?}",
+        lines()
+    );
+
+    // The tool ran and said it failed: counted, as it may have been sent.
+    let (error, text) = through_ut_mcp(&mut toolbox, "fails", &json!({}));
+    assert!(
+        error && text.contains("may have been sent") && !text.contains("did not send"),
+        "{text}"
+    );
+    assert_eq!(lines().len(), 2);
+    assert!(lines()[1].contains("may have been sent"), "{:?}", lines());
+
+    // Nothing done (the server wants input this plugin does not give): not counted.
+    let (error, text) = through_ut_mcp(&mut toolbox, "needs_input", &json!({}));
+    assert!(error && text.contains("did not send"), "{text}");
+    assert_eq!(lines().len(), 2);
+
+    // 12 s: UnifyTerm waits as long as mcp_call says it may take.
+    let started = Instant::now();
+    let (error, text) = through_ut_mcp(&mut toolbox, "slow_job", &json!({}));
+    assert!(!error && text.contains("slow job done"), "{text}");
+    assert!(started.elapsed() >= Duration::from_secs(12));
+    assert_eq!(lines().len(), 3);
+    assert_eq!(
+        shown.lock().expect("shown").len(),
+        2,
+        "asked only for delete_page"
+    );
+    assert_eq!(
+        calls_in(&fixture, "docs"),
+        4,
+        "delete_page, fails, needs_input (it did nothing), slow_job"
+    );
+    toolbox.shutdown();
+    window.shutdown();
+}
+
+#[test]
+fn through_ut_mcp_mcp_call_is_offered_only_to_send_and_needs_a_way_to_ask() {
+    use unifyterm_plugin::confirm::Confirm;
+    use unifyterm_plugin::manifest::Agents;
+    use unifyterm_plugin::sent::Journal;
+    use unifyterm_plugin::tools::Toolbox;
+
+    let fixture = Fixture::new();
+    let window = opened_docs(&fixture, "0");
+    let journal = Journal::at(&fixture.path("unifyterm"));
+    let names = |toolbox: &Toolbox| -> Vec<String> {
+        toolbox
+            .list()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    // Where the person does not let it send, UnifyTerm does not even list mcp_call.
+    let drafts = Toolbox::start(
+        vec![given_to_ut_mcp(&fixture, Agents::Draft, Confirm::default())],
+        Some(journal.clone()),
+    );
+    assert_eq!(names(&drafts), ["mcp_servers", "mcp_tools"]);
+    drafts.shutdown();
+    // No way to ask (the agent's program shows no questions): refused, not counted; a tool that
+    // only reads goes through.
+    let mut toolbox = Toolbox::start(
+        vec![given_to_ut_mcp(&fixture, Agents::Send, Confirm::default())],
+        Some(journal.clone()),
+    );
+    assert!(names(&toolbox).contains(&"mcp_call".to_owned()));
+    let (error, text) = through_ut_mcp(&mut toolbox, "delete_page", &json!({"id": "page-8"}));
+    assert!(error && text.contains("cannot be asked here"), "{text}");
+    assert_eq!(journal.all(), []);
+    let (error, text) = through_ut_mcp(&mut toolbox, "search", &json!({"q": "pages"}));
+    assert!(!error, "{text}");
+    assert_eq!(journal.all().len(), 1);
+    assert_eq!(calls_in(&fixture, "docs"), 1, "search alone");
+    toolbox.shutdown();
     window.shutdown();
 }

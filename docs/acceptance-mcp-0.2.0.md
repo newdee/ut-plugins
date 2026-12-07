@@ -69,3 +69,9 @@ Built and tested on Windows (rounds not counted yet):
   agent cannot show a question", wrong when UnifyTerm is the one that cannot ask: it now names
   both. The driver now also answers -32601 and "cannot": both refuse, ask once, call nothing,
   carry no `maybeSent`. Unit 33, plugin 17, all passed.
+- UnifyTerm v0.30.0 out (keepane #254, tag on ef9142d). The test crates moved to v0.30.0 (the
+  lock: ef9142d0). `NEW` is 0.30.0; the cancel test runs as 0.28 (`OLD`), the 6 s path. Two tests
+  added through `ut mcp`'s own `Toolbox`: no / yes / `maybeSent` / not counted / 12 s wait, and
+  listing only with `agents = "send"` plus no way to ask. One expectation of the test was wrong
+  (3 calls reach the server; 4 do: `needs_input` reaches it and does nothing): fixed in the test.
+  Unit 33, plugin 19, all passed.
