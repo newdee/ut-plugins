@@ -2,6 +2,38 @@
   "format": 1,
   "plugins": [
     {
+      "name": "discovery",
+      "title": "Service discovery",
+      "description": "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); agents read the same; nothing is changed",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/discovery",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "7315665fb9c7efd032a5f6343b0affa0fd885df83c122670f871b1f142236e10"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-aarch64-apple-darwin",
+          "sha256": "81d5338757f1877cde2d9c79edecf240c571f086076358d761a10bda60487416"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-x86_64-apple-darwin",
+          "sha256": "42453a9dcce491377be92ae0dd1d41f0ac8b20041d748641874af6267776dcd8"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "f337909cb7810f75289cbc8f6cded47683fd5f7b47bdf31316f839ce17008eb4"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "服务发现",
+          "description": "你的 Nacos 注册中心里的服务，实例列在服务下面：Nacos 的健康、权重和元数据；对 gRPC 实例，查它是否真的能用、有哪些方法（health 和 reflection，通过 grpcurl）；agent 读到同样的内容；插件不改任何东西"
+        }
+      }
+    },
+    {
       "name": "docker",
       "title": "Docker",
       "description": "Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15), their CPU and memory as charts (0.16), grouped by Compose project (0.25), CPU colored by its value with each container's last minute, the logs' bars and a timeline of each container's last hour (0.26), through the docker command",
