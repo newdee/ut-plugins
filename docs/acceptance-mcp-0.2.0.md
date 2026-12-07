@@ -185,3 +185,32 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   name).
 - Tests: mcp unit 35, plugin 23; workspace 21 suites, 398 passed, 0 failed; clippy 0 errors; no
   `fake_mcp` left. No problem found in the code: the new tests passed at their first run.
+### Round 5 (2026-12-07): another system (macOS) and the same bytes. Found a problem: not counted
+
+- The same bytes: test `the_same_world_gives_agents_the_same_bytes` (one probe, then three runs
+  for agents: `mcp_servers`, `mcp_tools`, a call to each of three servers): equal each time. The
+  probe's time is given as a time (`probed_at`), not "N s ago". Passed.
+- **The Mac (Rust 1.100.1, a temporary folder of its own, a pane of its own): found, 6 HTTP
+  tests failed** ("failed" where "ready"). The Mac's environment names a proxy (`all_proxy`; the
+  names only were read, not the values), and ureq takes it: requests to `127.0.0.1` went to the
+  proxy, whose `127.0.0.1` is its own machine. Not the tests' world alone: a person with a proxy
+  set and an MCP server on this machine (common for HTTP servers) could not probe or call it.
+  Common: mcp's HTTP client and the kit's fetcher (rss) take the proxy the same way, since 0.1.0
+  (the 0.1.0 rounds on the Mac passed: inference, that pane's environment had no proxy then).
+  Structural: the proxy rule did not hold what is always true, that this machine is reached
+  directly. Fixed at the root in the kit: `address::is_loopback` (`localhost` and names under
+  it, `127.0.0.0/8`, `::1`, `::ffff:127.0.0.1`; not `0.0.0.0`, not a host after `@`), and no proxy,
+  UnifyTerm's or the environment's, for such an address: mcp's agent for that server; the kit's
+  fetcher per request. Tests: kit unit test (9 addresses that are, 10 that are not), kit
+  `this_machine_is_fetched_past_the_proxy` (a proxy that answers nothing), mcp
+  `a_server_on_this_machine_is_reached_past_any_proxy`; each with the rule taken out: failed.
+- **Found with it: rss's `the_proxy_given_is_the_way_out` failed on the Mac**, then on Windows.
+  It asked for local feeds through a dead proxy and expected them unread: the old rule. A slip of
+  mine: the kit changed and only mcp's and the kit's tests ran before the commit. The test's aim
+  holds for a feed elsewhere: rewritten with the pretend server as the proxy and a feed at
+  `feeds.example` (asked of the proxy, or not at all: it does not resolve), and a new test that a
+  local feed is read past a dead proxy (old rule: failed; new: passed). rss's README says so.
+  rss changes when it is next built and released: noted for its next version.
+- After: Windows workspace fmt 0, clippy (all features) 0, 21 suites 403 passed, 0 failed. The
+  Mac (16a7671): clippy (workspace, all features) 0 errors; mcp, kit, rss twice: 35 + 25, 32,
+  8 + 21 passed each; no `fake_mcp` left.
