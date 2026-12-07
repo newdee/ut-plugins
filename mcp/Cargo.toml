@@ -17,7 +17,7 @@ needs = []
 
 [package.metadata.ut-plugin.translations.zh]
 title = "MCP 服务管理"
-description = "你的 agent（Claude Code、Codex、Cursor 等）配置的 MCP 服务和你自己添加的服务，在一张表里：每个是否响应、有哪些工具、它说自己做什么；agent 通过两个工具读到同样的内容"
+description = "你的 agent（Claude Code、Codex、Cursor 等）配置的 MCP 服务和你自己添加的服务，在一张表里：每个是否响应、有哪些工具、它说自己做什么；agent 读到同样的内容，并且（0.2）可以调用你向它们开放的服务的工具，可能修改东西的工具会先问你"
 
 [lints]
 workspace = true
