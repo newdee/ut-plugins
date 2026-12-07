@@ -1210,7 +1210,8 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents probes nothing, acts on nothing and never writes the plugin's files
-        // (the window's run does all three); it starts a server only for `mcp_call`. Held here, not left to what UnifyTerm asks of it.
+        // (the window's run does all three); it starts a server only for `mcp_call`. Held here,
+        // not left to what UnifyTerm asks of it.
         if plugin.hello.started_for == StartedFor::Tools
             && (method == "action/run" || method.starts_with("sources/"))
         {

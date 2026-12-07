@@ -413,3 +413,18 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   machine's load, and it ran beside the other 20 suites. Twice now under the whole workspace: to
   be made steady in git's next version (its time per repository against a busy machine), noted
   there, not changed here.
+### Round 16 (2026-12-07): code correctness of what rounds 11 to 15 changed. Clean: count 1
+
+- Read, line by line: `kept_added` (the window's run: the list in memory, as before; a run for
+  agents: the file), `reach_of` (each secret at most 5 s and all within what it is given: a probe
+  10 s as before, a call its own time), `call_server` (the request gets what the secrets left; at
+  0 the request ends at once with no answer, before anything is sent), `find_server` (the id
+  exactly first; one alike taken; more refused, the name quoted as JSON and put in once by
+  `fill`, so a name holding `{ids}` stays), the Chinese words. Two reads of `added.json` in one
+  call (the list, then the reach): a person removing the server between them gets "No such
+  server", which is right.
+- A comment of round 14 was one line of 135 characters; the workspace has no bound on comment
+  lines (79 lines over 100 in mcp, kit, rss and xtask, `kit/src/http.rs:2` among them), so not a
+  problem; wrapped anyway, being mine.
+- Tests: fmt 0; mcp 36 + 29, rss 8 + 21, kit 33, xtask 13 passed; no `fake_mcp` left. No problem
+  found.
