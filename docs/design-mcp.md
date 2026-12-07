@@ -251,9 +251,9 @@ and the arguments as compact JSON. UnifyTerm shows at most 500 characters ("<plu
 (<name>) asks: " before them), so the plugin shortens the arguments to the room the rest leaves
 (changed in the build: 2,000 characters first, which UnifyTerm would have cut, frame and all).
 Accept is yes; decline, cancel or no answer in 2
-minutes is no. A client that did not declare elicitation gets no question: the call is refused,
-"your agent cannot show a question; turn the tool's server off, or call it from an agent that
-can". The window run never asks (agents only call).
+minutes is no. A client that did not declare elicitation gets no question, and neither does a UnifyTerm before
+0.30: the call is refused, "the person cannot be asked here (the agent shows no questions, or
+UnifyTerm is older than 0.30): nothing was called". The window run never asks (agents only call).
 
 ### 9.4 Time
 
@@ -272,14 +272,16 @@ can". The window run never asks (agents only call).
 
 1. **A tool's wait**: `"waitSeconds": 1..300` in a manifest's tool entry; none is 10 (as now);
    over 300 is refused (`Manifest::check`: the tool is left out, with why). Past it the answer
-   says the call may have been done, and the send stays counted. Older hosts ignore the field
+   says the call may have been done, and the send stays counted; the plugin is not restarted:
+   its late answer is dropped, and the run's next call waits behind the one still running. Older hosts ignore the field
    and wait 10 s: with them the plugin gives a call 6 s.
 2. **Asking the person from a tool**: plugin to host `person/confirm {message}` answered
    `{"answer": "yes" | "no" | "cannot"}`. In `ut mcp`: `elicitation/create` to the client when it
    declared `elicitation`, else `cannot`; the wait's clock stops while asking; a limit of 2
    minutes. The message shown with the plugin's name first (a plugin cannot speak as UnifyTerm),
    cut at 500 characters. One ask per tool call, only while an agent's call to that plugin runs;
-   any other ask, and any ask in a window run, is `cannot`.
+   any other ask, and any ask in a window run, is `cannot`. A UnifyTerm before 0.30 answers
+   -32601 "person/confirm: not offered": the plugin takes any error as `cannot`.
 3. **The send lock**: held while counting and writing, not while the tool runs, so one long call
    does not hold every other agent's send (the turn waits 30 s today). The hour's most still holds:
    a call reserves its place under the lock and the line is written after it.

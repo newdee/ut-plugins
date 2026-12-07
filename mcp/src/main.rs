@@ -891,7 +891,7 @@ impl Plugin {
 
     /// Asks the person, in the agent's window (UnifyTerm passes the question on as MCP
     /// elicitation): yes, no, or cannot (no way to ask: the agent shows no questions, or this
-    /// UnifyTerm asks nothing).
+    /// UnifyTerm asks nothing: before 0.30 it answers -32601, an error like any).
     pub fn ask_person(&self, message: &str) -> Answered {
         match self
             .peer
@@ -907,8 +907,9 @@ impl Plugin {
     }
 
     /// How long a call's request may take: UnifyTerm's wait for `mcp_call` less the time to end
-    /// the server and answer, so the plugin answers before UnifyTerm gives up on it (and restarts
-    /// it); with a UnifyTerm that reads no `waitSeconds`, within its 10 s (6 s).
+    /// the server and answer, so the plugin's answer arrives while UnifyTerm still waits (0.30
+    /// drops a late answer, and the run's next call waits behind it; before 0.30 a late answer
+    /// restarts the plugin); with a UnifyTerm that reads no `waitSeconds`, within its 10 s (6 s).
     pub fn call_within(&self) -> Duration {
         Duration::from_secs(if self.hello.host_at_least(WAITS_FROM.0, WAITS_FROM.1) {
             tools::CALL_WAIT - CALL_MARGIN

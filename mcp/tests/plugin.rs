@@ -1328,10 +1328,7 @@ fn calls_go_only_to_servers_the_person_opened_and_give_what_came_back() {
     // A tool with no hints may destroy: this UnifyTerm asks nobody, so nothing is called.
     let before = calls_in(&fixture, "docs");
     let (error, text) = call(&mut run, "docs", "fetch", json!({"id": "7"}));
-    assert!(
-        error && text.contains("cannot show the person a question"),
-        "{text}"
-    );
+    assert!(error && text.contains("cannot be asked here"), "{text}");
     assert_eq!(calls_in(&fixture, "docs"), before, "not called");
 
     // The server's error, its key taken out.
@@ -1529,7 +1526,13 @@ fn call_answering(
                     .unwrap_or_default()
                     .to_owned(),
             );
-            send(json!({"jsonrpc": "2.0", "id": message["id"], "result": {"answer": answer}}));
+            if answer == "-32601" {
+                // A UnifyTerm before 0.30.
+                send(json!({"jsonrpc": "2.0", "id": message["id"],
+                            "error": {"code": -32601, "message": "person/confirm: not offered"}}));
+            } else {
+                send(json!({"jsonrpc": "2.0", "id": message["id"], "result": {"answer": answer}}));
+            }
         } else if message["id"] == 2 {
             break message["result"].clone();
         }
@@ -1564,6 +1567,19 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
             && question.contains("page-7"),
         "{question}"
     );
+
+    // No way to ask (the agent shows no questions; an older UnifyTerm): nothing is called.
+    for answer in ["cannot", "-32601"] {
+        let (done, asked) = call_answering(&fixture, ASKS, answer, &arguments);
+        assert_eq!(done["isError"], true, "{answer}");
+        assert!(done.get("maybeSent").is_none(), "{answer}: {done}");
+        assert!(
+            done.to_string().contains("cannot be asked here"),
+            "{answer}: {done}"
+        );
+        assert_eq!(asked.len(), 1, "{answer}");
+    }
+    assert_eq!(calls_in(&fixture, "docs"), 0, "not called");
 
     let (done, asked) = call_answering(&fixture, ASKS, "yes", &arguments);
     assert_eq!(done["isError"], false, "{done}");

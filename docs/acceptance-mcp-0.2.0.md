@@ -62,3 +62,10 @@ Built and tested on Windows (rounds not counted yet):
   arguments that fit exactly (500 characters became 499 + `…`); fixed, shortened only when they
   do not fit.
 - After these: unit 33, plugin 17, all passed; clippy clean; no `fake_mcp` left.
+- UnifyTerm agreed to `maybeSent` (keepane #252) and corrected two assumptions: past
+  `waitSeconds` 0.30 drops the late answer and does not restart the plugin (a comment and the
+  design said it restarts: fixed); a UnifyTerm before 0.30 answers `person/confirm` with -32601,
+  which the plugin already took as "cannot". **Found by review:** the refusal then said "your
+  agent cannot show a question", wrong when UnifyTerm is the one that cannot ask: it now names
+  both. The driver now also answers -32601 and "cannot": both refuse, ask once, call nothing,
+  carry no `maybeSent`. Unit 33, plugin 17, all passed.
