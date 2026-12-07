@@ -437,3 +437,16 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   `cargo xtask check --tag mcp-v0.2.0` passed (the Chinese entry found); no `fake_mcp` left.
 - Windows: mcp's suites twice more, 36 + 29 each; no `fake_mcp` left.
 - No problem found.
+### Round 18 (2026-12-07): each mechanism alive, on main as it now is. Clean: count 3, accepted
+
+- The 24 mutations on 768010f, the whole mcp suite on each: 23 killed, each by the test meant for
+  it; M16 (the agent's own time limit removed) survives, a guard behind every request's own limit
+  (round 2). `git diff` after: empty.
+- No problem found. Three clean rounds in a row (16, 17, 18): accepted.
+
+## Accepted
+
+18 rounds; counted from round 16. Each problem found in rounds 5, 7, 8, 11, 12, 13, 14 and 15 was
+fixed at its cause, with a test that fails without the fix (mutations M17 to M24). Known and left:
+M16 (a guard); git's slow test under the whole workspace (load; for git's next version); rss
+takes the kit's proxy and template fixes at its next release.
