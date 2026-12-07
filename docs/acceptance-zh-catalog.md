@@ -58,3 +58,22 @@ Three clean rounds in a row are needed; a problem found in the work starts the c
   refuses unknown fields (`deny_unknown_fields`: 0 in each `source.rs`).
 - Tests: xtask 13 passed; `cargo xtask check` for the 9 plugins at their versions: 9 passed. No
   problem found.
+## Round 3 (2026-12-07): static consistency, privacy, and the Chinese against the English. Clean: count 2
+
+- Privacy scan of the 13 files the branch changes and its commit messages: 0 hits.
+- Each plugin's Chinese description against its English one: the same UnifyTerm versions named
+  in the same order (docker and procs 0.15, 0.16, 0.25, 0.26; github 0.26; the other 6 none),
+  and each program, service and format the English names is in the Chinese (docker, lark-cli,
+  git, gh, tailscale, Compose, ICS, RSS, Atom, JSON, Claude Code, Codex, Cursor, Google, Outlook,
+  iCloud, ping, SSH, diff, stash). My check first said `gh` was missing in 5: its pattern `gh\b`
+  matched the end of "through"; with `\bgh\b`, only github's English and Chinese have it. Only
+  that name was checked again. mcp's says two tools that read: main's mcp is 0.1.0 (0.2.0 brings
+  its own, with calls).
+- The claims against the code: the README ("also in Chinese", "an older one passes over them",
+  `check` "refuses a plugin without its Chinese title and description", `translations` "changes
+  nothing else") and xtask's own comment: each held by a test or by round 2's reading. Every new
+  item is read: `LANGUAGES_NEEDED` (by `check` and `translations`), `Translation::rest` (written
+  back; refused from a `Cargo.toml`).
+- Known and left: the Chinese is Simplified; UnifyTerm shows it for `zh-TW` too (another region of
+  the language) until a `zh-TW` is written.
+- No problem found.
