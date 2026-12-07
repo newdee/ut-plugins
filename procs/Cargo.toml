@@ -15,6 +15,10 @@ title = "Processes"
 description = "The machine's processes as a table, the busiest first (UnifyTerm 0.15), the CPU, memory, network and disks as charts (0.16), the connections and listening ports with their processes, (0.25) the processes as a tree under the machine's numbers, and (0.26) CPU and memory colored by their value with each process's last minute of CPU"
 needs = []
 
+[package.metadata.ut-plugin.translations.zh]
+title = "进程"
+description = "本机进程的表格，最忙的在前（UnifyTerm 0.15）；CPU、内存、网络和磁盘的图表（0.16）；网络连接和监听端口及其进程；（0.25）在本机数字下以树形显示进程；（0.26）按数值着色的 CPU 和内存，以及每个进程最近一分钟的 CPU"
+
 [lints]
 workspace = true
 

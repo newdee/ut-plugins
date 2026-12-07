@@ -15,6 +15,10 @@ title = "Feishu"
 description = "Feishu (Lark) chats and calendar in UnifyTerm, through lark-cli"
 needs = ["lark-cli"]
 
+[package.metadata.ut-plugin.translations.zh]
+title = "飞书"
+description = "在 UnifyTerm 里用飞书（Lark）的聊天和日历，通过 lark-cli"
+
 [lints]
 workspace = true
 

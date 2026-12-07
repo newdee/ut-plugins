@@ -27,6 +27,12 @@
           "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.6.0/unifyterm-docker-0.6.0-x86_64-pc-windows-msvc.exe",
           "sha256": "13469d1cfe0e1f05757deb3700296dac8da5fed2d558790dabab03fe1cee5a6e"
         }
+      },
+      "translations": {
+        "zh": {
+          "title": "Docker",
+          "description": "在 UnifyTerm 里用表格看 Docker 容器：日志、在标签页里开 shell（UnifyTerm 0.15）、CPU 和内存图表（0.16）、按 Compose 项目分组（0.25）、按数值着色的 CPU 和每个容器最近一分钟、日志的柱状图和每个容器最近一小时的时间线（0.26），通过 docker 命令"
+        }
       }
     },
     {
@@ -54,6 +60,12 @@
         "windows-x86_64": {
           "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.4.0/unifyterm-feishu-0.4.0-x86_64-pc-windows-msvc.exe",
           "sha256": "653839948271d4907392ea1c965c4669e875819d1b37eb410251e4641623755e"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "飞书",
+          "description": "在 UnifyTerm 里用飞书（Lark）的聊天和日历，通过 lark-cli"
         }
       }
     },
@@ -83,6 +95,12 @@
           "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.1/unifyterm-git-0.1.1-x86_64-pc-windows-msvc.exe",
           "sha256": "79ac137d89e5a64947fdf0231d2110a57cc5352fc56a6ff4ffb4e84ed40884e9"
         }
+      },
+      "translations": {
+        "zh": {
+          "title": "Git",
+          "description": "UnifyTerm 里你文件夹下的 Git 仓库：哪些有未提交的改动、未推送的提交、stash，以及改动的 diff，通过 git"
+        }
       }
     },
     {
@@ -111,6 +129,12 @@
           "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.5.0/unifyterm-github-0.5.0-x86_64-pc-windows-msvc.exe",
           "sha256": "c58340f3bf067495ffb1e2b6e9cca4f39971e1a4ff5c4b94b7a26b39b9a4e95c"
         }
+      },
+      "translations": {
+        "zh": {
+          "title": "GitHub",
+          "description": "在 UnifyTerm 里看 GitHub 通知和你的 pull request（含检查和改动），以及 pull request 的 Actions 时间线（0.26），通过 gh"
+        }
       }
     },
     {
@@ -136,6 +160,12 @@
         "windows-x86_64": {
           "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-x86_64-pc-windows-msvc.exe",
           "sha256": "018714f25b0c2d3d55ffc7097a94ae0ca04bba1c522348624addb4af0f5763bd"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "ICS 日历",
+          "description": "在 UnifyTerm 的日程视图里看以 ICS 链接发布的日历（Google、Outlook、iCloud）"
         }
       }
     },
@@ -163,6 +193,12 @@
           "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-x86_64-pc-windows-msvc.exe",
           "sha256": "f30c34bc2a2772f2cb2a972de07372c2c412b4b6de8eed1639f9f6746c6cbbf4"
         }
+      },
+      "translations": {
+        "zh": {
+          "title": "MCP 服务管理",
+          "description": "你的 agent（Claude Code、Codex、Cursor 等）配置的 MCP 服务和你自己添加的服务，在一张表里：每个是否响应、有哪些工具、它说自己做什么；agent 通过两个工具读到同样的内容"
+        }
       }
     },
     {
@@ -189,6 +225,12 @@
           "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.7.1/unifyterm-procs-0.7.1-x86_64-pc-windows-msvc.exe",
           "sha256": "231ff3c293763214652f7e66c9b5be6d75c9c8327906ab856c859c2ab5d3229f"
         }
+      },
+      "translations": {
+        "zh": {
+          "title": "进程",
+          "description": "本机进程的表格，最忙的在前（UnifyTerm 0.15）；CPU、内存、网络和磁盘的图表（0.16）；网络连接和监听端口及其进程；（0.25）在本机数字下以树形显示进程；（0.26）按数值着色的 CPU 和内存，以及每个进程最近一分钟的 CPU"
+        }
       }
     },
     {
@@ -214,6 +256,12 @@
         "windows-x86_64": {
           "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.5.0/unifyterm-rss-0.5.0-x86_64-pc-windows-msvc.exe",
           "sha256": "4a9e9fdfc92bb6f89a153d52f5ee6f706275710be971ce211c1016b4ba85e54b"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "RSS",
+          "description": "在 UnifyTerm 里读 RSS、Atom 和 JSON 订阅：文章以文本显示，未读在前"
         }
       }
     },
@@ -242,6 +290,12 @@
         "windows-x86_64": {
           "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.1.0/unifyterm-tailscale-0.1.0-x86_64-pc-windows-msvc.exe",
           "sha256": "66822970f5c1117027bf566ffd8c2bcaa3a36f8dcef6fb5467769c2263ad2216"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "Tailscale",
+          "description": "UnifyTerm 里你的 tailnet 中的机器：在线或离线、直连或经中继、地址和所有者，机器上线或离线时提醒，在标签页里 ping 和 SSH，通过 tailscale 命令"
         }
       }
     }

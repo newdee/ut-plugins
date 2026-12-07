@@ -15,6 +15,10 @@ title = "ICS calendar"
 description = "Calendars published as ICS links (Google, Outlook, iCloud) in UnifyTerm's agenda view"
 needs = []
 
+[package.metadata.ut-plugin.translations.zh]
+title = "ICS 日历"
+description = "在 UnifyTerm 的日程视图里看以 ICS 链接发布的日历（Google、Outlook、iCloud）"
+
 [lints]
 workspace = true
 

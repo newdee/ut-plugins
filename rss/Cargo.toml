@@ -15,6 +15,10 @@ title = "RSS"
 description = "RSS, Atom and JSON feeds in UnifyTerm: articles as text, unread first"
 needs = []
 
+[package.metadata.ut-plugin.translations.zh]
+title = "RSS"
+description = "在 UnifyTerm 里读 RSS、Atom 和 JSON 订阅：文章以文本显示，未读在前"
+
 [lints]
 workspace = true
 

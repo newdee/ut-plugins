@@ -15,6 +15,10 @@ title = "Tailscale"
 description = "The machines of your tailnet in UnifyTerm: online or offline, direct or through a relay, their addresses and owners, a note when one goes online or offline, ping and SSH in a tab, through the tailscale command"
 needs = ["tailscale"]
 
+[package.metadata.ut-plugin.translations.zh]
+title = "Tailscale"
+description = "UnifyTerm 里你的 tailnet 中的机器：在线或离线、直连或经中继、地址和所有者，机器上线或离线时提醒，在标签页里 ping 和 SSH，通过 tailscale 命令"
+
 [lints]
 workspace = true
 

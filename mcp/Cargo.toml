@@ -15,6 +15,10 @@ title = "MCP servers"
 description = "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same through two tools"
 needs = []
 
+[package.metadata.ut-plugin.translations.zh]
+title = "MCP 服务管理"
+description = "你的 agent（Claude Code、Codex、Cursor 等）配置的 MCP 服务和你自己添加的服务，在一张表里：每个是否响应、有哪些工具、它说自己做什么；agent 通过两个工具读到同样的内容"
+
 [lints]
 workspace = true
 

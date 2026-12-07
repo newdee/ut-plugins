@@ -38,18 +38,25 @@ ut plugin install feishu
 
 The source is [`plugins.json`](plugins.json): each plugin's newest version, and for each system
 the address of one program to run as it is, with its SHA-256. Each release also has the programs
-and a `SHA256SUMS.txt`, for an install by hand (each plugin's README says how).
+and a `SHA256SUMS.txt`, for an install by hand (each plugin's README says how). Each entry's title
+and description are also in Chinese (`translations`, shown by UnifyTerm 0.31 and later in the
+language it shows; an older one passes over them).
 
 ## Releasing a plugin
 
 1. Set the version in the plugin's `Cargo.toml` and write its notes in
-   `<plugin>/docs/release-<version>.md`.
-2. Run `cargo xtask check --tag <plugin>-v<version>`.
+   `<plugin>/docs/release-<version>.md`. If the plugin's title or description changed, change
+   them in Chinese too (`[package.metadata.ut-plugin.translations.zh]`, beside the English).
+2. Run `cargo xtask check --tag <plugin>-v<version>` (it refuses a plugin without its Chinese
+   title and description).
 3. Push the tag `<plugin>-v<version>`.
 
 The `Release` workflow then runs the tests on Windows, macOS and Linux, builds the programs
 (Windows x64, macOS on Apple silicon and Intel, Linux x64), makes the GitHub Release with those
 notes, and commits the plugin's new entry in `plugins.json` to `main` (`cargo xtask catalog`).
+
+`cargo xtask translations` puts every plugin's translations into `plugins.json` and changes
+nothing else: for a changed translation without a release.
 
 ## License
 

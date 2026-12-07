@@ -7,9 +7,13 @@
 //! - `cargo xtask catalog --tag feishu-v0.2.1 --dist DIR [--out plugins.json]`: the same checks,
 //!   then writes `DIR/SHA256SUMS.txt` for the programs in DIR and puts the plugin's entry into
 //!   plugins.json, UnifyTerm's plugin source (its docs/plan-plugins.md, "插件源").
+//! - `cargo xtask translations [--out plugins.json]`: puts every plugin's translations into its
+//!   entry in plugins.json, and changes nothing else (versions, programs and English words stay
+//!   as the plugin's last release wrote them).
 //!
 //! A plugin is a workspace package with `[package.metadata.ut-plugin]` (name, title, description,
-//! needs). Its programs in DIR are named `<bin>-<version>-<target triple>[.exe]`.
+//! needs, and `[package.metadata.ut-plugin.translations.<language>]` with a title, a description or
+//! both; `zh` is needed). Its programs in DIR are named `<bin>-<version>-<target triple>[.exe]`.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -36,8 +40,12 @@ const TARGETS: [(&str, &str); 7] = [
     ("x86_64-unknown-linux-gnu", "linux-x86_64"),
     ("aarch64-unknown-linux-musl", "linux-aarch64"),
 ];
+/// The languages every plugin's entry has, title and description both (UnifyTerm 0.31 shows an
+/// entry in the person's language: the exact tag, the language, another region of it).
+const LANGUAGES_NEEDED: [&str; 1] = ["zh"];
 const USAGE: &str = "usage: cargo xtask check --tag NAME-vVERSION\n       \
-                     cargo xtask catalog --tag NAME-vVERSION --dist DIR [--out plugins.json]";
+                     cargo xtask catalog --tag NAME-vVERSION --dist DIR [--out plugins.json]\n       \
+                     cargo xtask translations [--out plugins.json]";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Catalog {
@@ -57,9 +65,22 @@ struct Entry {
     homepage: String,
     needs: Vec<String>,
     builds: BTreeMap<String, Build>,
+    /// By language tag (UnifyTerm 0.31; an older one passes over it).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    translations: BTreeMap<String, Translation>,
     /// Fields this does not know (another plugin's entry, written by hand), kept as they are.
     #[serde(flatten)]
     rest: BTreeMap<String, Value>,
+}
+
+/// An entry's title and description in one language; either may be left to the English.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Translation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,6 +96,7 @@ struct Plugin {
     title: String,
     description: String,
     needs: Vec<String>,
+    translations: BTreeMap<String, Translation>,
     version: String,
     package: String,
     bin: String,
@@ -91,17 +113,35 @@ fn main() -> Result<()> {
     let allowed: &[&str] = match command.as_str() {
         "check" => &["tag"],
         "catalog" => &["tag", "dist", "out"],
+        "translations" => &["out"],
         _ => bail!("{USAGE}"),
     };
     let options = options(rest, allowed)?;
-    let tag = options.get("tag").context(USAGE)?;
-    let (name, version) = split_tag(tag)?;
     let metadata = metadata()?;
     let root = PathBuf::from(
         metadata["workspace_root"]
             .as_str()
             .context("cargo metadata gave no workspace_root")?,
     );
+    let out = options
+        .get("out")
+        .map_or_else(|| root.join(CATALOG), PathBuf::from);
+    if command == "translations" {
+        let plugins = plugins(&metadata)?;
+        for plugin in &plugins {
+            languages_needed(plugin)?;
+        }
+        let old = read_catalog(&out)?.with_context(|| format!("{}: not there", out.display()))?;
+        let (catalog, changed) = with_translations(old, &plugins)?;
+        write_catalog(&out, &catalog)?;
+        println!(
+            "{}: the translations of {changed} plugin(s) written",
+            out.display()
+        );
+        return Ok(());
+    }
+    let tag = options.get("tag").context(USAGE)?;
+    let (name, version) = split_tag(tag)?;
     let plugin = plugin_named(&metadata, name)?;
     check(&plugin, version, &root)?;
     match command.as_str() {
@@ -116,23 +156,10 @@ fn main() -> Result<()> {
         }
         "catalog" => {
             let dist = PathBuf::from(options.get("dist").context(USAGE)?);
-            let out = options
-                .get("out")
-                .map_or_else(|| root.join(CATALOG), PathBuf::from);
             let (builds, sums) = builds(&plugin, tag, &dist)?;
-            let old = match std::fs::read_to_string(&out) {
-                Ok(text) => Some(
-                    serde_json::from_str(&text)
-                        .with_context(|| format!("{} is no plugin catalog", out.display()))?,
-                ),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => return Err(error).context(format!("reading {}", out.display())),
-            };
-            let catalog = merge(old, entry(&plugin, builds))?;
+            let catalog = merge(read_catalog(&out)?, entry(&plugin, builds))?;
             std::fs::write(dist.join(SUMS), sums)?;
-            let mut text = serde_json::to_string_pretty(&catalog)?;
-            text.push('\n');
-            std::fs::write(&out, text).with_context(|| format!("writing {}", out.display()))?;
+            write_catalog(&out, &catalog)?;
             println!(
                 "{}: {} {} written",
                 out.display(),
@@ -145,6 +172,24 @@ fn main() -> Result<()> {
     }
 }
 
+/// The catalog at `path`; none when there is no file.
+fn read_catalog(path: &Path) -> Result<Option<Catalog>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            Ok(Some(serde_json::from_str(&text).with_context(|| {
+                format!("{} is no plugin catalog", path.display())
+            })?))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).context(format!("reading {}", path.display())),
+    }
+}
+
+fn write_catalog(path: &Path, catalog: &Catalog) -> Result<()> {
+    let mut text = serde_json::to_string_pretty(catalog)?;
+    text.push('\n');
+    std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
+}
 /// `--name value` pairs, each name one of `allowed`.
 fn options(args: &[String], allowed: &[&str]) -> Result<BTreeMap<String, String>> {
     let mut found = BTreeMap::new();
@@ -203,6 +248,76 @@ fn metadata() -> Result<Value> {
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// Every plugin of the workspace, by name.
+fn plugins(metadata: &Value) -> Result<Vec<Plugin>> {
+    let mut names: Vec<&str> = metadata["packages"]
+        .as_array()
+        .context("cargo metadata gave no packages")?
+        .iter()
+        .filter_map(|package| package["metadata"]["ut-plugin"]["name"].as_str())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+        .into_iter()
+        .map(|name| plugin_named(metadata, name))
+        .collect()
+}
+
+/// `zh`, `zh-TW`, `zh-Hant-TW`, `pt-BR`: a language of 2 or 3 small letters, then parts of 2 to 8
+/// letters or digits, each after a `-`.
+fn is_language_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let language = parts.next().unwrap_or_default();
+    (2..=3).contains(&language.len())
+        && language.bytes().all(|b| b.is_ascii_lowercase())
+        && parts.all(|part| {
+            (2..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+}
+
+/// `[package.metadata.ut-plugin.translations]`: by language tag, a title, a description or both,
+/// each not blank (trimmed); no other key.
+fn translations_of(name: &str, value: &Value) -> Result<BTreeMap<String, Translation>> {
+    let Some(languages) = value.as_object() else {
+        ensure!(
+            value.is_null(),
+            "{name}: translations is a table of languages"
+        );
+        return Ok(BTreeMap::new());
+    };
+    let mut translations = BTreeMap::new();
+    for (tag, words) in languages {
+        ensure!(
+            is_language_tag(tag),
+            "{name}: translations.{tag}: not a language tag (zh, zh-TW, pt-BR)"
+        );
+        let mut translation: Translation =
+            serde_json::from_value(words.clone()).with_context(|| {
+                format!("{name}: translations.{tag}: a title, a description, nothing else")
+            })?;
+        for (field, text) in [
+            ("title", &mut translation.title),
+            ("description", &mut translation.description),
+        ] {
+            if let Some(words) = text {
+                let trimmed = words.trim();
+                ensure!(
+                    !trimmed.is_empty(),
+                    "{name}: translations.{tag}.{field} is blank: leave it out"
+                );
+                *words = trimmed.to_owned();
+            }
+        }
+        ensure!(
+            translation.title.is_some() || translation.description.is_some(),
+            "{name}: translations.{tag} has neither a title nor a description"
+        );
+        translations.insert(tag.clone(), translation);
+    }
+    Ok(translations)
 }
 
 fn plugin_named(metadata: &Value, name: &str) -> Result<Plugin> {
@@ -264,6 +379,7 @@ fn plugin_named(metadata: &Value, name: &str) -> Result<Plugin> {
             })
             .transpose()?
             .unwrap_or_default(),
+        translations: translations_of(name, &wanted["translations"])?,
         version: text(&package["version"], "version")?,
         package: text(&package["name"], "the package's name")?,
         bin: text(&bin["name"], "the program's name")?,
@@ -274,8 +390,23 @@ fn plugin_named(metadata: &Value, name: &str) -> Result<Plugin> {
     })
 }
 
-/// The tag's version is the plugin's, and the plugin has release notes for it.
+/// The plugin's entry is in every language needed, title and description both.
+fn languages_needed(plugin: &Plugin) -> Result<()> {
+    for language in LANGUAGES_NEEDED {
+        let translation = plugin.translations.get(language);
+        ensure!(
+            translation.is_some_and(|words| words.title.is_some() && words.description.is_some()),
+            "{}: [package.metadata.ut-plugin.translations.{language}] needs a title and a description",
+            plugin.name
+        );
+    }
+    Ok(())
+}
+
+/// The tag's version is the plugin's, the plugin has release notes for it, and its entry is in
+/// every language needed.
 fn check(plugin: &Plugin, version: &str, root: &Path) -> Result<()> {
+    languages_needed(plugin)?;
     ensure!(
         plugin.version == version,
         "the tag says {} {version}, but its Cargo.toml says {}",
@@ -348,8 +479,27 @@ fn entry(plugin: &Plugin, builds: BTreeMap<String, Build>) -> Entry {
         homepage: format!("{}/tree/main/{}", plugin.repository, plugin.folder),
         needs: plugin.needs.clone(),
         builds,
+        translations: plugin.translations.clone(),
         rest: BTreeMap::new(),
     }
+}
+
+/// The catalog with each workspace plugin's translations in its entry, in place of what was there;
+/// nothing else changed. Also: how many entries are a workspace plugin's.
+fn with_translations(mut catalog: Catalog, plugins: &[Plugin]) -> Result<(Catalog, usize)> {
+    ensure!(
+        catalog.format == FORMAT,
+        "plugins.json is format {}, this writes {FORMAT}",
+        catalog.format
+    );
+    let mut changed = 0;
+    for entry in &mut catalog.plugins {
+        if let Some(plugin) = plugins.iter().find(|plugin| plugin.name == entry.name) {
+            entry.translations.clone_from(&plugin.translations);
+            changed += 1;
+        }
+    }
+    Ok((catalog, changed))
 }
 
 /// The catalog with `entry` in place of the plugin's old one; plugins in name order.
@@ -392,6 +542,13 @@ mod tests {
             title: "Feishu".into(),
             description: "Feishu chats".into(),
             needs: vec!["lark-cli".into()],
+            translations: BTreeMap::from([(
+                "zh".to_owned(),
+                Translation {
+                    title: Some("飞书".into()),
+                    description: Some("飞书聊天".into()),
+                },
+            )]),
             version: "0.2.1".into(),
             package: "unifyterm-feishu".into(),
             bin: "unifyterm-feishu".into(),
@@ -409,6 +566,7 @@ mod tests {
             homepage: String::new(),
             needs: Vec::new(),
             builds: BTreeMap::new(),
+            translations: BTreeMap::new(),
             rest: BTreeMap::new(),
         }
     }
@@ -476,7 +634,8 @@ mod tests {
                     "manifest_path": "/w/feishu/Cargo.toml",
                     "metadata": {"ut-plugin": {
                         "name": "feishu", "title": "Feishu", "description": "Feishu chats",
-                        "needs": ["lark-cli"]
+                        "needs": ["lark-cli"],
+                        "translations": {"zh": {"title": " 飞书 ", "description": "飞书聊天"}}
                     }},
                     "targets": [
                         {"name": "unifyterm-feishu", "kind": ["bin"]},
@@ -499,6 +658,115 @@ mod tests {
         let mut untitled = metadata.clone();
         untitled["packages"][1]["metadata"]["ut-plugin"]["title"] = json!("");
         assert!(plugin_named(&untitled, "feishu").is_err());
+        assert_eq!(
+            plugins(&metadata).expect("works").len(),
+            1,
+            "the plugins, not xtask"
+        );
+    }
+
+    #[test]
+    fn translations_are_by_language_and_say_something() {
+        let of = |value: Value| translations_of("feishu", &value);
+        assert_eq!(of(Value::Null).expect("none is none"), BTreeMap::new());
+        let taken = of(json!({
+            "zh": {"title": "飞书"},
+            "zh-TW": {"description": " 飛書聊天 "},
+            "zh-Hant-TW": {"title": "飛書", "description": "飛書聊天"},
+            "pt-BR": {"title": "Feishu"}
+        }))
+        .expect("works");
+        assert_eq!(
+            taken.keys().collect::<Vec<_>>(),
+            ["pt-BR", "zh", "zh-Hant-TW", "zh-TW"]
+        );
+        assert_eq!(taken["zh"].description, None, "left to the English");
+        assert_eq!(
+            taken["zh-TW"].description.as_deref(),
+            Some("飛書聊天"),
+            "trimmed"
+        );
+        for (bad, why) in [
+            (json!(["zh"]), "not a table"),
+            (json!({"ZH": {"title": "x"}}), "a capital language"),
+            (json!({"chinese": {"title": "x"}}), "a name, not a tag"),
+            (json!({"zh_TW": {"title": "x"}}), "an underscore"),
+            (json!({"zh-": {"title": "x"}}), "an empty part"),
+            (json!({"zh-T": {"title": "x"}}), "a part of one"),
+            (json!({"zh": {}}), "neither field"),
+            (json!({"zh": {"title": "  "}}), "a blank title"),
+            (json!({"zh": {"tittle": "飞书"}}), "a field misspelt"),
+            (json!({"zh": {"title": 7}}), "a number"),
+            (json!({"zh": "飞书"}), "words, not a table"),
+        ] {
+            assert!(of(bad).is_err(), "{why} taken");
+        }
+    }
+
+    #[test]
+    fn a_release_needs_its_entry_in_chinese() {
+        let root = tempfile::tempdir().expect("works");
+        std::fs::create_dir_all(root.path().join("feishu/docs")).expect("works");
+        std::fs::write(root.path().join(notes_path(&plugin())), "notes").expect("works");
+        check(&plugin(), "0.2.1", root.path()).expect("works");
+        let mut none = plugin();
+        none.translations.clear();
+        assert!(check(&none, "0.2.1", root.path()).is_err(), "no zh taken");
+        let mut half = plugin();
+        half.translations.get_mut("zh").expect("zh").description = None;
+        assert!(
+            check(&half, "0.2.1", root.path()).is_err(),
+            "zh without a description taken"
+        );
+        let mut other = plugin();
+        let zh = other.translations.remove("zh").expect("zh");
+        other.translations.insert("zh-TW".into(), zh);
+        assert!(
+            check(&other, "0.2.1", root.path()).is_err(),
+            "zh-TW for zh taken"
+        );
+    }
+
+    #[test]
+    fn translations_go_into_the_entries_and_nothing_else_changes() {
+        let text = r#"{"format": 1, "note": "by hand", "plugins": [
+            {"name": "feishu", "title": "Feishu (released)", "description": "old words",
+             "version": "0.2.0", "homepage": "h", "needs": ["lark-cli"],
+             "builds": {"linux-x86_64": {"url": "u", "sha256": "s"}},
+             "translations": {"fr": {"title": "Feishu FR"}}, "icon": "f"},
+            {"name": "mail", "title": "Mail", "description": "", "version": "1.0.0",
+             "homepage": "", "needs": [], "builds": {},
+             "translations": {"zh": {"title": "邮件"}}}
+        ]}"#;
+        let old: Catalog = serde_json::from_str(text).expect("works");
+        let (catalog, changed) = with_translations(old.clone(), &[plugin()]).expect("works");
+        assert_eq!(changed, 1);
+        let mut expected = old.clone();
+        expected.plugins[0].translations = plugin().translations;
+        assert_eq!(
+            catalog, expected,
+            "feishu's translations replaced, the rest as it was"
+        );
+        let written = serde_json::to_value(&catalog).expect("works");
+        assert_eq!(
+            written["plugins"][0]["translations"],
+            json!({"zh": {"title": "飞书", "description": "飞书聊天"}})
+        );
+        assert_eq!(
+            written["plugins"][1]["translations"],
+            json!({"zh": {"title": "邮件"}})
+        );
+        assert_eq!(written["plugins"][0]["icon"], "f");
+        // The same again: the same bytes.
+        let (again, _) = with_translations(catalog.clone(), &[plugin()]).expect("works");
+        assert_eq!(
+            serde_json::to_string_pretty(&again).expect("works"),
+            serde_json::to_string_pretty(&catalog).expect("works")
+        );
+        assert!(
+            with_translations(catalog_of(2, Vec::new()), &[plugin()]).is_err(),
+            "format 2 taken"
+        );
     }
 
     #[test]
@@ -638,9 +906,13 @@ mod tests {
                 "version": "0.2.1",
                 "homepage": "https://github.com/newdee/ut-plugins/tree/main/feishu",
                 "needs": ["lark-cli"],
-                "builds": {"windows-x86_64": {"url": "u", "sha256": "s"}}
+                "builds": {"windows-x86_64": {"url": "u", "sha256": "s"}},
+                "translations": {"zh": {"title": "飞书", "description": "飞书聊天"}}
             }]})
         );
+        // An entry with no translations has no field for them (as before 0.31).
+        let bare = serde_json::to_value(entry_of("mail", "1.0.0")).expect("works");
+        assert!(bare.get("translations").is_none(), "{bare}");
     }
 
     /// The Rust files under `folder` (not `target` nor hidden folders), by path from `root`.

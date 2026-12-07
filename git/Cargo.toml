@@ -15,6 +15,10 @@ title = "Git"
 description = "The Git repositories under your folders in UnifyTerm: which have changes not committed, commits not pushed, stashes, and their changes as a diff, through git"
 needs = ["git"]
 
+[package.metadata.ut-plugin.translations.zh]
+title = "Git"
+description = "UnifyTerm 里你文件夹下的 Git 仓库：哪些有未提交的改动、未推送的提交、stash，以及改动的 diff，通过 git"
+
 [lints]
 workspace = true
 

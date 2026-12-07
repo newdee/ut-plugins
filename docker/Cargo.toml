@@ -15,6 +15,10 @@ title = "Docker"
 description = "Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15), their CPU and memory as charts (0.16), grouped by Compose project (0.25), CPU colored by its value with each container's last minute, the logs' bars and a timeline of each container's last hour (0.26), through the docker command"
 needs = ["docker"]
 
+[package.metadata.ut-plugin.translations.zh]
+title = "Docker"
+description = "在 UnifyTerm 里用表格看 Docker 容器：日志、在标签页里开 shell（UnifyTerm 0.15）、CPU 和内存图表（0.16）、按 Compose 项目分组（0.25）、按数值着色的 CPU 和每个容器最近一分钟、日志的柱状图和每个容器最近一小时的时间线（0.26），通过 docker 命令"
+
 [lints]
 workspace = true
 
