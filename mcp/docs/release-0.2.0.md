@@ -15,6 +15,7 @@ The MCP servers plugin for [UnifyTerm](https://github.com/newdee/unifyterm) ("MC
 - The bounds on a server's words (2 MiB of tools, 4 MiB of an answer) count the bytes they take in the line to UnifyTerm: a server's control characters (a terminal's colours) take six bytes each there, and could have made the line too long for UnifyTerm (8 MiB). (Since 0.1.0, for tools.)
 - A server on this machine (`localhost`, `127.0.0.1`, `::1`) is reached directly, never through UnifyTerm's proxy or the environment's (`ALL_PROXY`): through one, the plugin could not reach it. (Since 0.1.0.)
 - A legacy HTTP server that never answers the end of its session (`DELETE`) no longer holds a probe (the row stayed "probing") or a call: the end is given 1 s, and no request to a server goes without a time limit. (Since 0.1.0.)
+- A server named in another case than its id, when two servers answer to that name ("DOCS" for "Docs" and "docs"), is refused with their ids, for `mcp_tools` as for `mcp_call`; 0.1.0's `mcp_tools` took the first found.
 - The refusal of a run for agents now reads "A run for agents never probes or changes your list" (it may call, it never probes).
 
 ## Not in this version

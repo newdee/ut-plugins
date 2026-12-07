@@ -394,3 +394,22 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   tools that read; 0.1.0's notes are 0.1.0's). Fixed: the description, the README's row and the
   three comments now name `mcp_call`, the person's opening of a server, and the question before a
   tool that may change things. A slip of the docs, not of a test: no code changed.
+### Round 15 (2026-12-07): static consistency after the rebase onto main. Found: not counted
+
+- The branch was put on main (ec648e3: every plugin's catalog entry in Chinese, `cargo xtask check`
+  now needs it; `docs/acceptance-zh-catalog.md`); no conflict. mcp's Chinese description was
+  0.1.0's ("agent 通过两个工具读到同样的内容"): now it tells of calls, as the English (round 14).
+  `cargo xtask check --tag mcp-v0.2.0`: passed.
+- **Found: the release notes and the design did not say that a name two servers answer to is now
+  refused** (round 13). `mcp_tools` is 0.1.0's, and took the first found: a change a person or an
+  agent can see. The notes ("Changed") and the design (section 9, the arguments of `mcp_call`)
+  now say it. The notes' other words read against the code: the column "Calls", "on"/"off", the
+  key's title, `calls`, `callable`: as the code gives them.
+- Privacy scan of the 21 files the branch changes from main and its commit messages: 0 hits.
+- Tests: fmt 0; clippy (workspace, all features) 0; the workspace 21 suites, 411 passed, 1
+  failed: git's `a_round_the_time_runs_out_on_is_made_up_by_the_next` (1 of 16 slow repositories
+  "unreadable"), as in round 11. Not this code: git is not changed on this branch (0 files from
+  main); alone 3 times it passed (18.5, 18.5, 18.3 s); the test says itself that it depends on the
+  machine's load, and it ran beside the other 20 suites. Twice now under the whole workspace: to
+  be made steady in git's next version (its time per repository against a busy machine), noted
+  there, not changed here.

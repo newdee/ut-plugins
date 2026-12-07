@@ -206,7 +206,9 @@ again until the person turns it on again: what the person allowed was that comma
 
 ### 9.2 `mcp_call {server, tool, arguments}`
 
-- `server` as `mcp_servers` gives it (id or name); `tool` one of the tools the last probe kept;
+- `server` as `mcp_servers` gives it: its id; else the one server whose id or name it is in any
+  case (changed in the build: more than one is refused with their ids, not the first found);
+  `tool` one of the tools the last probe kept;
   `arguments` an object, passed as it is. The plugin does not check them against the schema: the
   server does, and says what is wrong.
 - Refused, with why, when: the server is not turned on; it was never probed, or its configuration
