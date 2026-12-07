@@ -2745,6 +2745,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "unifyterm-discovery"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unifyterm-plugin 0.30.0",
+ "unifyterm-secrets 0.30.0",
+ "ureq",
+ "ut-plugin-kit",
+]
+
+[[package]]
 name = "unifyterm-docker"
 version = "0.6.0"
 dependencies = [

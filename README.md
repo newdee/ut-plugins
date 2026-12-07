@@ -18,6 +18,7 @@ tags (`feishu-v0.1.0`).
 | [git](git/) | The Git repositories under your folders, those with work left in them first, their branches and their changes as a diff, through git (UnifyTerm 0.15; the branches and numbers 0.25) |
 | [tailscale](tailscale/) | The machines of your tailnet as a table, online or offline, direct or through a relay, and a note when one goes online or offline; ping, SSH in a tab, through tailscale (UnifyTerm 0.15; the numbers 0.25) |
 | [mcp](mcp/) | The MCP servers of your agents (Claude Code, Codex, Cursor, …) and your own in one table: which agents have each, whether it answers, its tools and what it says it does; agents read the same through two tools (UnifyTerm 0.15; your own servers 0.21), and call the tools of servers you open to them, asking you before a tool that may change things (0.30) |
+| [discovery](discovery/) | The services of your Nacos registries (3.x and 2.x) with their instances under them, and for gRPC instances whether each really serves and what methods it has, asked through grpcurl; agents read the same through two tools (UnifyTerm 0.15; registries added in the window 0.21; the tree and numbers 0.25) |
 | [procs](procs/) | The machine's processes as a table, the busiest first (UnifyTerm 0.15); the CPU, memory, network and disks as charts (0.16); the TCP connections and the listening ports with their processes; the processes as a tree under the machine's numbers (0.25) |
 
 [`kit/`](kit/) is what the plugins share (the protocol's loop, running a program, fetching a web
