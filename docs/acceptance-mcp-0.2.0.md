@@ -41,8 +41,8 @@ Built and tested on Windows (rounds not counted yet):
   keeps the plugin's errors and shows them, should it end.
 - **Found by review:** a refusal for a server turned off or not approved said "is reached in a way
   this plugin does not speak"; it now gives the real reason. Servers gone from every file stayed
-  open in `calls.json` (the same configuration coming back would be open without the person):
-  `c` now drops them.
+  in `calls.json` for ever: `c` now drops them (housekeeping; see round 2 for what this does and
+  does not do).
 - After the fixes: the mcp tests 20 times in a row, 31 + 16 passed each; no `fake_mcp` left.
 - **Found by reading UnifyTerm's answer (design gap, structural): a call that may have been done
   was not counted.** UnifyTerm drops a send's reservation on any error answer and tells the agent
@@ -106,3 +106,44 @@ Built and tested on Windows (rounds not counted yet):
   branch changes nothing in `github/` (last commit there d7f069c); alone it passed 3 of 3
   (15.4–15.9 s). Inference: the load of the workspace's tests at once. Left for github.
 - After the fixes: mcp unit 33, plugin 21, all passed; clippy clean; no `fake_mcp` left.
+
+### Round 2 (2026-12-07): mechanism alive (mutations). Found problems: not counted
+
+16 mutations, each one change, the whole mcp suite run on each (script
+`Mutate-Mcp-0-2.ps1`, outside the repository). 13 killed:
+
+| Mutation | Killed by |
+|---|---|
+| M1 `open()` always true | kept unit test |
+| M2 never "may destroy" | tools unit test |
+| M3 no answer without `maybeSent` | the stdio and HTTP no-answer tests |
+| M4 tool error without `maybeSent` | the two 0.30 tests |
+| M5 never `Unsure` | the stdio and HTTP no-answer tests |
+| M6 host version ignored (always 6 s) | the 7 s and 12 s tests |
+| M7 no cancel sent | the stdio cancel test |
+| M8 no `Mcp-Param-*` header | client unit test |
+| M10 session end without limit | the hanging-`DELETE` test |
+| M12 `input_required` counted | client unit test |
+| M13 fingerprint not checked | kept unit test |
+| M14 open gate skipped in the call | two plugin tests |
+| M15 "no" taken as yes | two plugin tests |
+
+Survived, 3:
+
+- **M9 (the question's arguments not shortened): found, redundant code.** The arguments come
+  last in the question, so shortening them to the room the frame leaves gave what cutting the
+  whole at 500 gives: the first step changed nothing. Simplified to one cut; the assumption (the
+  template ends with `{arguments}`, both languages) is now a unit test. M9 against the new code
+  (no cut): killed by the unit test.
+- **M11 (servers gone not dropped): found, no test, and a comment and this record overstated it.**
+  The drop happens at the next `c`, not when a server goes. Until then one that comes back
+  unchanged at the same place is what the person opened: still open. Dropping it on every
+  reading would close the servers of a file read while the person edits it. Comment and record
+  now say so; test `servers_gone_from_every_file_leave_the_open_list_at_the_next_c` added. M11
+  again: killed by it.
+- M16 (the agent's own time limit removed): survives by design. Every request sets its own
+  limit, so none reaches the agent's; the agent's is the guard for a request added later
+  without one (round 1's root fix). Not testable without such a request. Kept.
+
+After: mcp unit 33, plugin 22, all passed; clippy clean; fmt clean; no `fake_mcp` left; tree
+put back after each mutation (`git status`: only the fixes).

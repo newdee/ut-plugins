@@ -684,8 +684,10 @@ impl Plugin {
                 let open = {
                     let mut calls = self.calls();
                     let mut changed = calls.clone();
-                    // A server gone from every file is closed: should the same come back, the
-                    // person opens it again.
+                    // Servers gone from every file leave the file (housekeeping). Until then one
+                    // that comes back unchanged, at the same place, is the one the person opened:
+                    // still open. Not on every reading: a file read while the person edits it
+                    // would close its servers.
                     changed.retain(|id, _| ids.contains(id));
                     let open = kept::toggle(&mut changed, &server, now);
                     self.save_calls(&changed)?;

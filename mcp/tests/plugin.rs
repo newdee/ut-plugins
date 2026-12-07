@@ -1976,3 +1976,33 @@ fn a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call() {
     assert_eq!(deletes, 2, "each tried to end its session");
     window.shutdown();
 }
+
+#[test]
+fn servers_gone_from_every_file_leave_the_open_list_at_the_next_c() {
+    let fixture = Fixture::new();
+    let docs = fixture.stdio("docs", &["--era", "legacy", "--callables"]);
+    let notes = fixture.stdio("notes", &["--era", "legacy", "--callables"]);
+    let opened = || -> Vec<String> {
+        let text =
+            std::fs::read_to_string(fixture.path("data").join("calls.json")).unwrap_or_default();
+        serde_json::from_str::<BTreeMap<String, Value>>(&text)
+            .unwrap_or_default()
+            .into_keys()
+            .collect()
+    };
+    fixture.claude(&json!({"docs": docs, "notes": notes}), &[]);
+    let mut window = fixture.window();
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    assert_eq!(opened(), ["docs"]);
+    // Gone, then back unchanged at the same place: the one the person opened, still open.
+    fixture.claude(&json!({"notes": notes}), &[]);
+    fixture.claude(&json!({"docs": docs, "notes": notes}), &[]);
+    assert_eq!(cell(&row_of(&mut window, "docs"), "calls"), "on");
+    // Gone when the person next presses c: it leaves the list, and coming back it is closed.
+    fixture.claude(&json!({"notes": notes}), &[]);
+    act(&mut window, "calls", Some("notes")).expect("opened");
+    assert_eq!(opened(), ["notes"]);
+    fixture.claude(&json!({"docs": docs, "notes": notes}), &[]);
+    assert_eq!(cell(&row_of(&mut window, "docs"), "calls"), "");
+    window.shutdown();
+}

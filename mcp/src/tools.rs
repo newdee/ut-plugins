@@ -82,21 +82,18 @@ fn maybe_sent(mut answer: Value) -> Value {
     answer
 }
 
-/// The question for a tool that may destroy, within [`ASK_MOST`] characters: the arguments are
-/// shortened to the room the rest leaves, then the whole, should the rest alone not fit.
+/// The question for a tool that may destroy, within [`ASK_MOST`] characters, cut with `…`
+/// (UnifyTerm cuts without one). The arguments come last in it, in both languages, so a cut falls
+/// in them (changed in the build: the arguments were cut first, to the room the rest left, which
+/// came to the same).
 fn question_of(frame: &str, arguments: &Value) -> String {
-    const SLOT: &str = "{arguments}";
-    // `shortened(text, n)` gives n characters and `…` when it cuts.
-    let fit = |text: String, room: usize| {
-        if text.chars().count() <= room {
-            text
-        } else {
-            ut_plugin_kit::text::shortened(&text, room.saturating_sub(1))
-        }
-    };
-    let rest = frame.chars().count().saturating_sub(SLOT.chars().count());
-    let shown = fit(arguments.to_string(), ASK_MOST.saturating_sub(rest));
-    fit(frame.replace(SLOT, &shown), ASK_MOST)
+    let question = frame.replace("{arguments}", &arguments.to_string());
+    if question.chars().count() <= ASK_MOST {
+        question
+    } else {
+        // `shortened(text, n)` gives n characters and `…`.
+        ut_plugin_kit::text::shortened(&question, ASK_MOST - 1)
+    }
 }
 
 /// `mcp_call`: the three gates (UnifyTerm's, the person's per server, the person's per call for
@@ -554,6 +551,11 @@ mod tests {
 
     #[test]
     fn a_question_fits_what_unifyterm_shows_and_keeps_its_frame() {
+        // The arguments last, in both languages: a cut falls in them.
+        for chinese in [false, true] {
+            let frame = crate::words::Words::of(chinese).call_question;
+            assert!(frame.ends_with("{arguments}"), "{frame}");
+        }
         let frame = "Let an agent call delete of docs?\n\nArguments:\n{arguments}";
         // Short: as it is, compact.
         let question = question_of(frame, &json!({"id": "page-7"}));
