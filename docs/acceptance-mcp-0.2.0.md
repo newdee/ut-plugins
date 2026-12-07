@@ -354,3 +354,25 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   call's time, as UnifyTerm stops its clock while it asks (agreed, message #250).
 - After: Windows workspace fmt 0, clippy (all features) 0, 21 suites, 408 passed, 0 failed; no
   `fake_mcp` left.
+### Round 13 (2026-12-07): bounds and odd inputs (saved state, names). Found: not counted
+
+- Damaged saved state: `kit::state::load` moves a damaged file aside (kept, never overwritten)
+  and starts without it, in any run; a run for agents that meets a damaged `added.json` lists
+  none of the person's servers and calls none, the same in both (one reader, round 11). Read,
+  unchanged.
+- **A name two servers answer to picked the first found.** `find_server` takes an id exactly,
+  else the first server whose id or name is the name in any case. Two servers "Docs" and "docs"
+  (two agents' files, or one file) and a request for "DOCS": the first in the order found, for a
+  call too (a send to a server the agent did not mean, if both are open). One place: the other
+  sends (Feishu's by a chat id, GitHub's on the row at the cursor) take no names (`git grep`).
+  An edge, fixed there: more than one alike is refused, "More than one server answers to "DOCS":
+  give one of their ids: Docs, docs" (Chinese too). New test
+  `a_name_two_servers_answer_to_is_refused_not_guessed` (the exact id answered; `mcp_tools` and
+  `mcp_call` with "DOCS" refused; nothing called) passed; first alike taken (M24): failed.
+- First workspace run: 21 suites, 408 passed, 1 failed:
+  `a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call` ("the call: 5.84 s", bound
+  5 s). The test's bound, not the code, with evidence: alone 3 times the whole test took 3.27,
+  2.29 and 2.21 s; what it tells apart is the plugin's 1 s for a session end against the pretend
+  server's 60 s hang, and the run had every suite at once. Inference: load. Hardened: 20 s for
+  the probe and the call (still killing M10, the end unbounded: checked).
+- After: Windows workspace fmt 0, clippy (all features) 0; the failed test again: passed (2.30 s).

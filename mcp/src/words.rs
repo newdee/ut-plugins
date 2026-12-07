@@ -102,6 +102,7 @@ pub struct Words {
     pub no_server: &'static str,
     pub no_tool: &'static str,
     pub servers_are: &'static str,
+    pub servers_alike: &'static str,
     pub agents_never_probed: &'static str,
     /// `{server}`: its id.
     pub agents_not_described: &'static str,
@@ -221,6 +222,7 @@ static ENGLISH: Words = Words {
     no_server: "No such server",
     no_tool: "No such tool",
     servers_are: "the servers are",
+    servers_alike: "More than one server answers to {wanted}: give one of their ids: {ids}",
     agents_never_probed: "No server has been probed yet, so no server's description is known. The person probes them in UnifyTerm's MCP servers view (p for one, P for all).",
     agents_not_described: "{server} has never answered a probe, so its tools are not known. The person probes it in UnifyTerm's MCP servers view (p).",
     agents_too_much: "Too much to list whole: each server's instructions and tool names are left out. Ask again with a query, or ask mcp_tools for one server.",
@@ -332,6 +334,7 @@ static CHINESE: Words = Words {
     no_server: "没有这个服务",
     no_tool: "没有这个工具",
     servers_are: "现有的服务",
+    servers_alike: "不止一个服务叫 {wanted}：请给出其中一个的 id：{ids}",
     agents_never_probed: "还没有探测过任何服务，所以不知道各服务的说明。用户在 UnifyTerm 的 MCP 服务管理视图里探测（p 探测一个，P 全部探测）。",
     agents_not_described: "{server} 还没有回答过探测，所以不知道它的工具。用户在 UnifyTerm 的 MCP 服务管理视图里探测它（p）。",
     agents_too_much: "内容太多，无法全部列出：已略去每个服务的说明和工具名。请带 query 再问，或用 mcp_tools 查单个服务。",

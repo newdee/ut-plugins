@@ -1981,10 +1981,13 @@ fn a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call() {
     );
     fixture.claude(&json!({"old_web": {"type": "http", "url": web.url()}}), &[]);
     let mut window = fixture.window();
+    // The end of a session hangs 60 s here; the plugin gives it 1 s. 20 s tells the two apart
+    // on a busy machine too (with every suite at once a call took 5.8 s; alone, 1 to 2).
+    let held = Duration::from_secs(20);
     let started = Instant::now();
     assert_eq!(probe(&mut window, "old_web"), "ready");
     let took = started.elapsed();
-    assert!(took < Duration::from_secs(5), "the probe: {took:?}");
+    assert!(took < held, "the probe: {took:?}");
     act(&mut window, "calls", Some("old_web")).expect("opened");
     let started = Instant::now();
     let (done, _) = call_answering(
@@ -1995,7 +1998,7 @@ fn a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call() {
     );
     let took = started.elapsed();
     assert_eq!(done["isError"], false, "{done}");
-    assert!(took < Duration::from_secs(5), "the call: {took:?}");
+    assert!(took < held, "the call: {took:?}");
     let deletes = fixture
         .log("old_web")
         .iter()
@@ -2243,5 +2246,47 @@ fn reading_your_servers_secrets_is_in_a_calls_time() {
         took < Duration::from_secs(10),
         "within UnifyTerm's wait: {took:?}: {done}"
     );
+    window.shutdown();
+}
+
+#[test]
+fn a_name_two_servers_answer_to_is_refused_not_guessed() {
+    let fixture = Fixture::new();
+    fixture.claude(
+        &json!({"Docs": fixture.stdio("one", &["--era", "legacy", "--callables"]),
+                "docs": fixture.stdio("two", &["--era", "legacy", "--callables"])}),
+        &[],
+    );
+    let mut window = fixture.window();
+    for id in ["Docs", "docs"] {
+        assert_eq!(probe(&mut window, id), "ready", "{id}");
+        act(&mut window, "calls", Some(id)).expect("opened");
+    }
+    let mut run = agents(&fixture);
+    // Its id exactly: that server.
+    let (error, text) = tool(&mut run, "tools", json!({"server": "docs"}));
+    assert!(!error, "{text}");
+    // In another case: either could be meant; neither is guessed, for a look or a call.
+    for (name, arguments) in [
+        ("tools", json!({"server": "DOCS"})),
+        (
+            "call",
+            json!({"server": "DOCS", "tool": "search", "arguments": {"q": "x"}}),
+        ),
+    ] {
+        let (error, text) = tool(&mut run, name, arguments);
+        assert!(error, "{name}: {text}");
+        assert!(
+            text.contains("More than one server answers to \"DOCS\"")
+                && text.contains("Docs, docs"),
+            "{name}: {text}"
+        );
+    }
+    assert_eq!(
+        calls_in(&fixture, "one") + calls_in(&fixture, "two"),
+        0,
+        "nothing called"
+    );
+    run.shutdown();
     window.shutdown();
 }

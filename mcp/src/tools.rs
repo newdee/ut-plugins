@@ -446,7 +446,8 @@ fn sources(server: &Server, you: &'static str) -> Vec<Value> {
         .collect()
 }
 
-/// The server `arguments.server` names: its id, else its id or name in any case.
+/// The server `arguments.server` names: its id, else the one server whose id or name it is in any
+/// case (more than one is refused: a call must not go to a server picked by the order found).
 fn find_server<'a>(
     plugin: &Plugin,
     servers: &'a [Server],
@@ -461,23 +462,37 @@ fn find_server<'a>(
     if wanted.is_empty() {
         anyhow::bail!("server: a server's id or name, as mcp_servers gives it");
     }
-    servers
+    if let Some(server) = servers.iter().find(|server| server.id == wanted) {
+        return Ok(server);
+    }
+    let alike: Vec<&Server> = servers
         .iter()
-        .find(|server| server.id == wanted)
-        .or_else(|| {
-            servers.iter().find(|server| {
-                server.id.eq_ignore_ascii_case(wanted) || server.name.eq_ignore_ascii_case(wanted)
-            })
+        .filter(|server| {
+            server.id.eq_ignore_ascii_case(wanted) || server.name.eq_ignore_ascii_case(wanted)
         })
-        .ok_or_else(|| {
+        .collect();
+    match alike.as_slice() {
+        [server] => Ok(server),
+        [] => {
             let ids: Vec<&str> = servers.iter().map(|server| server.id.as_str()).collect();
-            anyhow::anyhow!(
+            Err(anyhow::anyhow!(
                 "{}: {wanted:?}; {}: {}",
                 words.no_server,
                 words.servers_are,
                 ids.join(", ")
-            )
-        })
+            ))
+        }
+        many => {
+            let ids: Vec<&str> = many.iter().map(|server| server.id.as_str()).collect();
+            Err(anyhow::anyhow!(
+                "{}",
+                fill(
+                    words.servers_alike,
+                    &[("wanted", &format!("{wanted:?}")), ("ids", &ids.join(", "))]
+                )
+            ))
+        }
+    }
 }
 
 fn tools(plugin: &Plugin, arguments: &Value) -> anyhow::Result<Value> {
