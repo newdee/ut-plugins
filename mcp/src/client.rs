@@ -131,6 +131,10 @@ pub enum Failure {
     NotSpoken(String),
     /// Values the configuration names but the environment does not have.
     Missing(Vec<String>),
+    /// A call: the tool cannot be called this way (why, in the specification's terms).
+    NotCallable(String),
+    /// A call: the server asks for input this client does not give (`input_required`).
+    WantsInput,
 }
 
 /// What a probe found.
@@ -196,60 +200,256 @@ pub fn secrets_of(reach: &Reach, context: &Context<'_>) -> Vec<String> {
     secrets
 }
 
-/// Probes the server `reach` names, taking at most `context.within` in all.
-pub fn probe(reach: &Reach, context: &Context<'_>) -> Probed {
-    let deadline = Instant::now() + context.within;
+/// A configuration with its values filled in: what is started or reached.
+enum Filled {
+    Stdio(Start),
+    Http {
+        url: String,
+        headers: Vec<(String, String)>,
+    },
+}
+
+/// Fills in `reach`'s values as the agent does; why not when it cannot be spoken to, or names
+/// values the environment does not have. The one place a probe and a call read a configuration.
+fn filled(reach: &Reach, context: &Context<'_>) -> Result<Filled, Failure> {
     let mut missing = BTreeSet::new();
     let mut fill =
         |text: &str| expand(text, context.style, context.home, context.env, &mut missing);
-    let result = match reach {
+    let filled = match reach {
         Reach::Stdio {
             command,
             args,
             env,
             cwd,
-        } => {
-            let command = fill(command);
-            let args: Vec<String> = args.iter().map(|arg| fill(arg)).collect();
-            let env: BTreeMap<String, String> = env
+        } => Filled::Stdio(Start {
+            command: fill(command),
+            args: args.iter().map(|arg| fill(arg)).collect(),
+            env: env
                 .iter()
                 .map(|(name, value)| (name.clone(), fill(value)))
-                .collect();
-            let cwd = cwd.as_ref().map(|cwd| fill(cwd));
-            if !missing.is_empty() {
-                return Probed::Failed(Failure::Missing(missing.into_iter().collect()));
-            }
-            let start = Start {
-                command,
-                args,
-                env,
-                cwd,
-            };
-            probe_stdio(&start, context, deadline)
-        }
-        Reach::Http { url, headers } => {
-            let url = fill(url);
-            let headers: Vec<(String, String)> = headers
+                .collect(),
+            cwd: cwd.as_ref().map(|cwd| fill(cwd)),
+        }),
+        Reach::Http { url, headers } => Filled::Http {
+            url: fill(url),
+            headers: headers
                 .iter()
                 .map(|(name, value)| (name.clone(), fill(value)))
-                .collect();
-            if !missing.is_empty() {
-                return Probed::Failed(Failure::Missing(missing.into_iter().collect()));
-            }
-            match Http::new(&url, headers, context) {
-                Ok(http) => http.probe(context, deadline),
-                Err(failure) => Err(failure),
-            }
-        }
-        Reach::Sse { .. } => Err(Failure::NotSpoken("sse".to_owned())),
-        Reach::Other { kind } => Err(Failure::NotSpoken(kind.clone())),
-        Reach::Missing => Err(Failure::NotSpoken("?".to_owned())),
+                .collect(),
+        },
+        Reach::Sse { .. } => return Err(Failure::NotSpoken("sse".to_owned())),
+        Reach::Other { kind } => return Err(Failure::NotSpoken(kind.clone())),
+        Reach::Missing => return Err(Failure::NotSpoken("?".to_owned())),
     };
+    if missing.is_empty() {
+        Ok(filled)
+    } else {
+        Err(Failure::Missing(missing.into_iter().collect()))
+    }
+}
+
+/// Probes the server `reach` names, taking at most `context.within` in all.
+pub fn probe(reach: &Reach, context: &Context<'_>) -> Probed {
+    let deadline = Instant::now() + context.within;
+    let result = filled(reach, context).and_then(|filled| match filled {
+        Filled::Stdio(start) => probe_stdio(&start, context, deadline),
+        Filled::Http { url, headers } => {
+            Http::new(&url, headers, context).and_then(|http| http.probe(context, deadline))
+        }
+    });
     match result {
         Ok(description) => Probed::Ready(description),
         Err(Failure::Status(401, _)) => Probed::SignIn,
         Err(failure) => Probed::Failed(failure),
     }
+}
+
+/// What a call of a tool brought back.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Called {
+    /// The server's `result`: its `content`, `structuredContent`, `isError`.
+    Done(Value),
+    Failed(Failure),
+    /// HTTP 401: the server wants a sign-in the agent does its own way.
+    SignIn,
+}
+
+/// Calls `tool` (as the last probe kept it) of the server `reach` names with `arguments`, in
+/// `era` (the one that probe found), taking at most `context.within` in all. Past it the request
+/// is cancelled: `notifications/cancelled` over stdio, the request closed over HTTP.
+pub fn call(
+    reach: &Reach,
+    context: &Context<'_>,
+    era: &str,
+    tool: &Tool,
+    arguments: &Value,
+) -> Called {
+    let deadline = Instant::now() + context.within;
+    let mut params = json!({"name": tool.name, "arguments": arguments});
+    if era == MODERN {
+        params["_meta"] = modern_meta(context.client_version);
+    }
+    let result = filled(reach, context).and_then(|filled| match filled {
+        Filled::Stdio(start) => call_stdio(&start, context, era, params, deadline),
+        Filled::Http { url, headers } => {
+            let extra = if era == MODERN {
+                call_headers(tool, arguments).map_err(Failure::NotCallable)?
+            } else {
+                Vec::new()
+            };
+            Http::new(&url, headers, context)
+                .and_then(|http| http.call(context, era, params, extra, deadline))
+        }
+    });
+    match result.and_then(|answer| call_result(&answer)) {
+        Ok(result) => Called::Done(result),
+        Err(Failure::Status(401, _)) => Called::SignIn,
+        Err(failure) => Called::Failed(failure),
+    }
+}
+
+/// The `result` of a `tools/call` answer; why not when it is an error, not MCP, or asks for
+/// input this client does not give (`resultType: "input_required"`, 2026-07-28).
+fn call_result(answer: &Value) -> Result<Value, Failure> {
+    if let Some((_, message)) = error_of(answer) {
+        return Err(Failure::Refused(message));
+    }
+    let result = answer
+        .get("result")
+        .filter(|result| result.is_object())
+        .ok_or_else(|| Failure::NotMcp("tools/call".to_owned()))?;
+    if result.get("resultType").and_then(Value::as_str) == Some("input_required") {
+        return Err(Failure::WantsInput);
+    }
+    Ok(result.clone())
+}
+
+/// The headers a 2026-07-28 `tools/call` over HTTP carries besides the usual: `Mcp-Name`, and
+/// `Mcp-Param-<name>` for each argument whose schema property says `x-mcp-header`. Why not when
+/// the tool cannot be called over HTTP: its schema was too big to keep (its headers cannot be
+/// known), or an `x-mcp-header` breaks the specification's rules (a client leaves such a tool
+/// out).
+fn call_headers(tool: &Tool, arguments: &Value) -> Result<Vec<(String, String)>, String> {
+    let mut headers = vec![("Mcp-Name".to_owned(), header_value(&tool.name))];
+    if tool.schema.is_null() {
+        return Err("its input schema was too big to keep, so its headers are not known".into());
+    }
+    let mut names = BTreeSet::new();
+    let mut reached = 0;
+    param_headers(
+        &tool.schema,
+        Some(arguments),
+        &mut names,
+        &mut reached,
+        &mut headers,
+    )?;
+    // Every `x-mcp-header` must be reached through `properties` alone.
+    if reached != marks_in(&tool.schema) {
+        return Err("an x-mcp-header is not reached through properties alone".into());
+    }
+    Ok(headers)
+}
+
+/// The `Mcp-Param-*` headers of `schema`'s properties (and theirs, through `properties`), the
+/// values from `arguments` at the same place.
+fn param_headers(
+    schema: &Value,
+    arguments: Option<&Value>,
+    names: &mut BTreeSet<String>,
+    reached: &mut usize,
+    headers: &mut Vec<(String, String)>,
+) -> Result<(), String> {
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    for (key, property) in properties {
+        let value = arguments.and_then(|arguments| arguments.get(key));
+        if let Some(mark) = property.get("x-mcp-header") {
+            *reached += 1;
+            let name = mark.as_str().unwrap_or_default();
+            if name.is_empty() || !name.chars().all(is_token_char) {
+                return Err(format!("x-mcp-header {mark} is not a header name"));
+            }
+            if !names.insert(name.to_ascii_lowercase()) {
+                return Err(format!("x-mcp-header {name:?} is given twice"));
+            }
+            let kind = property.get("type").and_then(Value::as_str);
+            if !matches!(kind, Some("string" | "integer" | "boolean")) {
+                return Err(format!(
+                    "x-mcp-header {name:?} is on a property that is not a string, an integer or true or false"
+                ));
+            }
+            let text = match value {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => Some(text.clone()),
+                Some(Value::Number(number)) if number.is_i64() || number.is_u64() => {
+                    Some(number.to_string())
+                }
+                Some(Value::Bool(flag)) => Some(flag.to_string()),
+                Some(other) => {
+                    return Err(format!(
+                        "the argument {key:?} ({other}) is not what x-mcp-header {name:?} takes"
+                    ));
+                }
+            };
+            if let Some(text) = text {
+                headers.push((format!("Mcp-Param-{name}"), header_value(&text)));
+            }
+        }
+        param_headers(property, value, names, reached, headers)?;
+    }
+    Ok(())
+}
+
+/// How many `x-mcp-header` keys `schema` holds anywhere.
+fn marks_in(schema: &Value) -> usize {
+    match schema {
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| usize::from(key == "x-mcp-header") + marks_in(value))
+            .sum(),
+        Value::Array(items) => items.iter().map(marks_in).sum(),
+        _ => 0,
+    }
+}
+
+/// A character of an HTTP token (RFC 9110).
+fn is_token_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c)
+}
+
+/// A value as a header carries it (2026-07-28's value encoding): as it is when it is plain
+/// printable ASCII with no space at either end and does not look like the sentinel; else
+/// `=?base64?<standard Base64 of its UTF-8>?=`.
+fn header_value(text: &str) -> String {
+    let plain = text.chars().all(|c| c == ' ' || c.is_ascii_graphic())
+        && text.trim() == text
+        && !(text.starts_with("=?base64?") && text.ends_with("?="));
+    if plain {
+        text.to_owned()
+    } else {
+        format!("=?base64?{}?=", base64(text.as_bytes()))
+    }
+}
+
+/// Standard Base64 with padding (RFC 4648).
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (at, byte)| n | u32::from(*byte) << (16 - 8 * at));
+        for at in 0..4 {
+            if at <= chunk.len() {
+                out.push(char::from(ALPHABET[(n >> (18 - 6 * at)) as usize & 63]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 fn client_info(version: &str) -> Value {
@@ -427,6 +627,25 @@ fn ask_legacy(
     version: &str,
     deadline: Instant,
 ) -> Result<Description, Failure> {
+    let (result, era) = greet_legacy(asker, version, deadline)?;
+    let mut description = described(&result, &era);
+    // A server with no tools may say so by leaving the capability out.
+    if result
+        .get("capabilities")
+        .is_some_and(|capabilities| capabilities.get("tools").is_some())
+    {
+        list_tools(asker, &mut description, None, deadline)?;
+    }
+    Ok(description)
+}
+
+/// `initialize` and `notifications/initialized`, as 2025-11-25 and before begin: the
+/// initialize result and the version agreed on.
+fn greet_legacy(
+    asker: &mut dyn Asker,
+    version: &str,
+    deadline: Instant,
+) -> Result<(Value, String), Failure> {
     let answer = asker.ask(
         "initialize",
         json!({"protocolVersion": LEGACY, "capabilities": {}, "clientInfo": client_info(version)}),
@@ -442,17 +661,9 @@ fn ask_legacy(
     if era.is_empty() {
         return Err(Failure::NotMcp("initialize".to_owned()));
     }
-    let mut description = described(result, &era);
     asker.agreed(&era);
     asker.tell("notifications/initialized", json!({}), deadline)?;
-    // A server with no tools may say so by leaving the capability out.
-    if result
-        .get("capabilities")
-        .is_some_and(|capabilities| capabilities.get("tools").is_some())
-    {
-        list_tools(asker, &mut description, None, deadline)?;
-    }
-    Ok(description)
+    Ok((result.clone(), era))
 }
 
 fn list_tools(
@@ -646,7 +857,8 @@ impl Running {
     /// so a server that ends by itself when its input closes would leave them. Elsewhere its
     /// input closed, [`END_WAIT`] to end, then its process group (which outlives it) ended.
     fn end(mut self) {
-        if cfg!(windows) && matches!(self.child.try_wait(), Ok(None)) {
+        let tree_ended = cfg!(windows) && matches!(self.child.try_wait(), Ok(None));
+        if tree_ended {
             end_pid(self.child.id());
         }
         self.input.take();
@@ -657,7 +869,10 @@ impl Running {
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        end_pid(self.child.id());
+        // Its tree, or its group (which outlives it); on Windows once is enough.
+        if !tree_ended {
+            end_pid(self.child.id());
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         LIVE.lock()
@@ -798,6 +1013,38 @@ fn probe_stdio(
     outcome
 }
 
+/// A call over stdio: the command started, greeted the legacy way when `era` is not the modern
+/// one, `tools/call` asked; cancelled when no answer came in time; the command ended.
+fn call_stdio(
+    start: &Start,
+    context: &Context<'_>,
+    era: &str,
+    params: Value,
+    deadline: Instant,
+) -> Result<Value, Failure> {
+    let mut running = Running::start(start)?;
+    let greeted = if era == MODERN {
+        Ok(())
+    } else {
+        greet_legacy(&mut running, context.client_version, deadline).map(|_| ())
+    };
+    let outcome = greeted.and_then(|()| {
+        let asked = running.ask("tools/call", params, deadline);
+        if asked == Err(Failure::NoAnswer) {
+            // The specification's way to say a request is no longer wanted.
+            let request = running.next_id - 1;
+            let _ = running.tell(
+                "notifications/cancelled",
+                json!({"requestId": request, "reason": "no answer in time"}),
+                deadline,
+            );
+        }
+        asked
+    });
+    running.end();
+    outcome
+}
+
 /// A Streamable HTTP server.
 struct Http {
     agent: ureq::Agent,
@@ -807,6 +1054,8 @@ struct Http {
     session: Option<String>,
     /// The version every request names in its header.
     era: String,
+    /// Headers of the next request alone (a call's `Mcp-Name` and `Mcp-Param-*`).
+    extra: Vec<(String, String)>,
     next_id: i64,
 }
 
@@ -834,6 +1083,7 @@ impl Http {
             headers,
             session: None,
             era: MODERN.to_owned(),
+            extra: Vec::new(),
             next_id: 1,
         })
     }
@@ -867,7 +1117,7 @@ impl Http {
         if let Some(session) = &self.session {
             request = request.header("Mcp-Session-Id", session);
         }
-        for (name, value) in &self.headers {
+        for (name, value) in self.headers.iter().chain(&self.extra) {
             request = request.header(name, value);
         }
         let mut response =
@@ -970,8 +1220,41 @@ impl Http {
             }
             Err(other) => Err(other),
         };
+        self.end_session();
+        outcome
+    }
+
+    /// A call: greeted the legacy way when `era` is not the modern one (a session), `tools/call`
+    /// posted with `extra` headers, the session ended. A request past `deadline` is closed: over
+    /// HTTP that is the cancel.
+    fn call(
+        mut self,
+        context: &Context<'_>,
+        era: &str,
+        params: Value,
+        extra: Vec<(String, String)>,
+        deadline: Instant,
+    ) -> Result<Value, Failure> {
+        let greeted = if era == MODERN {
+            Ok(())
+        } else {
+            LEGACY.clone_into(&mut self.era);
+            greet_legacy(&mut self, context.client_version, deadline).map(|_| ())
+        };
+        let outcome = greeted.and_then(|()| {
+            self.extra = extra;
+            let asked = self.ask("tools/call", params, deadline);
+            self.extra.clear();
+            asked
+        });
+        self.end_session();
+        outcome
+    }
+
+    /// Ends the legacy session, if one was given; a server that does not let a client end one
+    /// says 405.
+    fn end_session(&mut self) {
         if let Some(session) = self.session.take() {
-            // The session ended; a server that does not let a client end one says 405.
             let _ = self
                 .agent
                 .delete(&self.url)
@@ -979,7 +1262,6 @@ impl Http {
                 .header("MCP-Protocol-Version", &self.era)
                 .call();
         }
-        outcome
     }
 }
 
@@ -1005,6 +1287,99 @@ impl Asker for Http {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_values_are_encoded_as_the_specification_says() {
+        // RFC 4648's vectors.
+        for (text, encoded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(text.as_bytes()), encoded);
+        }
+        assert_eq!(header_value("us-west 1"), "us-west 1");
+        // The specification's own example.
+        assert_eq!(
+            header_value("Hello, 世界"),
+            "=?base64?SGVsbG8sIOS4lueVjA==?="
+        );
+        assert_eq!(header_value(" padded"), "=?base64?IHBhZGRlZA==?=");
+        assert_eq!(header_value("tab\there"), "=?base64?dGFiCWhlcmU=?=");
+        assert_eq!(header_value("=?base64?x?="), "=?base64?PT9iYXNlNjQ/eD89?=");
+    }
+
+    #[test]
+    fn a_calls_headers_and_the_tools_that_cannot_be_called_over_http() {
+        let tool = |schema: Value| Tool {
+            name: "tagged".into(),
+            schema,
+            ..Tool::default()
+        };
+        let good = tool(json!({"type": "object", "properties": {
+            "region": {"type": "string", "x-mcp-header": "Region"},
+            "count": {"type": "integer", "x-mcp-header": "Count"},
+            "flag": {"type": "boolean", "x-mcp-header": "Flag"},
+            "inner": {"type": "object", "properties": {"zone": {"type": "string", "x-mcp-header": "Zone"}}},
+            "note": {"type": "string"}}}));
+        let headers = call_headers(
+            &good,
+            &json!({"region": "Zürich", "count": 3, "flag": false, "inner": {"zone": "b"}, "note": "x"}),
+        )
+        .expect("callable");
+        let headers: BTreeMap<String, String> = headers.into_iter().collect();
+        assert_eq!(headers["Mcp-Name"], "tagged");
+        assert_eq!(headers["Mcp-Param-Region"], "=?base64?WsO8cmljaA==?=");
+        assert_eq!(headers["Mcp-Param-Count"], "3");
+        assert_eq!(headers["Mcp-Param-Flag"], "false");
+        assert_eq!(headers["Mcp-Param-Zone"], "b");
+        assert_eq!(headers.len(), 5, "note carries none: {headers:?}");
+        // Missing or null: no header.
+        let headers = call_headers(&good, &json!({"region": null})).expect("callable");
+        assert_eq!(headers.len(), 1, "{headers:?}");
+        // Not callable over HTTP.
+        let breaks = [
+            json!({"properties": {"a": {"type": "string", "x-mcp-header": ""}}}),
+            json!({"properties": {"a": {"type": "string", "x-mcp-header": "Two words"}}}),
+            json!({"properties": {"a": {"type": "string", "x-mcp-header": "Same"}, "b": {"type": "string", "x-mcp-header": "same"}}}),
+            json!({"properties": {"a": {"type": "number", "x-mcp-header": "N"}}}),
+            json!({"properties": {"a": {"type": "array", "items": {"type": "string", "x-mcp-header": "I"}}}}),
+            json!({"oneOf": [{"properties": {"a": {"type": "string", "x-mcp-header": "O"}}}]}),
+            Value::Null,
+        ];
+        for schema in breaks {
+            assert!(
+                call_headers(&tool(schema.clone()), &json!({})).is_err(),
+                "{schema}"
+            );
+        }
+        let wrong_kind = call_headers(&good, &json!({"count": "three"}));
+        assert!(
+            wrong_kind.is_ok(),
+            "a string for an integer goes as it is: {wrong_kind:?}"
+        );
+        assert!(
+            call_headers(&good, &json!({"count": [3]})).is_err(),
+            "a list cannot"
+        );
+    }
+
+    #[test]
+    fn a_calls_result_is_read_or_said_why_not() {
+        let done = json!({"jsonrpc": "2.0", "id": 1, "result": {"content": []}});
+        assert_eq!(call_result(&done), Ok(json!({"content": []})));
+        let error = json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "no such tool"}});
+        assert_eq!(
+            call_result(&error),
+            Err(Failure::Refused("no such tool".into()))
+        );
+        let input = json!({"jsonrpc": "2.0", "id": 1, "result": {"resultType": "input_required"}});
+        assert_eq!(call_result(&input), Err(Failure::WantsInput));
+        let odd = json!({"jsonrpc": "2.0", "id": 1, "result": "done"});
+        assert_eq!(call_result(&odd), Err(Failure::NotMcp("tools/call".into())));
+    }
 
     #[test]
     fn a_description_from_either_era() {

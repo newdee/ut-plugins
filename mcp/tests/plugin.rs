@@ -386,8 +386,22 @@ fn pid_in(file: &Path) -> u32 {
 }
 
 /// Ends the process whose id is in a file when dropped, should a test fail before it is gone:
-/// a process left running holds the test's output open, and `cargo test` waits for ever.
+/// a process left running holds the test's output open, and `cargo test` waits for ever. Once
+/// the test has seen it gone ([`Reaper::gone_soon`]) it ends nothing: the system may have given
+/// its id to another process since (another test's plugin, say).
 struct Reaper(PathBuf);
+
+impl Reaper {
+    /// Whether the process `pid` (the one in the file) ends within 10 s; once it did, nothing is
+    /// ended when dropped.
+    fn gone_soon(&self, pid: u32) -> bool {
+        let gone = gone_soon(pid);
+        if gone {
+            let _ = std::fs::remove_file(&self.0);
+        }
+        gone
+    }
+}
 
 impl Drop for Reaper {
     fn drop(&mut self) {
@@ -724,7 +738,7 @@ fn failures_say_why_and_never_show_a_secret() {
     fixture.claude(
         &json!({
             "crash": fixture.stdio("crash", &["--crash"]),
-            "slow": fixture.stdio("slow", &["--slow", "8"]),
+            "slow": fixture.stdio("slow", &["--slow", "20"]),
             "leak": leak,
             "unset": {"type": "stdio", "command": fake(), "args": ["--key", "${MCP_FAKE_UNSET_NAME}"]},
             "missing": {"type": "stdio", "command": "no-such-command-of-the-tests"},
@@ -734,7 +748,9 @@ fn failures_say_why_and_never_show_a_secret() {
         }),
         &[],
     );
-    let mut client = fixture.start(&json!({"probe_seconds": 5}), StartedFor::Window, NEW);
+    // 12 s: a pretend server that crashes at its first request must have started by then, also
+    // with every test starting its own at once.
+    let mut client = fixture.start(&json!({"probe_seconds": 12}), StartedFor::Window, NEW);
     let why = |client: &mut Client, id: &str| {
         let (fields, _) = details(client, id);
         fields["State"][0].clone()
@@ -764,7 +780,7 @@ fn failures_say_why_and_never_show_a_secret() {
         "failed: It ended: fake-docs: cannot open the index: no such file"
     );
     assert_eq!(probe(&mut client, "slow"), "failed");
-    assert_eq!(why(&mut client, "slow"), "failed: No answer in 5 s");
+    assert_eq!(why(&mut client, "slow"), "failed: No answer in 12 s");
     assert_eq!(probe(&mut client, "leak"), "failed");
     assert_eq!(
         why(&mut client, "leak"),
@@ -807,7 +823,7 @@ fn probe_all_skips_what_may_not_run_and_leaves_no_process() {
     machine(&fixture);
     // A server that starts a child of its own: ended with it.
     let pid_file = fixture.path("logs").join("child.pid");
-    let _reaper = Reaper(pid_file.clone());
+    let reaper = Reaper(pid_file.clone());
     let mut claude: Value = serde_json::from_str(
         &std::fs::read_to_string(fixture.home().join(".claude.json")).expect("read"),
     )
@@ -836,7 +852,10 @@ fn probe_all_skips_what_may_not_run_and_leaves_no_process() {
         "turned off: never started"
     );
     let pid = pid_in(&pid_file);
-    assert!(gone_soon(pid), "the server's child {pid} was left running");
+    assert!(
+        reaper.gone_soon(pid),
+        "the server's child {pid} was left running"
+    );
     // Asked of one that may not run: why, and nothing started.
     let refused = act(&mut client, "probe", Some("stranger · project")).expect_err("not approved");
     assert!(
@@ -858,7 +877,7 @@ fn probe_all_skips_what_may_not_run_and_leaves_no_process() {
 fn a_probe_cut_short_by_the_end_leaves_no_process() {
     let fixture = Fixture::new();
     let pid_file = fixture.path("logs").join("child.pid");
-    let _reaper = Reaper(pid_file.clone());
+    let reaper = Reaper(pid_file.clone());
     fixture.claude(
         &json!({"slow": fixture.stdio("slow", &["--slow", "40", "--child", &pid_file.to_string_lossy()])}),
         &[],
@@ -871,7 +890,10 @@ fn a_probe_cut_short_by_the_end_leaves_no_process() {
     let pid = pid_in(&pid_file);
     assert!(alive(pid));
     client.shutdown();
-    assert!(gone_soon(pid), "the server's child {pid} was left running");
+    assert!(
+        reaper.gone_soon(pid),
+        "the server's child {pid} was left running"
+    );
 }
 
 #[test]
@@ -966,11 +988,11 @@ fn agents_read_the_servers_and_their_tools_and_never_start_one() {
     let (error, text) = tool(&mut agents, "tools", json!({"server": "docs"}));
     assert!(error);
     assert!(text.contains("has never answered a probe"), "{text}");
-    // Asked to probe, or to change the person's list, it refuses: it only reads.
-    for action in ["probe", "probe_all"] {
+    // Asked to probe, open calls, or change the person's list, it refuses.
+    for action in ["probe", "probe_all", "calls"] {
         let refused = act(&mut agents, action, Some("docs")).expect_err("only reads");
         assert!(
-            reason(&refused).starts_with("A run for agents only reads"),
+            reason(&refused).starts_with("A run for agents never probes or changes your list"),
             "{refused:#}"
         );
     }
@@ -979,7 +1001,7 @@ fn agents_read_the_servers_and_their_tools_and_never_start_one() {
             view: "added".into(),
         })
         .expect_err("only reads");
-    assert!(reason(&refused).starts_with("A run for agents only reads"));
+    assert!(reason(&refused).starts_with("A run for agents never probes or changes your list"));
     assert!(
         fixture.log("docs").is_empty(),
         "a run for agents starts nothing"
@@ -1196,4 +1218,414 @@ fn the_window_speaks_chinese() {
     let (_, text) = details(&mut client, "docs");
     assert!(text.starts_with("还没探测过"), "{text}");
     client.shutdown();
+}
+
+/// The servers of the call tests: `docs` (stdio, legacy, a key in its environment), `web`
+/// (HTTP, modern), `old_web` (HTTP, legacy); each with the tools for calls.
+fn callable_machine(fixture: &Fixture, web: &Web, old_web: &Web) {
+    let mut docs = fixture.stdio("docs", &["--era", "legacy", "--callables"]);
+    docs["env"] = json!({"FAKE_KEY": SECRET});
+    fixture.claude(
+        &json!({
+            "docs": docs,
+            "web": {"type": "http", "url": web.url()},
+            "old_web": {"type": "http", "url": old_web.url()}
+        }),
+        &[],
+    );
+}
+
+fn agents(fixture: &Fixture) -> Client {
+    fixture.start(&json!({}), StartedFor::Tools, NEW)
+}
+
+fn calls_in(fixture: &Fixture, name: &str) -> usize {
+    fixture
+        .log(name)
+        .iter()
+        .filter(|line| *line == "tools/call")
+        .count()
+}
+
+#[test]
+fn calls_go_only_to_servers_the_person_opened_and_give_what_came_back() {
+    let fixture = Fixture::new();
+    let web = fixture.web("web", &["--era", "modern", "--callables"]);
+    let old_web = fixture.web("old_web", &["--era", "legacy", "--callables"]);
+    callable_machine(&fixture, &web, &old_web);
+    let mut window = fixture.window();
+    for id in ["docs", "web", "old_web"] {
+        assert_eq!(probe(&mut window, id), "ready", "{id}");
+    }
+    let call = |agents: &mut Client, server: &str, name: &str, arguments: Value| {
+        tool(
+            agents,
+            "call",
+            json!({"server": server, "tool": name, "arguments": arguments}),
+        )
+    };
+
+    // Closed until the person opens it: nothing is started.
+    let mut run = agents(&fixture);
+    let (error, text) = call(&mut run, "docs", "search", json!({"q": "pages"}));
+    assert!(
+        error && text.contains("not open to agents' calls"),
+        "{text}"
+    );
+    assert_eq!(calls_in(&fixture, "docs"), 0);
+    run.shutdown();
+
+    // The person opens it: the table and details say so, and the agents see it.
+    let note = act(&mut window, "calls", Some("docs")).expect("opened");
+    assert!(note.starts_with("docs: agents may call"), "{note}");
+    assert_eq!(cell(&row_of(&mut window, "docs"), "calls"), "on");
+    assert_eq!(cell(&row_of(&mut window, "web"), "calls"), "");
+    assert_eq!(details(&mut window, "docs").0["Calls"], ["on"]);
+    act(&mut window, "calls", Some("web")).expect("opened");
+    act(&mut window, "calls", Some("old_web")).expect("opened");
+
+    let mut run = agents(&fixture);
+    let (_, listed) = tool(&mut run, "servers", json!({}));
+    let listed: Value = serde_json::from_str(&listed).expect("JSON");
+    let open: BTreeMap<String, bool> = listed["servers"]
+        .as_array()
+        .expect("servers")
+        .iter()
+        .map(|server| {
+            (
+                server["id"].as_str().expect("id").to_owned(),
+                server["calls"] == true,
+            )
+        })
+        .collect();
+    assert_eq!(open.values().filter(|open| **open).count(), 3, "{open:?}");
+    let (_, tools) = tool(&mut run, "tools", json!({"server": "docs"}));
+    assert!(tools.contains("\"callable\": true"), "{tools}");
+
+    // A tool the server marks read-only: called, its words given, its structured content once.
+    let (error, text) = call(&mut run, "docs", "search", json!({"q": "pages"}));
+    assert!(!error, "{text}");
+    assert!(
+        text.starts_with("Called search of docs\nfound pages"),
+        "{text}"
+    );
+    assert_eq!(text.matches("\"hits\"").count(), 1, "given once: {text}");
+    assert_eq!(calls_in(&fixture, "docs"), 1);
+
+    // Other content named; an embedded text given.
+    let (error, text) = call(&mut run, "docs", "pictured", json!({}));
+    assert!(!error, "{text}");
+    assert!(
+        text.contains("[image, image/png, 8 bytes]")
+            && text.contains("[link: fake://page/7, page 7]")
+            && text.contains("page eight"),
+        "{text}"
+    );
+
+    // A tool with no hints may destroy: this UnifyTerm asks nobody, so nothing is called.
+    let before = calls_in(&fixture, "docs");
+    let (error, text) = call(&mut run, "docs", "fetch", json!({"id": "7"}));
+    assert!(
+        error && text.contains("cannot show the person a question"),
+        "{text}"
+    );
+    assert_eq!(calls_in(&fixture, "docs"), before, "not called");
+
+    // The server's error, its key taken out.
+    let (error, text) = call(&mut run, "docs", "fails", json!({}));
+    assert!(error, "{text}");
+    assert!(
+        text.starts_with("fails of docs answered with an error"),
+        "{text}"
+    );
+    assert!(
+        text.contains("the key … was refused") && !text.contains(SECRET),
+        "{text}"
+    );
+
+    // Input the plugin does not give; a tool not found; arguments that are not an object.
+    let (error, text) = call(&mut run, "docs", "needs_input", json!({}));
+    assert!(error && text.contains("input_required"), "{text}");
+    let (error, text) = call(&mut run, "docs", "nothing", json!({}));
+    assert!(error && text.contains("nothing"), "{text}");
+    let (error, text) = tool(
+        &mut run,
+        "call",
+        json!({"server": "docs", "tool": "search", "arguments": [1]}),
+    );
+    assert!(error && text.starts_with("arguments:"), "{text}");
+    run.shutdown();
+
+    // The window's run calls nothing.
+    let (error, text) = call(&mut window, "docs", "search", json!({"q": "x"}));
+    assert!(error && text.contains("from agents only"), "{text}");
+
+    window.shutdown();
+}
+
+#[test]
+fn a_call_with_no_answer_in_time_is_cancelled_and_leaves_no_process() {
+    let fixture = Fixture::new();
+    let pid_file = fixture.path("logs").join("child.pid");
+    let reaper = Reaper(pid_file.clone());
+    let docs = fixture.stdio(
+        "docs",
+        &[
+            "--era",
+            "modern",
+            "--callables",
+            "--call-slow",
+            "30",
+            "--child",
+            &pid_file.to_string_lossy(),
+        ],
+    );
+    fixture.claude(&json!({"docs": docs}), &[]);
+    let mut window = fixture.window();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    let _ = std::fs::remove_file(&pid_file);
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    let mut run = agents(&fixture);
+    let started = Instant::now();
+    // This UnifyTerm waits 10 s for a tool: the plugin ends the request at 6, and the server
+    // after it, in time.
+    let (error, text) = tool(
+        &mut run,
+        "call",
+        json!({"server": "docs", "tool": "slow_job"}),
+    );
+    let took = started.elapsed();
+    assert!(error, "{text}");
+    assert!(
+        text.contains("No answer from docs in 6 s; it may have been done"),
+        "{text}"
+    );
+    assert!(
+        took < Duration::from_secs(10),
+        "within UnifyTerm's wait: {took:?}"
+    );
+    let child = pid_in(&pid_file);
+    assert!(reaper.gone_soon(child), "the server's child is gone");
+    let until = Instant::now() + Duration::from_secs(5);
+    while !fixture
+        .log("docs")
+        .iter()
+        .any(|line| line == "notifications/cancelled")
+    {
+        assert!(
+            Instant::now() < until,
+            "no cancel: {:?}",
+            fixture.log("docs")
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    run.shutdown();
+    window.shutdown();
+}
+
+/// A run for agents spoken to line by line, as `ut mcp` speaks to it, answering the plugin's
+/// `person/confirm` with `answer` and keeping each question asked.
+fn call_answering(fixture: &Fixture, answer: &str, arguments: &Value) -> (Value, Vec<String>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    // What it says on its errors is kept, and shown should it end.
+    let errors = fixture.path("logs").join("plugin-errors.log");
+    let mut child = Command::new(plugin())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(std::fs::File::create(&errors).expect("a file"))
+        .spawn()
+        .expect("the plugin");
+    let mut input = child.stdin.take().expect("its input");
+    let mut output = BufReader::new(child.stdout.take().expect("its output"));
+    let params = InitializeParams {
+        protocol: unifyterm_plugin::PROTOCOL,
+        host: HostInfo {
+            name: "UnifyTerm".into(),
+            version: NEW.into(),
+            os: std::env::consts::OS.into(),
+        },
+        data_dir: fixture.path("data"),
+        settings: json!({"home": fixture.home().to_string_lossy(),
+                         "app_data": fixture.path("appdata").to_string_lossy()}),
+        proxy: None,
+        locale: "en".into(),
+        started_for: StartedFor::Tools,
+    };
+    let mut send = |message: Value| {
+        writeln!(input, "{message}").expect("sent");
+        input.flush().expect("flushed");
+    };
+    send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params}));
+    send(json!({"jsonrpc": "2.0", "id": 2, "method": "tool/call",
+                "params": {"name": "call", "arguments": arguments}}));
+    let mut asked = Vec::new();
+    let done = loop {
+        let mut line = String::new();
+        if output.read_line(&mut line).expect("read") == 0 {
+            let status = child.wait();
+            panic!(
+                "the plugin ended ({status:?}): {}",
+                std::fs::read_to_string(&errors).unwrap_or_default()
+            );
+        }
+        let message: Value = serde_json::from_str(&line).expect("JSON");
+        if message["method"] == "person/confirm" {
+            asked.push(
+                message["params"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+            send(json!({"jsonrpc": "2.0", "id": message["id"], "result": {"answer": answer}}));
+        } else if message["id"] == 2 {
+            break message["result"].clone();
+        }
+    };
+    send(json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}));
+    let _ = child.wait();
+    (done, asked)
+}
+
+#[test]
+fn the_person_is_asked_before_a_tool_that_may_destroy() {
+    let fixture = Fixture::new();
+    fixture.claude(
+        &json!({"docs": fixture.stdio("docs", &["--era", "legacy", "--callables"])}),
+        &[],
+    );
+    let mut window = fixture.window();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    let arguments = json!({"server": "docs", "tool": "delete_page", "arguments": {"id": "page-7"}});
+
+    let (done, asked) = call_answering(&fixture, "no", &arguments);
+    assert_eq!(done["isError"], true);
+    assert!(done.to_string().contains("said no"), "{done}");
+    assert_eq!(calls_in(&fixture, "docs"), 0, "not called");
+    assert_eq!(asked.len(), 1);
+    let question = &asked[0];
+    assert!(
+        question.contains("delete_page")
+            && question.contains("docs")
+            && question.contains("may change or delete things")
+            && question.contains("page-7"),
+        "{question}"
+    );
+
+    let (done, asked) = call_answering(&fixture, "yes", &arguments);
+    assert_eq!(done["isError"], false, "{done}");
+    assert!(done.to_string().contains("deleted"), "{done}");
+    assert_eq!(calls_in(&fixture, "docs"), 1, "called once");
+    assert_eq!(asked.len(), 1);
+
+    // A tool the server marks read-only asks nothing.
+    let (done, asked) = call_answering(
+        &fixture,
+        "no",
+        &json!({"server": "docs", "tool": "search", "arguments": {"q": "x"}}),
+    );
+    assert_eq!(done["isError"], false, "{done}");
+    assert!(asked.is_empty(), "{asked:?}");
+    window.shutdown();
+}
+
+#[test]
+fn calls_over_http_carry_the_headers_and_end_the_session() {
+    let fixture = Fixture::new();
+    let web = fixture.web("web", &["--era", "modern", "--callables"]);
+    let old_web = fixture.web("old_web", &["--era", "legacy", "--callables"]);
+    callable_machine(&fixture, &web, &old_web);
+    let mut window = fixture.window();
+    for id in ["web", "old_web"] {
+        assert_eq!(probe(&mut window, id), "ready", "{id}");
+        act(&mut window, "calls", Some(id)).expect("opened");
+    }
+    let call = |agents: &mut Client, server: &str, name: &str, arguments: Value| {
+        tool(
+            agents,
+            "call",
+            json!({"server": server, "tool": name, "arguments": arguments}),
+        )
+    };
+    let mut run = agents(&fixture);
+    // Over HTTP, modern: the headers the specification asks for, a value not ASCII encoded.
+    let (error, text) = call(
+        &mut run,
+        "web",
+        "tagged",
+        json!({"region": "Zürich", "count": 3, "note": "x"}),
+    );
+    assert!(!error, "{text}");
+    assert!(text.contains("tagged"), "{text}");
+    let (error, text) = call(&mut run, "web", "search", json!({"q": "web"}));
+    assert!(!error && text.contains("found web"), "{text}");
+    assert!(
+        !fixture
+            .log("web")
+            .iter()
+            .any(|line| line.starts_with("refused")),
+        "no header refused: {:?}",
+        fixture.log("web")
+    );
+    // Over HTTP, legacy: a session, ended after.
+    let deletes = fixture
+        .log("old_web")
+        .iter()
+        .filter(|line| *line == "DELETE")
+        .count();
+    let (error, text) = call(&mut run, "old_web", "search", json!({"q": "old"}));
+    assert!(!error && text.contains("found old"), "{text}");
+    let after = fixture
+        .log("old_web")
+        .iter()
+        .filter(|line| *line == "DELETE")
+        .count();
+    assert_eq!(after, deletes + 1, "the session ended");
+    run.shutdown();
+    window.shutdown();
+}
+
+#[test]
+fn a_changed_server_is_closed_to_calls_until_the_person_opens_it_again() {
+    let fixture = Fixture::new();
+    let docs = |extra: &[&str]| {
+        let mut args = vec!["--era", "legacy", "--callables"];
+        args.extend_from_slice(extra);
+        fixture.stdio("docs", &args)
+    };
+    fixture.claude(&json!({"docs": docs(&[])}), &[]);
+    let mut window = fixture.window();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    let search = json!({"server": "docs", "tool": "search", "arguments": {"q": "pages"}});
+    let mut run = agents(&fixture);
+    assert!(!tool(&mut run, "call", search.clone()).0, "open: called");
+    run.shutdown();
+
+    fixture.claude(&json!({"docs": docs(&["--tools", "4"])}), &[]);
+    let mut run = agents(&fixture);
+    let (error, text) = tool(&mut run, "call", search.clone());
+    assert!(
+        error && text.contains("not open to agents' calls"),
+        "{text}"
+    );
+    run.shutdown();
+    assert_eq!(cell(&row_of(&mut window, "docs"), "calls"), "");
+    let note = act(&mut window, "calls", Some("docs")).expect("opened again");
+    assert!(note.contains("may call"), "{note}");
+    // Open, but its tools may differ from the last probe's: probed first.
+    let mut run = agents(&fixture);
+    let (error, text) = tool(&mut run, "call", search.clone());
+    assert!(error && text.contains("not been probed since"), "{text}");
+    run.shutdown();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    let mut run = agents(&fixture);
+    assert!(!tool(&mut run, "call", search.clone()).0, "probed: called");
+    run.shutdown();
+    let note = act(&mut window, "calls", Some("docs")).expect("closed");
+    assert!(note.contains("no longer"), "{note}");
+    let mut run = agents(&fixture);
+    assert!(tool(&mut run, "call", search).0, "closed: refused");
+    run.shutdown();
+    window.shutdown();
 }

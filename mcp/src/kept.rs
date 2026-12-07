@@ -41,6 +41,44 @@ pub struct Probe {
 
 pub type Probes = BTreeMap<String, Probe>;
 
+/// A server the person opened to agents' calls (`calls.json`, by server id): the configuration
+/// and sources it was then. A changed configuration is closed again: what the person allowed was
+/// that command or address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Open {
+    /// When, in milliseconds.
+    pub at: i64,
+    pub fingerprint: String,
+    pub sources: BTreeSet<String>,
+}
+
+pub type Calls = BTreeMap<String, Open>;
+
+/// Whether agents may call `server`: opened as it is now, and not another server's id.
+pub fn open(calls: &Calls, server: &Server) -> bool {
+    calls.get(&server.id).is_some_and(|open| {
+        open.fingerprint == server.fingerprint() && !open.sources.is_disjoint(&server.sources())
+    })
+}
+
+/// Opens `server` to calls, or closes it when it is open: whether it is open now.
+pub fn toggle(calls: &mut Calls, server: &Server, at: i64) -> bool {
+    if open(calls, server) {
+        calls.remove(&server.id);
+        false
+    } else {
+        calls.insert(
+            server.id.clone(),
+            Open {
+                at,
+                fingerprint: server.fingerprint(),
+                sources: server.sources(),
+            },
+        );
+        true
+    }
+}
+
 /// The kept probe of `server`: the one under its id, if it was of a server found at one of the
 /// same sources (else that id was another server's).
 pub fn of<'a>(probes: &'a Probes, server: &Server) -> Option<&'a Probe> {
@@ -168,6 +206,29 @@ mod tests {
         assert_eq!(of(&probes, &other), None);
         keep(&mut probes, &other, 2, Outcome::SignIn, None);
         assert_eq!(probes["docs"].good, None, "nothing of the other server's");
+    }
+
+    #[test]
+    fn a_server_opened_to_calls_is_closed_again_when_it_changes_or_its_id_passes() {
+        let mut calls = Calls::new();
+        let docs = server("docs", "mcpServers.docs", "docs-1");
+        assert!(!open(&calls, &docs), "closed until the person opens it");
+        assert!(toggle(&mut calls, &docs, 1), "opened");
+        assert!(open(&calls, &docs));
+        let changed = server("docs", "mcpServers.docs", "docs-2");
+        assert!(!open(&calls, &changed), "another command: closed");
+        let other = server("docs", "projects.shop.mcpServers.docs", "docs-1");
+        assert!(!open(&calls, &other), "another server with the id: closed");
+        assert!(!toggle(&mut calls, &docs, 2), "closed again");
+        assert!(calls.is_empty());
+        let text = serde_json::to_string(&{
+            let mut calls = Calls::new();
+            toggle(&mut calls, &docs, 3);
+            calls
+        })
+        .expect("JSON");
+        let back: Calls = serde_json::from_str(&text).expect("read back");
+        assert!(open(&back, &docs), "kept and read back");
     }
 
     #[test]

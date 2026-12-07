@@ -9,7 +9,11 @@
 //! its errors and ends. `--child <pid file>`: starts a child that never ends, its id in the file.
 //! `--log <file>`: a line for each method it is asked. `--token T` (HTTP): 401 without
 //! `Authorization: Bearer T`. `--sign-in` (HTTP): 401 always. `--events` (HTTP): answers as an
-//! event stream. An HTTP server ends when its port file is gone.
+//! event stream. An HTTP server ends when its port file is gone. `--callables`: five tools more
+//! for calls (`slow_job`, `tagged` with `x-mcp-header`s, `needs_input`, `fails`, `pictured`);
+//! `tools/call` answers every tool. `--call-slow S`: `slow_job` answers after S seconds (stdio:
+//! in a thread, so a cancel is read and logged at once). `fails` says the environment's
+//! `FAKE_KEY` in its error.
 
 // A test's pretend: its options as flags, its process left to the test to end.
 #![allow(
@@ -51,6 +55,8 @@ struct Options {
     /// MiB of lines that are not JSON written before each answer, and as one line without end to
     /// the errors at the start.
     flood: usize,
+    callables: bool,
+    call_slow: u64,
 }
 
 fn options() -> Options {
@@ -82,6 +88,8 @@ fn options() -> Options {
             "--sign-in" => options.sign_in = true,
             "--events" => options.events = true,
             "--flood" => options.flood = value().parse().expect("MiB"),
+            "--callables" => options.callables = true,
+            "--call-slow" => options.call_slow = value().parse().expect("seconds"),
             // `--sleep`: the child's part, never ends.
             "--sleep" => loop {
                 std::thread::sleep(Duration::from_secs(60));
@@ -116,6 +124,57 @@ fn tool(n: usize) -> Value {
                     "inputSchema": {"type": "object"}, "annotations": {"destructiveHint": true}})
         }
         n => json!({"name": format!("tool_{n}"), "inputSchema": {"type": "object"}}),
+    }
+}
+
+/// The tools `--callables` adds.
+fn callables() -> Vec<Value> {
+    vec![
+        json!({"name": "slow_job", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}),
+        json!({"name": "tagged", "inputSchema": {"type": "object", "properties": {
+                   "region": {"type": "string", "x-mcp-header": "Region"},
+                   "count": {"type": "integer", "x-mcp-header": "Count"},
+                   "note": {"type": "string"}}},
+               "annotations": {"readOnlyHint": true}}),
+        json!({"name": "needs_input", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}),
+        json!({"name": "fails", "inputSchema": {"type": "object"}, "annotations": {"destructiveHint": false}}),
+        json!({"name": "pictured", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}),
+    ]
+}
+
+/// The result of calling `name` with `arguments`.
+fn called(name: &str, arguments: &Value) -> Value {
+    let text = |text: String| json!({"type": "text", "text": text});
+    match name {
+        "search" => {
+            let q = arguments
+                .get("q")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let hits = json!({"hits": [q]});
+            json!({"resultType": "complete", "content": [text(format!("found {q}")), text(hits.to_string())],
+                   "structuredContent": hits})
+        }
+        "fetch" => {
+            json!({"content": [text(format!("page {}", arguments.get("id").and_then(Value::as_str).unwrap_or("?")))],
+                          "structuredContent": {"words": 2}})
+        }
+        "delete_page" => json!({"content": [text("deleted".into())]}),
+        "slow_job" => json!({"content": [text("slow job done".into())]}),
+        "tagged" => json!({"content": [text(format!("tagged {arguments}"))]}),
+        "needs_input" => {
+            json!({"resultType": "input_required", "inputRequests": {"q": {"method": "elicitation/create"}}})
+        }
+        "fails" => json!({"isError": true, "content": [text(format!(
+            "fake-docs: the key {} was refused",
+            std::env::var("FAKE_KEY").unwrap_or_default()
+        ))]}),
+        "pictured" => json!({"content": [
+            {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
+            {"type": "resource_link", "uri": "fake://page/7", "name": "page 7"},
+            {"type": "resource", "resource": {"uri": "fake://page/8", "mimeType": "text/plain", "text": "page eight"}}
+        ]}),
+        other => json!({"content": [text(format!("called {other}"))]}),
     }
 }
 
@@ -200,14 +259,37 @@ impl Server {
                     .and_then(|cursor| cursor.strip_prefix("p"))
                     .and_then(|n| n.parse().ok())
                     .unwrap_or(0);
-                let page = self.options.page.unwrap_or(self.options.tools.max(1));
-                let end = (start + page).min(self.options.tools);
-                let tools: Vec<Value> = (start..end).map(tool).collect();
+                let mut every: Vec<Value> = (0..self.options.tools).map(tool).collect();
+                if self.options.callables {
+                    every.extend(callables());
+                }
+                let page = self.options.page.unwrap_or(every.len().max(1));
+                let end = (start + page).min(every.len());
+                let tools: Vec<Value> = every[start.min(end)..end].to_vec();
                 let mut answer = json!({"tools": tools});
-                if end < self.options.tools {
+                if end < every.len() {
                     answer["nextCursor"] = json!(format!("p{end}"));
                 }
                 result(answer)
+            }
+            "tools/call" => {
+                let allowed = (self.options.modern && modern_request)
+                    || (self.options.legacy && self.initialized);
+                if !allowed {
+                    return error(
+                        -32602,
+                        "_meta io.modelcontextprotocol/protocolVersion is required",
+                    );
+                }
+                let name = params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
+                if name == "slow_job" && self.options.call_slow > 0 {
+                    std::thread::sleep(Duration::from_secs(self.options.call_slow));
+                }
+                result(called(name, &arguments))
             }
             "ping" => result(json!({})),
             _ if self.options.silent_unknown => None,
@@ -222,7 +304,7 @@ fn stdio(options: Options) {
         initialized: false,
     };
     let stdin = std::io::stdin();
-    let mut out = std::io::stdout();
+    let out = Arc::new(std::sync::Mutex::new(std::io::stdout()));
     let junk = "x".repeat(1024 * 1024);
     if server.options.flood > 0 {
         let mut errors = std::io::stderr();
@@ -239,7 +321,27 @@ fn stdio(options: Options) {
             eprintln!("fake-docs: cannot open the index: no such file");
             std::process::exit(3);
         }
+        let slow_call = message.get("method").and_then(Value::as_str) == Some("tools/call")
+            && message.pointer("/params/name").and_then(Value::as_str) == Some("slow_job")
+            && server.options.call_slow > 0;
+        if slow_call {
+            // Answered in a thread: the next lines (a cancel) are read meanwhile.
+            let mut alone = Server {
+                options: server.options.clone(),
+                initialized: server.initialized,
+            };
+            let out = Arc::clone(&out);
+            std::thread::spawn(move || {
+                if let Some(answer) = alone.answer(&message) {
+                    let mut out = out.lock().expect("lock");
+                    let _ = writeln!(out, "{answer}");
+                    let _ = out.flush();
+                }
+            });
+            continue;
+        }
         if let Some(answer) = server.answer(&message) {
+            let mut out = out.lock().expect("lock");
             // A line that is not JSON first: some servers print to their output.
             writeln!(out, "fake-docs ready").expect("written");
             for _ in 0..server.options.flood {
@@ -371,9 +473,23 @@ fn http(options: Options, port_file: PathBuf) {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
-            // The modern era names the method in a header; one that does not match is refused.
-            if options.modern && header("mcp-method").is_some_and(|named| named != rpc_method) {
-                let refusal = json!({"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32020, "message": "Mcp-Method does not match"}});
+            // The modern era names the method in a header, and a call its tool and the arguments
+            // marked x-mcp-header; one that does not match is refused.
+            let mismatch = if options.modern
+                && header("mcp-method").is_some_and(|named| named != rpc_method)
+            {
+                Some("Mcp-Method does not match".to_owned())
+            } else if options.modern
+                && rpc_method == "tools/call"
+                && header("mcp-protocol-version").as_deref() == Some(MODERN)
+            {
+                call_headers_wrong(&message, &header)
+            } else {
+                None
+            };
+            if let Some(why) = mismatch {
+                log(&options, &format!("refused: {why}"));
+                let refusal = json!({"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32020, "message": why}});
                 respond(
                     &mut stream,
                     "400 Bad Request",
@@ -436,6 +552,60 @@ fn http(options: Options, port_file: PathBuf) {
             return;
         }
     }
+}
+
+/// Decodes a header value as 2026-07-28 encodes it (`=?base64?…?=`).
+fn decoded(value: &str) -> String {
+    let Some(inner) = value
+        .strip_prefix("=?base64?")
+        .and_then(|rest| rest.strip_suffix("?="))
+    else {
+        return value.to_owned();
+    };
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bits = 0u32;
+    let mut count = 0;
+    let mut bytes = Vec::new();
+    for c in inner.chars().filter(|c| *c != '=') {
+        let Some(n) = alphabet.find(c) else {
+            return value.to_owned();
+        };
+        bits = bits << 6 | u32::try_from(n).expect("small");
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push(u8::try_from(bits >> count & 0xff).expect("a byte"));
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Why a modern call's headers do not match its body: `Mcp-Name`, and `tagged`'s two.
+fn call_headers_wrong(message: &Value, header: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let name = message
+        .pointer("/params/name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if header("mcp-name").map(|value| decoded(&value)).as_deref() != Some(name) {
+        return Some(format!("Mcp-Name does not match {name}"));
+    }
+    if name == "tagged" {
+        let arguments = message
+            .pointer("/params/arguments")
+            .cloned()
+            .unwrap_or(json!({}));
+        for (key, header_name) in [("region", "mcp-param-region"), ("count", "mcp-param-count")] {
+            let want = match arguments.get(key) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => Some(text.clone()),
+                Some(other) => Some(other.to_string()),
+            };
+            if header(header_name).map(|value| decoded(&value)) != want {
+                return Some(format!("{header_name} does not match"));
+            }
+        }
+    }
+    None
 }
 
 fn main() {

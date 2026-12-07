@@ -1,6 +1,7 @@
 # mcp: a design for the MCP servers plugin
 
 Status: decided by the user on 2026-12-07 (the three choices in section 2); 0.1.0 built to it.
+0.2.0 (section 9) decided the same day; it waits on three changes asked of UnifyTerm (9.5).
 Where the build changed the first draft, this page says so ("Changed in the build").
 
 In one line: the plugin **finds** the MCP servers of this machine's agents and the ones the person
@@ -184,17 +185,107 @@ answer as other people's words; the descriptions are exactly that.
 
 No `"agents": "read"` on the table: the two tools give more (the schemas) and the same rows.
 
-## 9. 0.2.0: calling (not built in 0.1.0)
+## 9. 0.2.0: calling
 
-- `mcp_call {server, tool, arguments}`: `sends: true`, so UnifyTerm lists it only when the person
-  sets `agents = "send"` for the plugin; then the plugin itself refuses servers the person has not
-  turned on (a key in the window).
-- A tool with `destructiveHint` asks the person each time (how is settled with UnifyTerm then).
-- **Open:** UnifyTerm waits 10 s for any call (`CALL_WAIT`, `crates/plugin/src/client.rs`) and
-  restarts the plugin when it does not answer. Many MCP tools take longer. Ask UnifyTerm for a
-  longer wait a tool declares, before 0.2.0.
-- **Risk:** one `mcp_call` reaches every turned-on server. The person's switch per server is the
-  only line between them.
+Decided by the user on 2026-12-07 (three choices, each the recommended one): the person is asked
+in the agent's own window (MCP elicitation); `mcp_call` is a tool that sends; a tool may declare a
+wait of up to 5 minutes.
+
+### 9.1 Three gates, all needed
+
+A call goes through only when all three say yes. Each belongs to someone else.
+
+| Gate | Who sets it | Where | Default |
+|---|---|---|---|
+| The plugin may send | the person | `[plugins.mcp] agents = "send"` (UnifyTerm lists `mcp_call` only then; at most `agents_most` calls an hour, 20 by default) | off |
+| This server may be called | the person | the window: `c` on a row turns calling on or off; kept in the plugin's folder (`calls.json`, by server sources, as probes are kept) | off for every server |
+| This call, when the tool may destroy | the person, each time | a question in the agent's window (9.3) | asked |
+
+A server that changes after it was turned on (its configuration's fingerprint, section 5) is off
+again until the person turns it on again: what the person allowed was that command or address.
+
+### 9.2 `mcp_call {server, tool, arguments}`
+
+- `server` as `mcp_servers` gives it (id or name); `tool` one of the tools the last probe kept;
+  `arguments` an object, passed as it is. The plugin does not check them against the schema: the
+  server does, and says what is wrong.
+- Refused, with why, when: the server is not turned on; it was never probed, or its configuration
+  changed since (probe again: the tools may differ); the tool is not in the last probe; it is a
+  kind not probed (`sse`, `ws`); the run is the window's (agents only call).
+- A call connects as a probe does (same start of the command, same environment and headers), in
+  the era the last probe found, sends `tools/call`, and disconnects. No server is kept running
+  between calls in 0.2.0. A server that changed era since answers with an error; probe again.
+- The 2026-07-28 era as its specification says: `_meta` with the protocol version and the
+  client's capabilities (none) on the request; over HTTP the headers `MCP-Protocol-Version`,
+  `Mcp-Method: tools/call`, `Mcp-Name: <tool>`, and `Mcp-Param-<name>` for each argument whose
+  schema property carries `x-mcp-header` (a string as it is, an integer in decimal, true or
+  false; left out when the argument is missing or null). A value that is not plain ASCII, has
+  space at an end, or looks like the sentinel goes as `=?base64?<standard Base64 of UTF-8>?=`. A
+  tool whose `x-mcp-header` breaks the rules (empty, not a token, twice, on a `number`, not
+  reached through `properties`) is not called over HTTP, as the specification says of listing
+  it; a tool whose schema was too big to keep is not called over HTTP either (its headers
+  cannot be known).
+- A result with `resultType: "input_required"` (the server asks the client for more) is not
+  followed in 0.2.0: the answer says the tool wants input this plugin does not give.
+- The answer: the server's `content` (text kept; other kinds named, not passed: an image as
+  "[image, image/png, 41 KiB]"), its `structuredContent` as JSON text when given, and `isError` as
+  the server set it. Within the plugin's line (8 MiB at UnifyTerm): cut at 4 MiB with a note.
+  Every key the configuration holds is taken out of the answer, as from a reason.
+- Requests the server makes during the call (sampling, its own elicitation, roots) are answered
+  "not supported" in 0.2.0 (over HTTP in the legacy era they are not answered: the plugin offers
+  no capability, so a server keeping to the specification asks none).
+- One run for agents does one request at a time (the kit's loop): a long call holds that run's
+  next request. UnifyTerm's client waits for each call too, so little is lost.
+
+### 9.3 Asking the person
+
+A tool may destroy unless its server says otherwise: MCP's `destructiveHint` is true by default
+when `readOnlyHint` is false. So the plugin asks for every tool with no hints, every tool marked
+destructive, and never for a tool marked `readOnlyHint: true` or `destructiveHint: false`. The
+hints are the server's word; the person turned that server on.
+
+Asking is UnifyTerm's (asked for, 9.5): the plugin asks the host `person/confirm {message}`;
+`ut mcp` passes it to the agent's client as MCP `elicitation/create`; the client shows it. The
+message says: the server, the tool, its title, "the server says it may change or delete things",
+and the arguments (cut at 2,000 characters). Accept is yes; decline, cancel or no answer in 2
+minutes is no. A client that did not declare elicitation gets no question: the call is refused,
+"your agent cannot show a question; turn the tool's server off, or call it from an agent that
+can". The window run never asks (agents only call).
+
+### 9.4 Time
+
+- A tool declares how long it may take (9.5); `mcp_call` declares 300 s.
+- The plugin's own deadline for the request is the declared wait less 15 s; with a UnifyTerm that
+  reads no `waitSeconds`, 6 s (its wait is 10; ending the server takes up to 3 s after the
+  request, and answering a moment). Changed in the build: 8 s first, and under load the end of
+  the server took the answer past UnifyTerm's 10 s. Past it the plugin sends `notifications/cancelled
+  {requestId}` (stdio; the specification's way) or closes the request (HTTP: closing the stream
+  is the cancel there), ends the command, and answers: "no answer in N s; it may have been done:
+  look before you call it again".
+- The time the person takes to answer a question does not count (UnifyTerm stops the clock while
+  it asks, 9.5).
+
+### 9.5 Asked of UnifyTerm (sent before building)
+
+1. **A tool's wait**: `"waitSeconds": 1..300` in a manifest's tool entry; none is 10 (as now);
+   over 300 is refused by `ut plugin check`. Past it UnifyTerm acts as now (restarts the plugin)
+   and the answer says the call may have been done.
+2. **Asking the person from a tool**: plugin to host `person/confirm {message}` answered
+   `{"answer": "yes" | "no" | "cannot"}`. In `ut mcp`: `elicitation/create` to the client when it
+   declared `elicitation`, else `cannot`; the wait's clock stops while asking; a limit of 2
+   minutes. The message shown with the plugin's name first (a plugin cannot speak as UnifyTerm).
+3. **The send lock**: held while counting and writing, not while the tool runs, so one long call
+   does not hold every other agent's send (the turn waits 30 s today). The hour's most still holds.
+
+### 9.6 Risks
+
+| Risk | What stops it |
+|---|---|
+| One `mcp_call` reaches every turned-on server | the person turns servers on one by one; a changed server is off again |
+| A server lies in its hints (marks a destructive tool read-only) | the person turned that server on; the hints are shown in details, so the person sees the claim |
+| An agent sends a key in its arguments to the wrong server | not stopped; arguments are the agent's; keys the configuration holds are taken out of answers only |
+| A long call is cut and was done anyway | the answer says it may have been done |
+| An agent without elicitation | destructive calls refused; read-only ones go through |
 
 ## 10. How it is built
 

@@ -27,7 +27,7 @@ use ut_plugin_kit::text::{one_line, shortened};
 
 use crate::client::{Context, Failure, Probed};
 use crate::configs::{Agent, Folders, Found, Reach, Server, Style, Trust, Unread};
-use crate::kept::{Outcome, Probe, Probes};
+use crate::kept::{Calls, Outcome, Probe, Probes};
 use crate::words::Words;
 
 /// The table of servers.
@@ -46,6 +46,30 @@ const TOOL_LINES: usize = 3;
 /// A row's id for a file of an agent's that does not read: never a server's (a name never
 /// starts with it after `unique`, which trims).
 const UNREAD_PREFIX: &str = "\u{1}file:";
+
+/// How long the plugin waits for the person's answer: UnifyTerm gives up at 2 minutes (and
+/// answers no), so this is only for a UnifyTerm that never answers.
+const ASK_WITHIN: Duration = Duration::from_secs(130);
+/// The first UnifyTerm that reads a tool's `waitSeconds` (asked of UnifyTerm; to be confirmed
+/// by its release).
+const WAITS_FROM: (u64, u64) = (0, 29);
+/// Seconds left between the end of a call's request and UnifyTerm's end of its wait: for ending
+/// the server (up to [`ENDING`]) and answering.
+const CALL_MARGIN: u64 = 15;
+/// The longest ending a server takes once its request is over: its 2 s to end by itself (macOS,
+/// Linux), then its process group or tree ended.
+const ENDING: u64 = 3;
+/// A UnifyTerm that reads no `waitSeconds` waits this long for every tool.
+const OLD_HOST_WAIT: u64 = 10;
+
+/// The person's answer to a question from a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answered {
+    Yes,
+    No,
+    /// Nobody could be asked.
+    Cannot,
+}
 
 /// A server the person added: its name and the secrets UnifyTerm keeps its address and token in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +101,8 @@ pub struct Plugin {
     probes: Mutex<Probes>,
     probing: Mutex<BTreeSet<String>>,
     added: Mutex<Vec<Added>>,
+    /// The servers the person opened to agents' calls.
+    calls: Mutex<Calls>,
 }
 
 impl Plugin {
@@ -107,6 +133,10 @@ impl Plugin {
             .as_ref()
             .map(|dir| ut_plugin_kit::state::load(&dir.join("probes.json")))
             .unwrap_or_default();
+        let calls = folder
+            .as_ref()
+            .map(|dir| ut_plugin_kit::state::load(&dir.join("calls.json")))
+            .unwrap_or_default();
         Self {
             peer,
             words: Words::of(hello.chinese()),
@@ -117,6 +147,7 @@ impl Plugin {
             probes: Mutex::new(probes),
             probing: Mutex::new(BTreeSet::new()),
             added: Mutex::new(added),
+            calls: Mutex::new(calls),
         }
     }
 
@@ -142,6 +173,26 @@ impl Plugin {
         self.added.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn calls(&self) -> MutexGuard<'_, Calls> {
+        self.calls.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The servers open to calls as kept: in a run for agents, as the window's run last wrote
+    /// them (the person opens and closes them there).
+    pub fn kept_calls(&self) -> Calls {
+        match (&self.folder, self.hello.started_for) {
+            (Some(dir), StartedFor::Tools) => ut_plugin_kit::state::load(&dir.join("calls.json")),
+            _ => self.calls().clone(),
+        }
+    }
+
+    fn save_calls(&self, calls: &Calls) -> Result<()> {
+        match &self.folder {
+            Some(dir) => ut_plugin_kit::state::save(&dir.join("calls.json"), calls),
+            None => Ok(()),
+        }
+    }
+
     fn manifest_of(&self) -> Value {
         let words = self.words;
         let mut servers = json!({
@@ -153,6 +204,7 @@ impl Plugin {
                 {"id": "transport", "title": words.transport, "kind": "text"},
                 {"id": "agents", "title": words.used_by, "kind": "text"},
                 {"id": "tools", "title": words.tools, "kind": "number"},
+                {"id": "calls", "title": words.calls, "kind": "text"},
                 {"id": "probed", "title": words.probed, "kind": "time"}
             ]
         });
@@ -178,7 +230,8 @@ impl Plugin {
             "actions": [
                 {"id": "probe", "title": words.probe, "key": "p", "on": "item", "views": [SERVERS]},
                 {"id": "probe_all", "title": words.probe_all, "key": "P", "on": "view", "views": [SERVERS]},
-                {"id": "refresh", "title": words.refresh, "key": "R", "on": "view", "views": [SERVERS]}
+                {"id": "refresh", "title": words.refresh, "key": "R", "on": "view", "views": [SERVERS]},
+                {"id": "calls", "title": words.toggle_calls, "key": "c", "on": "item", "views": [SERVERS]}
             ],
             "tools": tools::offered()
         })
@@ -310,6 +363,7 @@ impl Plugin {
             .filter(|query| !query.is_empty());
         let (servers, unread) = self.servers();
         let probes = self.kept_probes();
+        let calls = self.kept_calls();
         let probing = self.probing().clone();
         let mut rows = Vec::new();
         for server in &servers {
@@ -348,6 +402,9 @@ impl Plugin {
             }
             if let Some(probe) = probe {
                 row["cells"]["probed"] = json!(probe.at);
+            }
+            if kept::open(&calls, server) {
+                row["cells"]["calls"] = json!(words.calls_on);
             }
             if matches!(server.trust(), Trust::Off) {
                 row["tone"] = json!("faint");
@@ -446,6 +503,15 @@ impl Plugin {
             (words.transport, server.reach().transport().to_owned()),
             (words.reached_by, server.reach().shown()),
             (words.used_by, self.agents_of(server)),
+            (
+                words.calls,
+                if kept::open(&self.kept_calls(), server) {
+                    words.calls_on
+                } else {
+                    words.calls_off
+                }
+                .to_owned(),
+            ),
         ];
         for found in &server.finds {
             let mut place = format!("{} — {}", found.file.display(), found.place);
@@ -598,6 +664,37 @@ impl Plugin {
                 std::thread::spawn(move || plugin.probe_and_keep(&server));
                 Ok(json!({"note": words.probing_one}))
             }
+            "calls" => {
+                let id = rpc::text(params, "item")?;
+                if id.starts_with(UNREAD_PREFIX) {
+                    bail!("{}", words.why_unreadable);
+                }
+                let (servers, _) = self.servers();
+                let server = servers
+                    .into_iter()
+                    .find(|server| server.id == id)
+                    .with_context(|| format!("{}: {id}", words.no_server))?;
+                // What cannot be probed cannot be called.
+                if let Some(why) = self.not_probeable(&server) {
+                    bail!("{why}");
+                }
+                let now = chrono::Utc::now().timestamp_millis();
+                let open = {
+                    let mut calls = self.calls();
+                    let mut changed = calls.clone();
+                    let open = kept::toggle(&mut changed, &server, now);
+                    self.save_calls(&changed)?;
+                    *calls = changed;
+                    open
+                };
+                self.peer.changed(SERVERS, None);
+                let note = if open {
+                    words.calls_turned_on
+                } else {
+                    words.calls_turned_off
+                };
+                Ok(json!({"note": note.replace("{server}", &server.name)}))
+            }
             "probe_all" => {
                 let (servers, _) = self.servers();
                 let queue: VecDeque<Server> = {
@@ -642,36 +739,21 @@ impl Plugin {
             Ok(reach) => Ok(reach),
             Err(error) => Err(format!("{error:#}")),
         };
-        let env = |name: &str| std::env::var(name).ok();
-        let home = self
-            .folders
-            .as_ref()
-            .map(|folders| folders.home.clone())
-            .unwrap_or_default();
-        let version = env!("CARGO_PKG_VERSION");
-        let context = Context {
-            style: found.style,
-            home: &home,
-            env: &env,
-            within: self.within,
-            client_version: version,
-            proxy: self.hello.proxy.as_deref(),
-        };
         let (outcome, description) = match reach {
             Err(why) => (Outcome::Failed { reason: why }, None),
-            Ok(reach) => {
-                let secrets = client::secrets_of(&reach, &context);
-                match client::probe(&reach, &context) {
+            Ok(reach) => self.with_context(found, self.within, |context| {
+                let secrets = client::secrets_of(&reach, context);
+                match client::probe(&reach, context) {
                     Probed::Ready(description) => (Outcome::Ready, Some(description)),
                     Probed::SignIn => (Outcome::SignIn, None),
                     Probed::Failed(failure) => (
                         Outcome::Failed {
-                            reason: hidden(&self.reason(&failure), &secrets),
+                            reason: hidden(&self.reason(&failure, self.within), &secrets),
                         },
                         None,
                     ),
                 }
-            }
+            }),
         };
         let tone = if outcome == Outcome::Ready {
             "fine"
@@ -755,8 +837,84 @@ impl Plugin {
         })
     }
 
-    /// A probe's failure in the plugin's words (a library's reason quoted).
-    fn reason(&self, failure: &Failure) -> String {
+    /// What a probe or a call of `found`'s server needs besides the configuration, taking at
+    /// most `within`: given to `work`.
+    fn with_context<R>(
+        &self,
+        found: &Found,
+        within: Duration,
+        work: impl FnOnce(&Context<'_>) -> R,
+    ) -> R {
+        let env = |name: &str| std::env::var(name).ok();
+        let home = self
+            .folders
+            .as_ref()
+            .map(|folders| folders.home.clone())
+            .unwrap_or_default();
+        work(&Context {
+            style: found.style,
+            home: &home,
+            env: &env,
+            within,
+            client_version: env!("CARGO_PKG_VERSION"),
+            proxy: self.hello.proxy.as_deref(),
+        })
+    }
+
+    /// Calls `tool` of `server` with `arguments` in `era`, taking at most `within`: what came
+    /// back, and the values no answer may show (the configuration's keys).
+    pub fn call_server(
+        &self,
+        server: &Server,
+        era: &str,
+        tool: &client::Tool,
+        arguments: &Value,
+        within: Duration,
+    ) -> (client::Called, Vec<String>) {
+        let found = server.found();
+        match self.reach_of(found) {
+            Err(error) => (
+                client::Called::Failed(Failure::NotStarted(format!("{error:#}"))),
+                Vec::new(),
+            ),
+            Ok(reach) => self.with_context(found, within, |context| {
+                let secrets = client::secrets_of(&reach, context);
+                (client::call(&reach, context, era, tool, arguments), secrets)
+            }),
+        }
+    }
+
+    /// Asks the person, in the agent's window (UnifyTerm passes the question on as MCP
+    /// elicitation): yes, no, or cannot (no way to ask: the agent shows no questions, or this
+    /// UnifyTerm asks nothing).
+    pub fn ask_person(&self, message: &str) -> Answered {
+        match self
+            .peer
+            .ask("person/confirm", &json!({"message": message}), ASK_WITHIN)
+        {
+            Ok(answer) => match answer.get("answer").and_then(Value::as_str) {
+                Some("yes") => Answered::Yes,
+                Some("no") => Answered::No,
+                _ => Answered::Cannot,
+            },
+            Err(_) => Answered::Cannot,
+        }
+    }
+
+    /// How long a call's request may take: UnifyTerm's wait for `mcp_call` less the time to end
+    /// the server and answer, so the plugin answers before UnifyTerm gives up on it (and restarts
+    /// it); with a UnifyTerm that reads no `waitSeconds`, within its 10 s (6 s).
+    pub fn call_within(&self) -> Duration {
+        Duration::from_secs(if self.hello.host_at_least(WAITS_FROM.0, WAITS_FROM.1) {
+            tools::CALL_WAIT - CALL_MARGIN
+        } else {
+            OLD_HOST_WAIT - ENDING - 1
+        })
+    }
+
+    /// A probe's or a call's failure in the plugin's words (a library's reason quoted);
+    /// `within`: the time it had.
+    fn reason(&self, failure: &Failure, within: Duration) -> String {
         let words = self.words;
         let with = |lead: &str, said: &str| {
             let said = one_line(said);
@@ -770,7 +928,7 @@ impl Plugin {
             Failure::NotStarted(why) => with(words.did_not_start, why),
             Failure::NoAnswer => words
                 .no_answer_in
-                .replace("{n}", &self.within.as_secs().to_string()),
+                .replace("{n}", &within.as_secs().to_string()),
             Failure::Ended(said) => with(words.ended, said),
             Failure::Refused(message) => with(words.refused, message),
             Failure::Status(status, body) => with(&format!("{} {status}", words.http_said), body),
@@ -778,6 +936,8 @@ impl Plugin {
             Failure::NotMcp(method) => format!("{} ({method})", words.not_mcp),
             Failure::NotSpoken(kind) => format!("{}: {kind}", words.why_not_spoken),
             Failure::Missing(names) => format!("{}: {}", words.not_set, names.join(", ")),
+            Failure::NotCallable(why) => with(words.not_callable, why),
+            Failure::WantsInput => words.wants_input.to_owned(),
         }
     }
 
@@ -814,6 +974,12 @@ impl Plugin {
                     return Err(error);
                 }
                 // Its secrets are UnifyTerm's to delete (the names in the last list).
+                if let Some(row) = &row {
+                    let mut calls = self.calls();
+                    if calls.remove(&row.id).is_some() {
+                        self.save_calls(&calls)?;
+                    }
+                }
                 if let Some(row) = row {
                     let mut probes = self.probes();
                     if let (Some(_), Some(dir)) = (probes.remove(&row.id), &self.folder) {

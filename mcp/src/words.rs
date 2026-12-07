@@ -107,6 +107,34 @@ pub struct Words {
     pub agents_not_described: &'static str,
     pub agents_too_much: &'static str,
     pub agents_only_read: &'static str,
+    // Calls (0.2.0).
+    pub not_callable: &'static str,
+    pub wants_input: &'static str,
+    /// The column, and the field of details.
+    pub calls: &'static str,
+    pub calls_on: &'static str,
+    pub calls_off: &'static str,
+    pub toggle_calls: &'static str,
+    /// `{server}`: its name.
+    pub calls_turned_on: &'static str,
+    pub calls_turned_off: &'static str,
+    pub calls_from_agents_only: &'static str,
+    /// `{server}`: its id.
+    pub call_off: &'static str,
+    pub call_unprobed: &'static str,
+    pub call_not_ready: &'static str,
+    pub call_not_spoken: &'static str,
+    /// `{tool}`, `{server}`.
+    pub call_cannot_ask: &'static str,
+    pub call_declined: &'static str,
+    /// `{tool}`, `{title}` (with its dash, or nothing), `{server}`, `{arguments}`.
+    pub call_question: &'static str,
+    pub call_done: &'static str,
+    pub call_error: &'static str,
+    /// `{server}`, `{n}`: seconds.
+    pub call_no_answer: &'static str,
+    pub call_cut: &'static str,
+    pub arguments_object: &'static str,
 }
 
 static ENGLISH: Words = Words {
@@ -196,7 +224,28 @@ static ENGLISH: Words = Words {
     agents_never_probed: "No server has been probed yet, so no server's description is known. The person probes them in UnifyTerm's MCP servers view (p for one, P for all).",
     agents_not_described: "{server} has never answered a probe, so its tools are not known. The person probes it in UnifyTerm's MCP servers view (p).",
     agents_too_much: "Too much to list whole: each server's instructions and tool names are left out. Ask again with a query, or ask mcp_tools for one server.",
-    agents_only_read: "A run for agents only reads: servers are probed, and your list changed, in UnifyTerm's window",
+    agents_only_read: "A run for agents never probes or changes your list: do both in UnifyTerm's window",
+    not_callable: "Cannot be called this way",
+    wants_input: "The tool asks for input this plugin does not give (input_required)",
+    calls: "Calls",
+    calls_on: "on",
+    calls_off: "off",
+    toggle_calls: "Agents may call: on or off",
+    calls_turned_on: "{server}: agents may call its tools now (they need agents = \"send\" for this plugin too)",
+    calls_turned_off: "{server}: agents may no longer call its tools",
+    calls_from_agents_only: "Calls come from agents only",
+    call_off: "{server} is not open to agents' calls: the person turns calls on with c on its row in UnifyTerm",
+    call_unprobed: "{server} has not been probed since its configuration changed (or ever): the person probes it with p in UnifyTerm first",
+    call_not_ready: "{server} did not answer its last probe: the person probes it again with p in UnifyTerm",
+    call_not_spoken: "{server} is reached in a way this plugin does not speak",
+    call_cannot_ask: "{tool} of {server} may change or delete things, and your agent cannot show the person a question: nothing was called",
+    call_declined: "The person said no to calling {tool} of {server}: nothing was called",
+    call_question: "Let an agent call {tool}{title} of the MCP server {server}? The server says this tool may change or delete things.\n\nArguments:\n{arguments}",
+    call_done: "Called {tool} of {server}",
+    call_error: "{tool} of {server} answered with an error",
+    call_no_answer: "No answer from {server} in {n} s; it may have been done: look before you call it again",
+    call_cut: "the rest of the answer is left out (over 4 MiB)",
+    arguments_object: "arguments: an object of the tool's arguments",
 };
 
 static CHINESE: Words = Words {
@@ -286,7 +335,28 @@ static CHINESE: Words = Words {
     agents_never_probed: "还没有探测过任何服务，所以不知道各服务的说明。用户在 UnifyTerm 的 MCP 服务管理视图里探测（p 探测一个，P 全部探测）。",
     agents_not_described: "{server} 还没有回答过探测，所以不知道它的工具。用户在 UnifyTerm 的 MCP 服务管理视图里探测它（p）。",
     agents_too_much: "内容太多，无法全部列出：已略去每个服务的说明和工具名。请带 query 再问，或用 mcp_tools 查单个服务。",
-    agents_only_read: "给 agent 的运行只读：探测服务、修改你的列表，请在 UnifyTerm 窗口里做",
+    agents_only_read: "给 agent 的运行不探测服务、不改你的列表：请在 UnifyTerm 窗口里做",
+    not_callable: "不能这样调用",
+    wants_input: "这个工具要求插件不提供的输入（input_required）",
+    calls: "调用",
+    calls_on: "开",
+    calls_off: "关",
+    toggle_calls: "开关 agent 调用",
+    calls_turned_on: "{server}：agent 现在可以调用它的工具（还需要给这个插件设 agents = \"send\"）",
+    calls_turned_off: "{server}：agent 不能再调用它的工具",
+    calls_from_agents_only: "调用只能来自 agent",
+    call_off: "{server} 没有开放给 agent 调用：请用户在 UnifyTerm 里它的那一行按 c 打开",
+    call_unprobed: "{server} 的配置改过后（或从来）没有探测过：请用户先在 UnifyTerm 里按 p 探测",
+    call_not_ready: "{server} 上次探测没有回答：请用户在 UnifyTerm 里按 p 再探测",
+    call_not_spoken: "{server} 的连接方式这个插件不支持",
+    call_cannot_ask: "{server} 的 {tool} 可能修改或删除东西，而你的 agent 不能向用户提问：没有调用",
+    call_declined: "用户不同意调用 {server} 的 {tool}：没有调用",
+    call_question: "允许 agent 调用 MCP 服务 {server} 的 {tool}{title} 吗？服务说这个工具可能修改或删除东西。\n\n参数：\n{arguments}",
+    call_done: "已调用 {server} 的 {tool}",
+    call_error: "{server} 的 {tool} 回答了错误",
+    call_no_answer: "{server} 在 {n} 秒内没有回答；可能已经做了：再调用前先看一眼",
+    call_cut: "回答超过 4 MiB，其余部分略去",
+    arguments_object: "arguments：工具参数组成的对象",
 };
 
 impl Words {
