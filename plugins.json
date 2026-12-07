@@ -140,6 +140,32 @@
       }
     },
     {
+      "name": "mcp",
+      "title": "MCP servers",
+      "description": "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same through two tools",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/mcp",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "5cad197a257ca59ce744882360de3f67a23612db01aaf5c9239977771311f3f9"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-aarch64-apple-darwin",
+          "sha256": "8addbac0dc6248676cf019db0a947d96fd4fba7cedf234c454d0bf7d184bc241"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-x86_64-apple-darwin",
+          "sha256": "5cd1417efcb9b7b010e89d5e8a6141d6a01976e54df77596d1f6f621ab9cd64d"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "f30c34bc2a2772f2cb2a972de07372c2c412b4b6de8eed1639f9f6746c6cbbf4"
+        }
+      }
+    },
+    {
       "name": "procs",
       "title": "Processes",
       "description": "The machine's processes as a table, the busiest first (UnifyTerm 0.15), the CPU, memory, network and disks as charts (0.16), the connections and listening ports with their processes, (0.25) the processes as a tree under the machine's numbers, and (0.26) CPU and memory colored by their value with each process's last minute of CPU",
