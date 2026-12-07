@@ -281,3 +281,14 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
 - rss changes (as the proxy one, round 5) when it is next built and released.
 - After: Windows workspace clippy (all features) 0, 21 suites, 406 passed, 0 failed (fmt: the
   test edit was not formatted; formatted, rss plugin suite again 21 passed).
+### Round 9 (2026-12-07): each mechanism alive (mutations). Clean: count 1
+
+- 21 mutations, each breaking one mechanism, the whole mcp suite (unit and plugin) run on each,
+  the file put back after each (`git diff` after: empty). The 16 of before, M15 retargeted to the
+  call as it now reads, and 5 new for what rounds 5 to 8 added: a server on this machine through
+  the proxy (M17), a run for agents reading the open list once (M18), the cancel naming the next
+  id (M19), the question filled in two passes (M20), the old picture sum (M21).
+- Killed: 20 of 21, each by the test meant for it (and often more). M16 (the agent's own time
+  limit removed) survives, as before: it is a guard behind the request's own limit, which every
+  path sets; recorded in round 2.
+- After: mcp 36 + 26, kit 33 passed; no `fake_mcp` left. No problem found.
