@@ -1,0 +1,39 @@
+[package]
+name = "unifyterm-mcp"
+description = "MCP servers in UnifyTerm: the servers this machine's agents are set up with and the ones you add, whether they answer, and what each says it does, for you and for agents."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "mcp"
+title = "MCP servers"
+description = "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same through two tools"
+needs = []
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-mcp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+toml = "0.9"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "socks-proxy"] }
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.28.0" }
+tempfile = "3"
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.28.0" }
