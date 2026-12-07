@@ -670,6 +670,8 @@ impl Plugin {
                     bail!("{}", words.why_unreadable);
                 }
                 let (servers, _) = self.servers();
+                let ids: BTreeSet<String> =
+                    servers.iter().map(|server| server.id.clone()).collect();
                 let server = servers
                     .into_iter()
                     .find(|server| server.id == id)
@@ -682,6 +684,9 @@ impl Plugin {
                 let open = {
                     let mut calls = self.calls();
                     let mut changed = calls.clone();
+                    // A server gone from every file is closed: should the same come back, the
+                    // person opens it again.
+                    changed.retain(|id, _| ids.contains(id));
                     let open = kept::toggle(&mut changed, &server, now);
                     self.save_calls(&changed)?;
                     *calls = changed;

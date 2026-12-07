@@ -87,10 +87,7 @@ fn call_tool(plugin: &Plugin, arguments: &Value) -> Value {
     };
     let id = server.id.as_str();
     if let Some(why) = plugin.not_probeable(server) {
-        return failed(&format!(
-            "{}: {why}",
-            words.call_not_spoken.replace("{server}", id)
-        ));
+        return failed(&format!("{id}: {why}"));
     }
     if !kept::open(&plugin.kept_calls(), server) {
         return failed(&words.call_off.replace("{server}", id));

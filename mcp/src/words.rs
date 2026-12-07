@@ -123,7 +123,6 @@ pub struct Words {
     pub call_off: &'static str,
     pub call_unprobed: &'static str,
     pub call_not_ready: &'static str,
-    pub call_not_spoken: &'static str,
     /// `{tool}`, `{server}`.
     pub call_cannot_ask: &'static str,
     pub call_declined: &'static str,
@@ -237,7 +236,6 @@ static ENGLISH: Words = Words {
     call_off: "{server} is not open to agents' calls: the person turns calls on with c on its row in UnifyTerm",
     call_unprobed: "{server} has not been probed since its configuration changed (or ever): the person probes it with p in UnifyTerm first",
     call_not_ready: "{server} did not answer its last probe: the person probes it again with p in UnifyTerm",
-    call_not_spoken: "{server} is reached in a way this plugin does not speak",
     call_cannot_ask: "{tool} of {server} may change or delete things, and your agent cannot show the person a question: nothing was called",
     call_declined: "The person said no to calling {tool} of {server}: nothing was called",
     call_question: "Let an agent call {tool}{title} of the MCP server {server}? The server says this tool may change or delete things.\n\nArguments:\n{arguments}",
@@ -348,7 +346,6 @@ static CHINESE: Words = Words {
     call_off: "{server} 没有开放给 agent 调用：请用户在 UnifyTerm 里它的那一行按 c 打开",
     call_unprobed: "{server} 的配置改过后（或从来）没有探测过：请用户先在 UnifyTerm 里按 p 探测",
     call_not_ready: "{server} 上次探测没有回答：请用户在 UnifyTerm 里按 p 再探测",
-    call_not_spoken: "{server} 的连接方式这个插件不支持",
     call_cannot_ask: "{server} 的 {tool} 可能修改或删除东西，而你的 agent 不能向用户提问：没有调用",
     call_declined: "用户不同意调用 {server} 的 {tool}：没有调用",
     call_question: "允许 agent 调用 MCP 服务 {server} 的 {tool}{title} 吗？服务说这个工具可能修改或删除东西。\n\n参数：\n{arguments}",

@@ -4,15 +4,19 @@ MCP servers in [UnifyTerm](https://github.com/newdee/unifyterm) ("MCP 服务管�
 MCP servers your agents are set up with (Claude Code, Claude Desktop, Codex, Cursor, Windsurf,
 VS Code, Gemini CLI) and the ones you add, in one table. For each server: which agents have it,
 whether it answers, and what it says it does (its instructions and its tools). Agents read the
-same through two tools, so an agent can learn of a server another agent has.
+same through two tools, so an agent can learn of a server another agent has; and, where you allow
+it, call a tool of a server you opened to calls.
 
 The plugin finds, probes and tells. It never decides when a server is used: the agent does. It
-only reads the agents' files; it never writes them. It starts a server only when you press a key.
+only reads the agents' files; it never writes them. It starts a server only when you press a key,
+or when an agent calls a server you opened.
 
 ## Needs
 
 - UnifyTerm 0.15.0 or later (tables); 0.21.0 for your own servers; 0.25.0 for the numbers above
-  the table. `ut plugin install` needs 0.13.0.
+  the table. `ut plugin install` needs 0.13.0. Calls: UnifyTerm with `waitSeconds` and
+  `person/confirm` (below); an older one gives a call 6 s and asks nobody, so a tool that may
+  change or delete things is not called.
 - Nothing else: the plugin speaks MCP itself.
 
 ## Install
@@ -70,15 +74,41 @@ is not probed either.
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| Servers | A table: name, state, transport (stdio, http, sse), used by (the agents, and "you"), tools, when probed. Filters: All, Ready, Needs you, Not probed. A search finds a server by name, agent or address. |
+| Servers | A table: name, state, transport (stdio, http, sse), used by (the agents, and "you"), tools, calls ("on" for a server open to agents' calls), when probed. Filters: All, Ready, Needs you, Not probed. A search finds a server by name, agent or address. |
 | States | not probed; probing; ready (green); failed (red, with why); needs sign-in (yellow: the server wants the agent's own sign-in, which the plugin cannot do); changed since probed (the configuration changed); not approved (yellow); off; incomplete (red: the configuration gives no command and no address); not probed in this version (`sse`, `ws`, a type not known); file unreadable (red). |
 | Details | The state and why; transport; how it is reached (the command's program, or the address without its user, query and any part of its path over 16 characters: a key is often there); used by; each source (agent, file, place); the names of its environment variables and headers, never their values; then what the server said: its name, title, version, protocol version, its description and instructions as it wrote them, and each tool with its first lines and the server's hints (read only, destructive). A description from an older probe is marked so. |
 | Numbers (UnifyTerm 0.25) | Above the table: servers, ready, need you, tools. |
 | `p` Probe | Asks the server at the cursor who it is and what tools it has, in the background: the row says "probing", then what came of it. |
 | `P` Probe all | Probes every server that may be probed, four at a time. |
 | `R` Read again | Reads the agents' files again. |
+| `c` Agents may call | Opens the server at the cursor to agents' calls, or closes it. Every server starts closed. A server whose configuration changes is closed again (what you opened was that command or address). Details say "Calls: on" or "off". |
 | Your servers (UnifyTerm 0.21) | Add a server by its Streamable HTTP address and, if it needs one, a token (sent as `Authorization: Bearer`). UnifyTerm keeps both as secrets; the plugin keeps only their names. An added server is probed at once. |
-| Agents | `ut mcp` gives agents `mcp_servers` (every server: agents, state, why it failed, its instructions and tool names) and `mcp_tools` (one server's instructions and tools in full, with their input schemas). When the list of every server would pass 4 MiB, `mcp_servers` leaves out the instructions and tool names and says so. Both only read what your probes kept: an agent never starts a server, and a run for agents refuses to probe or to change your list. UnifyTerm marks what they give as other people's words. |
+| Agents | `ut mcp` gives agents `mcp_servers` (every server: agents, state, why it failed, its instructions and tool names) and `mcp_tools` (one server's instructions and tools in full, with their input schemas). When the list of every server would pass 4 MiB, `mcp_servers` leaves out the instructions and tool names and says so. Both only read what your probes kept; a run for agents refuses to probe or to change your list. With `agents = "send"` for this plugin, also `mcp_call` (below). UnifyTerm marks what they give as other people's words. |
+
+## Calls (0.2.0)
+
+`mcp_call {server, tool, arguments}` calls one tool of one server. It goes through only when all
+three say yes:
+
+1. **You let this plugin send**: `agents = "send"` under `[plugins.mcp]`. Until then UnifyTerm does
+   not even list `mcp_call`. UnifyTerm counts its calls with every send (`agents_most`, 20 an hour
+   unless you set more).
+2. **You opened the server**: `c` on its row. And its last probe answered, with this configuration
+   (a server changed since is probed again first: its tools may differ).
+3. **For a tool that may change or delete things, you say yes, each time.** MCP says a tool may,
+   unless its server marks it read-only (`readOnlyHint`) or harmless (`destructiveHint: false`).
+   The question comes up in your agent's own window (MCP elicitation), with the server, the tool
+   and the arguments. No answer in 2 minutes is no. An agent that cannot show a question (Claude
+   Desktop, for one) gets "nothing was called".
+
+The call connects as a probe does, in the era its probe found, sends `tools/call`, and disconnects.
+Over HTTP in the 2026-07-28 era it carries the headers the specification asks for: `Mcp-Name`, and
+`Mcp-Param-…` for arguments the tool marks `x-mcp-header` (a value that is not plain ASCII as
+`=?base64?…?=`). The answer is the server's: its texts, other content named ("[image, image/png,
+8 bytes]"), its structured content when no text gives it; at most 4 MiB; no key of the
+configuration. A request the tool cannot answer in time is cancelled (stdio:
+`notifications/cancelled`; HTTP: the request closed) and the answer says it may have been done. A
+tool that asks for more input (`input_required`) is not followed in 0.2.0.
 
 ## How it probes
 
@@ -122,5 +152,7 @@ in 15 to 22 milliseconds; a real stdio server answered a probe in the 2025-11-25
 UnifyTerm's own client and secrets (`unifyterm-plugin`, `unifyterm-secrets` v0.28.0), over made-up
 agents' files in a folder of the test's own, against a pretend server (`examples/fake_mcp.rs`): of
 either era or both, over stdio and HTTP, slow, crashing, paged, with a token, wanting a sign-in,
-leaking its key on its errors, flooding its output and errors, and starting a child of its own. No test reads the real home
-folder.
+leaking its key on its errors, flooding its output and errors, and starting a child of its own;
+and calls: read-only, destructive (the person asked by a driver that answers yes or no), failing
+with a key, wanting input, giving pictures, too slow (cancelled), with `x-mcp-header`s over HTTP.
+No test reads the real home folder.
