@@ -130,7 +130,8 @@ over 64 KiB, or a tool name over 200 characters (no MCP name is), is left out.
   probe cut short when UnifyTerm ends the plugin.
 - **Streamable HTTP**: posted with the configuration's headers (Codex's `bearer_token_env_var` and
   `env_http_headers` read from the environment); an answer as JSON or as an event stream; a legacy
-  session is ended afterwards (`DELETE`).
+  session is ended afterwards (`DELETE`, given 1 s). Through UnifyTerm's proxy, else the
+  environment's; a server on this machine (`localhost`, `127.0.0.1`, `::1`) never through one.
 - **Not probed**: the HTTP+SSE transport of 2024-11-05 (`sse`) and WebSocket. **Not used**: Claude
   Code's `headersHelper` (a command the plugin does not run: the server is probed without those
   headers, and details say so); VS Code's `${input:…}` values (VS Code keeps them: the probe says

@@ -585,18 +585,43 @@ fn without_feeds_it_says_how_to_name_them() {
 #[test]
 fn the_proxy_given_is_the_way_out() {
     let fixture = Fixture::new();
-    // Nothing listens on port 9: through it, no feed can be read.
-    let mut client = fixture.start_with(
+    // The pretend server is the proxy here: a feed on another machine is asked of it (as
+    // `GET http://feeds.example/…`, or `CONNECT feeds.example:80`).
+    let client = fixture.start_with(
+        &json!({"feeds": [{"url": "http://feeds.example/blog", "name": "Far"}],
+                "poll_seconds": 60}),
+        StartedFor::Window,
+        Some(&fixture.server.url("")),
+    );
+    let until = Instant::now() + WAIT;
+    while !fixture
+        .server
+        .asked
+        .lock()
+        .expect("lock")
+        .iter()
+        .any(|asked| asked.path.contains("feeds.example"))
+    {
+        assert!(Instant::now() < until, "not asked of the proxy");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    client.shutdown();
+}
+
+#[test]
+fn a_feed_on_this_machine_is_read_past_the_proxy() {
+    let fixture = Fixture::new();
+    // Nothing listens on port 9: through it, 127.0.0.1 would be its own machine.
+    let client = fixture.start_with(
         &json!({"feeds": fixture.feeds(), "poll_seconds": 60}),
         StartedFor::Window,
         Some("http://127.0.0.1:9"),
     );
-    let notices = notices_until(&mut client, |n| !statuses(n, Tone::Wrong).is_empty());
-    assert!(statuses(&notices, Tone::Wrong)[0].starts_with("2 feed(s) could not be read"));
-    assert!(
-        fixture.server.asked_for("/blog").is_empty(),
-        "not fetched around the proxy"
-    );
+    let until = Instant::now() + WAIT;
+    while fixture.server.asked_for("/blog").is_empty() {
+        assert!(Instant::now() < until, "not read");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     client.shutdown();
 }
 

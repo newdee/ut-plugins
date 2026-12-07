@@ -44,7 +44,10 @@ keep = 50                    # articles kept of each feed, newest first (1 to 50
 locale = "zh-CN"             # over UnifyTerm's language
 ```
 
-UnifyTerm's `[plugins.rss] proxy` (`http://…` or `socks5://…`) is the way out for every feed.
+UnifyTerm's `[plugins.rss] proxy` (`http://…` or `socks5://…`) is the way out for every feed,
+except one on this machine (`localhost`, `127.0.0.1`, `::1`): through a proxy that would be the
+proxy's own machine. Without it, the environment's proxy (`ALL_PROXY`, `HTTPS_PROXY`,
+`NO_PROXY`) is used the same way.
 
 ## What it does
 
