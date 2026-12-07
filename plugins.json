@@ -172,32 +172,32 @@
     {
       "name": "mcp",
       "title": "MCP servers",
-      "description": "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same through two tools",
-      "version": "0.1.0",
+      "description": "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same, and (0.2) call the tools of the servers you open to them, asking you first before a tool that may change things",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/mcp",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "5cad197a257ca59ce744882360de3f67a23612db01aaf5c9239977771311f3f9"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "b1626ea31417076ad49ad0b1e96c24ba9fb5b2f3a8b5a25a82a796bfd4221afd"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-aarch64-apple-darwin",
-          "sha256": "8addbac0dc6248676cf019db0a947d96fd4fba7cedf234c454d0bf7d184bc241"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-aarch64-apple-darwin",
+          "sha256": "b6e3aeebc039acda809a2d28a2eaeaa975e9369619f5733903b27fdf8b0ec9b3"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-x86_64-apple-darwin",
-          "sha256": "5cd1417efcb9b7b010e89d5e8a6141d6a01976e54df77596d1f6f621ab9cd64d"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-x86_64-apple-darwin",
+          "sha256": "e2ae3e138a02af0287f3abe738f8163e37219c2ddbbfa0c9d77370b0f8cdbcc8"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.1.0/unifyterm-mcp-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "f30c34bc2a2772f2cb2a972de07372c2c412b4b6de8eed1639f9f6746c6cbbf4"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "2cac6e7d2bfacf01e4f6c292aa861827798b4fc8871eacffd42f1612ff072d1e"
         }
       },
       "translations": {
         "zh": {
           "title": "MCP 服务管理",
-          "description": "你的 agent（Claude Code、Codex、Cursor 等）配置的 MCP 服务和你自己添加的服务，在一张表里：每个是否响应、有哪些工具、它说自己做什么；agent 通过两个工具读到同样的内容"
+          "description": "你的 agent（Claude Code、Codex、Cursor 等）配置的 MCP 服务和你自己添加的服务，在一张表里：每个是否响应、有哪些工具、它说自己做什么；agent 读到同样的内容，并且（0.2）可以调用你向它们开放的服务的工具，可能修改东西的工具会先问你"
         }
       }
     },
