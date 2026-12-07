@@ -337,3 +337,20 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   the other 20 suites right after 22 mutation builds; alone 3 times: passed. The inference is
   that load made the 5 s statuses late. Again with `--no-fail-fast`: 21 suites, 407 passed, 0
   failed; no `fake_mcp` left.
+### Round 12 (2026-12-07): code correctness (time and resources). Found: not counted
+
+- **The person's secrets were read outside a call's time.** `call_server` read a server of the
+  person's (its address and token, `secret/get`, up to 5 s each) and then gave the request its
+  whole time. With UnifyTerm 0.30: 285 + 10 + 3 = 298 s, inside 300. With an older UnifyTerm
+  (10 s): 6 + 10 + 3 = 19 s, past it, against what `call_within` says ("the plugin's answer
+  arrives while UnifyTerm still waits"). One place, an edge (slow secrets): fixed there.
+  `reach_of` takes how long its secrets may take in all (each still at most 5 s); a call gives it
+  its own time and the request what is left; a probe gives it 10 s, as before. New test
+  `reading_your_servers_secrets_is_in_a_calls_time` (the raw driver now answers `secret/get`
+  itself, here after 2.5 s each; a UnifyTerm of 10 s; a slow tool): answered in 7.4 s; with the
+  request given its whole time after the secrets (M23): 11.0 s, failed. The design says so (9.4).
+- Read and unchanged: a stdio server is ended and its children with it on every path (the
+  tests' `Reaper`); an HTTP session is ended with 1 s; the person's answer has 130 s, outside the
+  call's time, as UnifyTerm stops its clock while it asks (agreed, message #250).
+- After: Windows workspace fmt 0, clippy (all features) 0, 21 suites, 408 passed, 0 failed; no
+  `fake_mcp` left.

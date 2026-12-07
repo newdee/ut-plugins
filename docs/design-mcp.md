@@ -261,7 +261,9 @@ UnifyTerm is older than 0.30): nothing was called". The window run never asks (a
 - The plugin's own deadline for the request is the declared wait less 15 s; with a UnifyTerm that
   reads no `waitSeconds`, 6 s (its wait is 10; ending the server takes up to 3 s after the
   request, and answering a moment). Changed in the build: 8 s first, and under load the end of
-  the server took the answer past UnifyTerm's 10 s. Past it the plugin sends `notifications/cancelled
+  the server took the answer past UnifyTerm's 10 s. Reading a server of the person's from
+  UnifyTerm's secrets (address, token) is in that time (changed in the build: it was before it,
+  up to 10 s more). Past it the plugin sends `notifications/cancelled
   {requestId}` (stdio; the specification's way) or closes the request (HTTP: closing the stream
   is the cancel there), ends the command, and answers: "no answer in N s; it may have been done:
   look before you call it again".

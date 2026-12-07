@@ -16,7 +16,7 @@ mod words;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -748,7 +748,7 @@ impl Plugin {
     fn probe_and_keep(&self, server: &Server) {
         let words = self.words;
         let found = server.found();
-        let reach = match self.reach_of(found) {
+        let reach = match self.reach_of(found, 2 * SECRET_WITHIN) {
             Ok(reach) => Ok(reach),
             Err(error) => Err(format!("{error:#}")),
         };
@@ -820,11 +820,14 @@ impl Plugin {
     }
 
     /// How a source is reached: the person's own with its address and token from UnifyTerm's
-    /// secrets; an agent's as its file says.
-    fn reach_of(&self, found: &Found) -> Result<Reach> {
+    /// secrets, read within `most` in all; an agent's as its file says.
+    fn reach_of(&self, found: &Found, most: Duration) -> Result<Reach> {
         if found.agent != Agent::You {
             return Ok(found.reach.clone());
         }
+        // Each secret within UnifyTerm's time for one, and all of them within `most`.
+        let until = Instant::now() + most;
+        let wait = || SECRET_WITHIN.min(until.saturating_duration_since(Instant::now()));
         let added = self
             .kept_added()
             .into_iter()
@@ -832,11 +835,11 @@ impl Plugin {
             .with_context(|| format!("{}: {}", self.words.no_server, found.name))?;
         let url = self
             .peer
-            .secret(&added.url_secret, SECRET_WITHIN)?
+            .secret(&added.url_secret, wait())?
             .with_context(|| self.words.secret_gone)?;
         let mut headers = BTreeMap::new();
         if let Some(token_secret) = &added.token_secret
-            && let Some(token) = self.peer.secret(token_secret, SECRET_WITHIN)?
+            && let Some(token) = self.peer.secret(token_secret, wait())?
         {
             let token = token.trim();
             if !token.is_empty() {
@@ -873,8 +876,9 @@ impl Plugin {
         })
     }
 
-    /// Calls `tool` of `server` with `arguments` in `era`, taking at most `within`: what came
-    /// back, and the values no answer may show (the configuration's keys).
+    /// Calls `tool` of `server` with `arguments` in `era`, taking at most `within` (reading the
+    /// person's secrets for it included): what came back, and the values no answer may show (the
+    /// configuration's keys).
     pub fn call_server(
         &self,
         server: &Server,
@@ -884,15 +888,18 @@ impl Plugin {
         within: Duration,
     ) -> (client::Called, Vec<String>) {
         let found = server.found();
-        match self.reach_of(found) {
+        let started = Instant::now();
+        match self.reach_of(found, within) {
             Err(error) => (
                 client::Called::Failed(Failure::NotStarted(format!("{error:#}"))),
                 Vec::new(),
             ),
-            Ok(reach) => self.with_context(found, within, |context| {
-                let secrets = client::secrets_of(&reach, context);
-                (client::call(&reach, context, era, tool, arguments), secrets)
-            }),
+            Ok(reach) => {
+                self.with_context(found, within.saturating_sub(started.elapsed()), |context| {
+                    let secrets = client::secrets_of(&reach, context);
+                    (client::call(&reach, context, era, tool, arguments), secrets)
+                })
+            }
         }
     }
 

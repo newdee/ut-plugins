@@ -1485,6 +1485,19 @@ fn call_answering(
     answer: &str,
     arguments: &Value,
 ) -> (Value, Vec<String>) {
+    call_answering_secrets(fixture, host, answer, arguments, &[], Duration::ZERO)
+}
+
+/// As [`call_answering`], answering the plugin's `secret/get` itself from `secrets`, each after
+/// `slow`.
+fn call_answering_secrets(
+    fixture: &Fixture,
+    host: &str,
+    answer: &str,
+    arguments: &Value,
+    secrets: &[(&str, &str)],
+    slow: Duration,
+) -> (Value, Vec<String>) {
     use std::io::{BufRead as _, BufReader, Write as _};
     // What it says on its errors is kept, and shown should it end.
     let errors = fixture.path("logs").join("plugin-errors.log");
@@ -1542,6 +1555,14 @@ fn call_answering(
             } else {
                 send(json!({"jsonrpc": "2.0", "id": message["id"], "result": {"answer": answer}}));
             }
+        } else if message["method"] == "secret/get" {
+            std::thread::sleep(slow);
+            let name = message["params"]["name"].as_str().unwrap_or_default();
+            let result = secrets
+                .iter()
+                .find(|(kept, _)| *kept == name)
+                .map_or(json!({}), |(_, value)| json!({"value": value}));
+            send(json!({"jsonrpc": "2.0", "id": message["id"], "result": result}));
         } else if message["id"] == 2 {
             break message["result"].clone();
         }
@@ -2179,5 +2200,48 @@ fn a_server_you_add_is_called_by_an_agents_run_started_before() {
     let (error, text) = tool(&mut agents, "call", search);
     assert!(error && text.contains("mine"), "{text}");
     agents.shutdown();
+    window.shutdown();
+}
+
+#[test]
+fn reading_your_servers_secrets_is_in_a_calls_time() {
+    let fixture = Fixture::new();
+    fixture.claude(&json!({}), &[]);
+    let web = fixture.web(
+        "mine",
+        &[
+            "--era",
+            "legacy",
+            "--token",
+            "tok-999",
+            "--callables",
+            "--call-slow",
+            "30",
+        ],
+    );
+    let mut window = fixture.window();
+    add(&fixture, &mut window, "mine", &web.url(), Some("tok-999")).expect("added");
+    assert_eq!(settled(&mut window)["mine"], "ready");
+    act(&mut window, "calls", Some("mine")).expect("opened");
+    // A UnifyTerm that waits 10 s, and gives each secret after 2.5 s: the plugin still answers
+    // within its wait (6 s for all, the secrets included, and then the server ended).
+    let started = Instant::now();
+    let (done, _) = call_answering_secrets(
+        &fixture,
+        OLD,
+        "no",
+        &json!({"server": "mine", "tool": "slow_job"}),
+        &[
+            ("source:added:mine:url", &web.url()),
+            ("source:added:mine:token", "tok-999"),
+        ],
+        Duration::from_millis(2500),
+    );
+    let took = started.elapsed();
+    assert_eq!(done["isError"], true, "{done}");
+    assert!(
+        took < Duration::from_secs(10),
+        "within UnifyTerm's wait: {took:?}: {done}"
+    );
     window.shutdown();
 }
