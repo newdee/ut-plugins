@@ -77,3 +77,10 @@ Three clean rounds in a row are needed; a problem found in the work starts the c
 - Known and left: the Chinese is Simplified; UnifyTerm shows it for `zh-TW` too (another region of
   the language) until a `zh-TW` is written.
 - No problem found.
+## Round 4 (2026-12-07): other systems, and the same bytes. Clean: count 3, accepted
+
+- CI on the pull request (#1, run 47809693825, Rust 1.100.1, the workspace's fmt, clippy and
+  tests): macOS passed (4 min 20 s), Ubuntu passed (2 min 56 s), Windows passed (3 min 53 s).
+- `cargo xtask translations` three times more on the committed `plugins.json`: the same SHA-256
+  before and after, `git diff` empty.
+- No problem found. Three clean rounds in a row (2, 3, 4): accepted.
