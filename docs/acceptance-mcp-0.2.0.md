@@ -147,3 +147,24 @@ Survived, 3:
 
 After: mcp unit 33, plugin 22, all passed; clippy clean; fmt clean; no `fake_mcp` left; tree
 put back after each mutation (`git status`: only the fixes).
+### Round 3 (2026-12-07): logic and invariants on every way in. Found a problem: not counted
+
+Invariants checked on every path of `mcp_call`, probe and the tools:
+
+- No key in an answer: every path of `call_tool` that carries a server's words goes through
+  `hidden` (done, tool error, no answer, unsure, failed); refusals are the plugin's words and the
+  agent's own input. Holds.
+- No request without an end: round 1's fix (the agent's own limit; each request its own). Holds.
+- Every command ended: `call_stdio` ends it on every path, a failed greeting included. Holds.
+- **A plugin's line within UnifyTerm's 8 MiB: did not hold.** The bounds on a server's words
+  counted UTF-8 bytes, and the line is JSON: a control character is six bytes there (`\u001b`, a
+  terminal's colours), `"` and `\` two. `answer_of`'s 4 MiB could reach 24 MiB; `add_tools`'
+  2 MiB of tools (0.1.0, its names, titles and descriptions; schemas were measured written)
+  12 MiB, in `mcp_tools` and in details. Common in mcp (the two bounds near 8 MiB); the other
+  plugins checked: their bounds on outside text are 512 KiB (git, github diffs: 3 MiB at worst)
+  and 128 KiB (rss): within. Structural: the bound was on a size that is not the line's. Fixed
+  at the root: `client::json_size` (serde_json's escapes), used by both bounds. Tests:
+  `json_size` equals serde_json's output for every ASCII character and a mixed text; an answer
+  of 4 Mi ESC characters is at most 4 MiB + 100 written; 100 tools of ESC descriptions stay
+  within 2 MiB written. Each mutated back to UTF-8 bytes (3 mutations): killed.
+- After: mcp unit 35, plugin 22, all passed; clippy and fmt clean; no `fake_mcp` left.

@@ -345,6 +345,22 @@ fn call_result(answer: &Value) -> Result<Value, Failure> {
     Ok(result.clone())
 }
 
+/// The bytes `text` takes inside a JSON string as serde_json writes it: `"`, `\`, and the
+/// control characters `\b \t \n \f \r` two each, the other control characters six (`\u0001`),
+/// the rest as in UTF-8. A bound on a server's words is a bound on the line they go in (UnifyTerm
+/// reads 8 MiB at most); counted in UTF-8 bytes, a server's control characters (a terminal's
+/// colours) would make it up to six times as long.
+#[must_use]
+pub fn json_size(text: &str) -> usize {
+    text.chars()
+        .map(|c| match c {
+            '"' | '\\' | '\u{8}' | '\t' | '\n' | '\u{c}' | '\r' => 2,
+            c if u32::from(c) < 0x20 => 6,
+            c => c.len_utf8(),
+        })
+        .sum()
+}
+
 /// The headers a 2026-07-28 `tools/call` over HTTP carries besides the usual: `Mcp-Name`, and
 /// `Mcp-Param-<name>` for each argument whose schema property says `x-mcp-header`. Why not when
 /// the tool cannot be called over HTTP: its schema was too big to keep (its headers cannot be
@@ -566,7 +582,8 @@ fn add_tools(
             })
             .unwrap_or_default();
         let description = said_at(tool, "description", WORDS_MOST);
-        let tool_size = name.len() + title.len() + description.len() + schema_size;
+        let tool_size =
+            json_size(&name) + json_size(&title) + json_size(&description) + schema_size;
         if *size + tool_size > DESCRIPTION_MOST {
             into.cut = true;
             return Ok(None);
@@ -1394,6 +1411,36 @@ mod tests {
         assert!(
             call_headers(&good, &json!({"count": [3]})).is_err(),
             "a list cannot"
+        );
+    }
+
+    #[test]
+    fn a_texts_json_size_is_what_serde_json_writes() {
+        let written = |text: &str| serde_json::to_string(text).expect("written").len() - 2;
+        for code in 0..0x80_u32 {
+            let text = char::from_u32(code).expect("a char").to_string();
+            assert_eq!(json_size(&text), written(&text), "U+{code:04X}");
+        }
+        let mixed = "a\"\\\u{1}\u{1b}[31mred\u{1b}[0m\n\t\u{8}\u{c}\r\u{7f}é字😀";
+        assert_eq!(json_size(mixed), written(mixed));
+    }
+
+    #[test]
+    fn the_tools_bound_is_on_what_they_take_as_json() {
+        // Descriptions of control characters (a terminal's colours) take six bytes a character.
+        let colour = "\u{1b}".repeat(WORDS_MOST);
+        let many: Vec<Value> = (0..100)
+            .map(|n| json!({"name": format!("t{n}"), "description": colour}))
+            .collect();
+        let mut into = Description::default();
+        let mut size = 0;
+        add_tools(&json!({"tools": many}), &mut into, &mut size).expect("a page");
+        assert!(into.cut);
+        let written = serde_json::to_string(&into.tools).expect("written").len();
+        assert!(
+            written <= DESCRIPTION_MOST + into.tools.len() * 100,
+            "{written} bytes for {} tools",
+            into.tools.len()
         );
     }
 

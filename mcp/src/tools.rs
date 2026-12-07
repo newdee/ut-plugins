@@ -207,7 +207,8 @@ fn may_destroy(tool: &client::Tool) -> bool {
 
 /// A call's `result` as the tool's answer: `done` (or `error` when the server set `isError`)
 /// first, then what the server gave: its texts, other content named, its structured content when
-/// no text gives it already; no key of the configuration; at most [`ANSWER_MOST`] bytes. An
+/// no text gives it already; no key of the configuration; at most [`ANSWER_MOST`] bytes as JSON
+/// ([`client::json_size`]). An
 /// error comes in one piece (UnifyTerm says the first piece of a send that failed).
 fn answer_of(result: &Value, done: &str, error: &str, secrets: &[String], cut_note: &str) -> Value {
     let is_error = result.get("isError").and_then(Value::as_bool) == Some(true);
@@ -228,11 +229,15 @@ fn answer_of(result: &Value, done: &str, error: &str, secrets: &[String], cut_no
         pieces.push(serde_json::to_string_pretty(structured).unwrap_or_default());
     }
     let mut body = crate::hidden(&pieces.join("\n\n"), secrets);
-    if body.len() > ANSWER_MOST {
-        let mut end = ANSWER_MOST;
-        while !body.is_char_boundary(end) {
-            end -= 1;
-        }
+    if client::json_size(&body) > ANSWER_MOST {
+        let mut size = 0;
+        let end = body
+            .char_indices()
+            .find(|&(_, c)| {
+                size += client::json_size(c.encode_utf8(&mut [0; 4]));
+                size > ANSWER_MOST
+            })
+            .map_or(body.len(), |(at, _)| at);
         body.truncate(end);
         body.push_str("\n\n(");
         body.push_str(cut_note);
@@ -539,6 +544,10 @@ mod tests {
             failed,
             json!({"content": [{"type": "text", "text": "error"}], "isError": true})
         );
+        // Control characters take six bytes a character as JSON: the bound is on the line.
+        let colour = json!({"content": [{"type": "text", "text": "\u{1b}".repeat(ANSWER_MOST)}]});
+        let line = answer_of(&colour, "done", "error", &[], "cut").to_string();
+        assert!(line.len() <= ANSWER_MOST + 100, "{} bytes", line.len());
         let long = json!({"content": [{"type": "text", "text": "é".repeat(ANSWER_MOST)}]});
         let answer = answer_of(&long, "done", "error", &[], "cut");
         let body = answer["content"][1]["text"].as_str().expect("text");
