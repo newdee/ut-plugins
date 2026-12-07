@@ -2034,3 +2034,42 @@ fn a_damaged_list_of_open_servers_opens_none() {
     assert_eq!(calls_in(&fixture, "docs"), 1, "the first call alone");
     window.shutdown();
 }
+
+#[test]
+fn the_same_world_gives_agents_the_same_bytes() {
+    let fixture = Fixture::new();
+    let web = fixture.web("web", &["--era", "modern", "--callables"]);
+    let old_web = fixture.web("old_web", &["--era", "legacy", "--callables"]);
+    callable_machine(&fixture, &web, &old_web);
+    let mut window = fixture.window();
+    for id in ["docs", "web", "old_web"] {
+        assert_eq!(probe(&mut window, id), "ready", "{id}");
+        act(&mut window, "calls", Some(id)).expect("opened");
+    }
+    // Two runs for agents over the same files, probes and servers: the same answers.
+    let answers = || -> Vec<String> {
+        let mut run = agents(&fixture);
+        let mut said = vec![
+            tool(&mut run, "servers", json!({})).1,
+            tool(&mut run, "tools", json!({"server": "docs"})).1,
+        ];
+        for server in ["docs", "web", "old_web"] {
+            said.push(
+                tool(
+                    &mut run,
+                    "call",
+                    json!({"server": server, "tool": "search", "arguments": {"q": "pages"}}),
+                )
+                .1,
+            );
+        }
+        run.shutdown();
+        said
+    };
+    let first = answers();
+    assert!(first.iter().all(|text| !text.is_empty()));
+    for _ in 0..2 {
+        assert_eq!(answers(), first);
+    }
+    window.shutdown();
+}
