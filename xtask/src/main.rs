@@ -75,12 +75,15 @@ struct Entry {
 
 /// An entry's title and description in one language; either may be left to the English.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Translation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     description: Option<String>,
+    /// In plugins.json, fields this does not know (a later UnifyTerm's), kept as they are; in a
+    /// plugin's Cargo.toml, refused (a field misspelt).
+    #[serde(flatten)]
+    rest: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -190,6 +193,7 @@ fn write_catalog(path: &Path, catalog: &Catalog) -> Result<()> {
     text.push('\n');
     std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
 }
+
 /// `--name value` pairs, each name one of `allowed`.
 fn options(args: &[String], allowed: &[&str]) -> Result<BTreeMap<String, String>> {
     let mut found = BTreeMap::new();
@@ -278,8 +282,9 @@ fn is_language_tag(tag: &str) -> bool {
         })
 }
 
-/// `[package.metadata.ut-plugin.translations]`: by language tag, a title, a description or both,
-/// each not blank (trimmed); no other key.
+/// `[package.metadata.ut-plugin.translations]`: by language tag (no two alike but for case: tags
+/// are the same in any case), a title, a description or both, each not blank (trimmed); no other
+/// key.
 fn translations_of(name: &str, value: &Value) -> Result<BTreeMap<String, Translation>> {
     let Some(languages) = value.as_object() else {
         ensure!(
@@ -294,10 +299,19 @@ fn translations_of(name: &str, value: &Value) -> Result<BTreeMap<String, Transla
             is_language_tag(tag),
             "{name}: translations.{tag}: not a language tag (zh, zh-TW, pt-BR)"
         );
+        if let Some(twin) = translations
+            .keys()
+            .find(|kept: &&String| kept.eq_ignore_ascii_case(tag))
+        {
+            bail!("{name}: translations.{tag} and translations.{twin} are one language");
+        }
         let mut translation: Translation =
             serde_json::from_value(words.clone()).with_context(|| {
-                format!("{name}: translations.{tag}: a title, a description, nothing else")
+                format!("{name}: translations.{tag}: a title and a description, as text")
             })?;
+        if let Some(other) = translation.rest.keys().next() {
+            bail!("{name}: translations.{tag}.{other}: only a title and a description");
+        }
         for (field, text) in [
             ("title", &mut translation.title),
             ("description", &mut translation.description),
@@ -547,6 +561,7 @@ mod tests {
                 Translation {
                     title: Some("飞书".into()),
                     description: Some("飞书聊天".into()),
+                    rest: BTreeMap::new(),
                 },
             )]),
             version: "0.2.1".into(),
@@ -696,8 +711,16 @@ mod tests {
             (json!({"zh": {}}), "neither field"),
             (json!({"zh": {"title": "  "}}), "a blank title"),
             (json!({"zh": {"tittle": "飞书"}}), "a field misspelt"),
+            (
+                json!({"zh": {"title": "飞书", "descripton": "飞书聊天"}}),
+                "a field misspelt beside a right one",
+            ),
             (json!({"zh": {"title": 7}}), "a number"),
             (json!({"zh": "飞书"}), "words, not a table"),
+            (
+                json!({"zh-TW": {"title": "x"}, "zh-tw": {"title": "y"}}),
+                "one language twice",
+            ),
         ] {
             assert!(of(bad).is_err(), "{why} taken");
         }
@@ -736,7 +759,7 @@ mod tests {
              "translations": {"fr": {"title": "Feishu FR"}}, "icon": "f"},
             {"name": "mail", "title": "Mail", "description": "", "version": "1.0.0",
              "homepage": "", "needs": [], "builds": {},
-             "translations": {"zh": {"title": "邮件"}}}
+             "translations": {"zh": {"title": "邮件", "summary": "a later field"}}}
         ]}"#;
         let old: Catalog = serde_json::from_str(text).expect("works");
         let (catalog, changed) = with_translations(old.clone(), &[plugin()]).expect("works");
@@ -754,7 +777,8 @@ mod tests {
         );
         assert_eq!(
             written["plugins"][1]["translations"],
-            json!({"zh": {"title": "邮件"}})
+            json!({"zh": {"title": "邮件", "summary": "a later field"}}),
+            "another plugin's, a field this does not know included, as it was"
         );
         assert_eq!(written["plugins"][0]["icon"], "f");
         // The same again: the same bytes.
