@@ -257,3 +257,27 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
   main the same way, so nothing new was out; still, named "message #" here, and the scan now looks
   for it. After: 0 hits.
 - After: Windows workspace fmt 0, clippy (all features) 0, 21 suites, 405 passed, 0 failed.
+### Round 8 (2026-12-07): bounds and odd inputs (others' text in the plugin's own words). Found: not counted
+
+- **Placeholders were filled one after another**, so text others wrote that holds a placeholder
+  was filled again: a tool named `{arguments}` or titled `{server}` changed the question the
+  person reads before a call that may destroy (the arguments shown twice, the server's name in the
+  title); a feed titled `My {count} notes` was added as "My 1 notes". Common: every chain of
+  `.replace("{…}", …)` where an earlier value is others' text: mcp's call question, its
+  answers (`{tool}` then `{server}`, `{server}` then `{n}`), rss's "added" and "already a feed"
+  notes (searched: 23 `replace("{` in the workspace; the other 19 fill one placeholder, which is
+  safe). Structural (the way of filling), so fixed at the root: `kit::text::fill(template,
+  values)` fills every `{name}` in one pass and never reads what it put in; mcp and rss use it for
+  every template with more than one placeholder.
+- Tests: kit unit test (a value holding another name, a name not given, a lone `{`, the empty
+  template, the same name twice, text around it in Chinese) passed; mcp's question test with a
+  tool named `{arguments}` and titled `{server}`: passed, with names filled first (mutation):
+  failed; rss's add test now names the feed `My {count} notes {place}`: passed, with either rss
+  chain put back (two mutations): failed ("My 1 notes", and the "already" note).
+- `mcp_call` with `"arguments": null` is refused ("arguments must be an object"), as with any
+  value not an object; left so (a schema with `"type": "object"`; the agent is told why).
+- Also: `call_tool` passed clippy's 100 lines with this change; what came of the call is now its own
+  function (`answer_of_call`), the same branches.
+- rss changes (as the proxy one, round 5) when it is next built and released.
+- After: Windows workspace clippy (all features) 0, 21 suites, 406 passed, 0 failed (fmt: the
+  test edit was not formatted; formatted, rss plugin suite again 21 passed).

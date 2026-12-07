@@ -5,8 +5,11 @@
 //! each time. A server's words (its instructions, its tools' descriptions, its answers) are its
 //! author's: UnifyTerm marks every tool's answer as other people's words.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use ut_plugin_kit::rpc::StartedFor;
+use ut_plugin_kit::text::fill;
 
 use crate::client::{self, Called, Failure};
 use crate::configs::{Server, Trust};
@@ -86,8 +89,12 @@ fn maybe_sent(mut answer: Value) -> Value {
 /// (UnifyTerm cuts without one). The arguments come last in it, in both languages, so a cut falls
 /// in them (changed in the build: the arguments were cut first, to the room the rest left, which
 /// came to the same).
-fn question_of(frame: &str, arguments: &Value) -> String {
-    let question = frame.replace("{arguments}", &arguments.to_string());
+fn question_of(frame: &str, names: &[(&str, &str)], arguments: &Value) -> String {
+    let arguments = arguments.to_string();
+    let mut values = names.to_vec();
+    values.push(("arguments", &arguments));
+    // In one pass: a tool's name or title that holds `{arguments}` is not filled again.
+    let question = fill(frame, &values);
     if question.chars().count() <= ASK_MOST {
         question
     } else {
@@ -139,7 +146,7 @@ fn call_tool(plugin: &Plugin, arguments: &Value) -> Value {
     if !given.is_object() {
         return failed(words.arguments_object);
     }
-    let named = |text: &str| text.replace("{tool}", &tool.name).replace("{server}", id);
+    let who = [("tool", tool.name.as_str()), ("server", id)];
     // MCP: a tool may destroy unless its server says it only reads, or does no harm.
     if may_destroy(tool) {
         let title = if tool.title.is_empty() || tool.title == tool.name {
@@ -148,25 +155,40 @@ fn call_tool(plugin: &Plugin, arguments: &Value) -> Value {
             format!(" — {}", tool.title)
         };
         let question = question_of(
-            &named(words.call_question).replace("{title}", &title),
+            words.call_question,
+            &[who[0], who[1], ("title", &title)],
             &given,
         );
         match plugin.ask_person(&question) {
             Answered::Yes => {}
-            Answered::No => return failed(&named(words.call_declined)),
-            Answered::Cannot => return failed(&named(words.call_cannot_ask)),
+            Answered::No => return failed(&fill(words.call_declined, &who)),
+            Answered::Cannot => return failed(&fill(words.call_cannot_ask, &who)),
         }
     }
     // The time starts after the person answered: UnifyTerm stops its clock while it asks.
     let within = plugin.call_within();
     let (called, secrets) = plugin.call_server(server, &good.era, tool, &given, within);
+    answer_of_call(plugin, called, &who, within, &secrets)
+}
+
+/// What came of a call as `mcp_call`'s answer; `who` names the tool and the server. Counted as a
+/// send that may have been sent unless the server said it did nothing.
+fn answer_of_call(
+    plugin: &Plugin,
+    called: Called,
+    who: &[(&str, &str); 2],
+    within: Duration,
+    secrets: &[String],
+) -> Value {
+    let words = plugin.words;
+    let named = |text: &str| fill(text, who);
     match called {
         Called::Done(result) => {
             let answer = answer_of(
                 &result,
                 &named(words.call_done),
                 &named(words.call_error),
-                &secrets,
+                secrets,
                 words.call_cut,
             );
             // The tool ran, and said it failed: what it did before is not known.
@@ -178,15 +200,18 @@ fn call_tool(plugin: &Plugin, arguments: &Value) -> Value {
         }
         Called::SignIn => failed(&format!("{}: {}", named(words.call_error), words.sign_in)),
         Called::Unsure(Failure::NoAnswer) => maybe_sent(failed(&crate::hidden(
-            &words
-                .call_no_answer
-                .replace("{server}", id)
-                .replace("{n}", &within.as_secs().to_string()),
-            &secrets,
+            &fill(
+                words.call_no_answer,
+                &[who[1], ("n", &within.as_secs().to_string())],
+            ),
+            secrets,
         ))),
         Called::Unsure(failure) => maybe_sent(failed(&crate::hidden(
-            &named(words.call_unsure).replace("{why}", &plugin.reason(&failure, within)),
-            &secrets,
+            &fill(
+                words.call_unsure,
+                &[who[0], who[1], ("why", &plugin.reason(&failure, within))],
+            ),
+            secrets,
         ))),
         Called::Failed(failure) => failed(&crate::hidden(
             &format!(
@@ -194,11 +219,10 @@ fn call_tool(plugin: &Plugin, arguments: &Value) -> Value {
                 named(words.call_error),
                 plugin.reason(&failure, within)
             ),
-            &secrets,
+            secrets,
         )),
     }
 }
-
 /// Whether a tool may change or delete things: MCP's `destructiveHint` is true unless the server
 /// says otherwise, and means nothing when `readOnlyHint` is true.
 fn may_destroy(tool: &client::Tool) -> bool {
@@ -593,27 +617,43 @@ mod tests {
         }
         let frame = "Let an agent call delete of docs?\n\nArguments:\n{arguments}";
         // Short: as it is, compact.
-        let question = question_of(frame, &json!({"id": "page-7"}));
+        let question = question_of(frame, &[], &json!({"id": "page-7"}));
         assert_eq!(
             question,
             "Let an agent call delete of docs?\n\nArguments:\n{\"id\":\"page-7\"}"
         );
         // Long: the arguments shortened, the frame whole, 500 characters at most.
         let long = json!({"text": "字".repeat(2000)});
-        let question = question_of(frame, &long);
+        let question = question_of(frame, &[], &long);
         assert_eq!(question.chars().count(), ASK_MOST, "{question}");
         assert!(
             question.starts_with("Let an agent call delete of docs?") && question.ends_with('…')
         );
         // A frame too long by itself (a long title): cut whole.
         let frame = format!("{}{{arguments}}", "t".repeat(600));
-        let question = question_of(&frame, &json!({"id": 1}));
+        let question = question_of(&frame, &[], &json!({"id": 1}));
         assert_eq!(question.chars().count(), ASK_MOST);
         // At the edge: 500 exactly is not cut.
         let frame = format!("{}{{arguments}}", "t".repeat(ASK_MOST - 8));
         assert_eq!(
-            question_of(&frame, &json!({"id": 1})),
+            question_of(&frame, &[], &json!({"id": 1})),
             format!("{}{{\"id\":1}}", "t".repeat(ASK_MOST - 8))
+        );
+        // A server's name and title for its tool are its words: a `{…}` in them stays.
+        let frame = crate::words::Words::of(false).call_question;
+        let question = question_of(
+            frame,
+            &[
+                ("tool", "{arguments}"),
+                ("server", "docs"),
+                ("title", " — {server}"),
+            ],
+            &json!({"id": 1}),
+        );
+        assert_eq!(
+            question,
+            "Let an agent call {arguments} — {server} of the MCP server docs? The server says this \
+             tool may change or delete things.\n\nArguments:\n{\"id\":1}"
         );
     }
 

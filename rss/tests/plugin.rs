@@ -1035,17 +1035,21 @@ fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
             .contains("Already a feed: News (added here)")
     );
 
-    // A site's page: its own feed found and added; asked again, it is there.
+    // A site's page: its own feed found and added; asked again, it is there. A name that holds
+    // `{count}` or `{place}` stays as it was written.
     let note = act_form(
         &mut client,
         "add",
-        &[("url", &fixture.server.url("/site")), ("name", "My notes")],
+        &[
+            ("url", &fixture.server.url("/site")),
+            ("name", "My {count} notes {place}"),
+        ],
     )
     .expect("added")
     .expect("a note");
     let notes = fixture.server.url("/notes");
     assert!(
-        note.starts_with("Added My notes: 1 article(s), 1 unread"),
+        note.starts_with("Added My {count} notes {place}: 1 article(s), 1 unread"),
         "{note}"
     );
     assert!(
@@ -1058,7 +1062,7 @@ fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
     let read_before = fixture.server.asked_for("/notes").len();
     assert!(
         refused(&mut client, &fixture.server.url("/site"), "")
-            .contains("Already a feed: My notes (added here)")
+            .contains("Already a feed: My {count} notes {place} (added here)")
     );
     assert_eq!(
         fixture.server.asked_for("/notes").len(),
@@ -1072,7 +1076,7 @@ fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
     .expect("JSON");
     assert_eq!(
         kept,
-        json!([{"url": fixture.server.url("/news"), "name": null}, {"url": notes, "name": "My notes"}]),
+        json!([{"url": fixture.server.url("/news"), "name": null}, {"url": notes, "name": "My {count} notes {place}"}]),
         "apart from the settings: the address, the name given"
     );
     client.shutdown();
@@ -1082,7 +1086,14 @@ fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
     no_key_taken(&client);
     assert_eq!(
         client.manifest.views[0].filters,
-        ["Unread", "All", "Starred", "Blog", "News", "My notes"]
+        [
+            "Unread",
+            "All",
+            "Starred",
+            "Blog",
+            "News",
+            "My {count} notes {place}"
+        ]
     );
     let remove = client
         .manifest
@@ -1092,7 +1103,10 @@ fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
         .expect("remove offered now");
     assert!(remove.confirm.is_some() && remove.key.as_deref() == Some("x"));
     notices_until(&mut client, synced);
-    assert_eq!(titles(&list(&mut client, Some("My notes"))), ["A note"]);
+    assert_eq!(
+        titles(&list(&mut client, Some("My {count} notes {place}"))),
+        ["A note"]
+    );
     let not_here = act_form(&mut client, "remove", &[("name", "Blog")]).expect_err("the settings'");
     assert!(
         format!("{not_here:#}").contains("Blog was not added here"),
@@ -1122,7 +1136,7 @@ fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
         "its marks gone with it"
     );
     assert_eq!(
-        titles(&list(&mut client, Some("My notes"))),
+        titles(&list(&mut client, Some("My {count} notes {place}"))),
         ["A note"],
         "the others' names stay"
     );
@@ -1130,7 +1144,13 @@ fn a_feed_added_in_the_window_is_read_first_kept_apart_and_removed_there() {
     let client = fixture.start_with(&settings, StartedFor::Window, None);
     assert_eq!(
         client.manifest.views[0].filters,
-        ["Unread", "All", "Starred", "Blog", "My notes"]
+        [
+            "Unread",
+            "All",
+            "Starred",
+            "Blog",
+            "My {count} notes {place}"
+        ]
     );
 }
 

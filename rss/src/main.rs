@@ -567,10 +567,8 @@ impl Rss {
             } else {
                 self.words.in_settings
             };
-            self.words
-                .taken
-                .replace("{name}", &name)
-                .replace("{place}", place)
+            // In one pass: a feed's name that holds `{place}` stays as it was written.
+            ut_plugin_kit::text::fill(self.words.taken, &[("name", &name), ("place", place)])
         })
     }
 
@@ -719,11 +717,15 @@ impl Rss {
         self.sources_changed();
         // A round tells the status line (it may have said there were no feeds).
         self.wake();
-        let mut note = words
-            .added
-            .replace("{name}", &shown)
-            .replace("{count}", &count.to_string())
-            .replace("{unread}", &unread.to_string());
+        // In one pass: a feed's title that holds `{count}` stays as it was written.
+        let mut note = ut_plugin_kit::text::fill(
+            words.added,
+            &[
+                ("name", &shown),
+                ("count", &count.to_string()),
+                ("unread", &unread.to_string()),
+            ],
+        );
         if found.url != url {
             note.push_str(&words.found_at.replace("{url}", &found.url));
         }

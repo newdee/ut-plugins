@@ -40,9 +40,52 @@ pub fn plain_breaks(text: &str) -> String {
         .collect()
 }
 
+/// `template` with each `{name}` of `values` put in, in one pass: what is put in is never read
+/// for names again, so a name, title or argument someone else wrote that holds `{server}` stays as
+/// it was written. A `{…}` not in `values` stays as it is.
+#[must_use]
+pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        // `{` is one byte: what follows it starts at 1.
+        let after = &rest[open + 1..];
+        let named = values
+            .iter()
+            .find(|(name, _)| after.starts_with(name) && after[name.len()..].starts_with('}'));
+        if let Some((name, value)) = named {
+            out.push_str(value);
+            rest = &after[name.len() + 1..];
+        } else {
+            out.push('{');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_put_in_is_not_filled_again() {
+        let values = [
+            ("tool", "{server}"),
+            ("server", "docs"),
+            ("args", "{\"a\":\"{tool}\"}"),
+        ];
+        assert_eq!(
+            fill("{tool} of {server}: {args} {other} {", &values),
+            "{server} of docs: {\"a\":\"{tool}\"} {other} {"
+        );
+        assert_eq!(fill("", &values), "");
+        assert_eq!(fill("no names", &[]), "no names");
+        assert_eq!(fill("{server}{server}", &values), "docsdocs");
+        assert_eq!(fill("日本{server}語", &values), "日本docs語");
+    }
 
     #[test]
     fn a_name_stays_on_its_line() {
