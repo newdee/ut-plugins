@@ -315,11 +315,19 @@ fn stdio(options: Options) {
             let _ = errors.write_all(junk.as_bytes());
         }
     }
+    // The id of the slow call under way: a cancel naming it is logged as such.
+    let mut slow_id: Option<Value> = None;
     for line in stdin.lock().lines() {
         let Ok(line) = line else { return };
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
+        if message.get("method").and_then(Value::as_str) == Some("notifications/cancelled")
+            && slow_id.is_some()
+            && message.pointer("/params/requestId") == slow_id.as_ref()
+        {
+            log(&server.options, "cancelled the call under way");
+        }
         if server.options.crash {
             eprintln!("fake-docs: cannot open the index: no such file");
             std::process::exit(3);
@@ -328,6 +336,7 @@ fn stdio(options: Options) {
             && message.pointer("/params/name").and_then(Value::as_str) == Some("slow_job")
             && server.options.call_slow > 0;
         if slow_call {
+            slow_id = message.get("id").cloned();
             // Answered in a thread: the next lines (a cancel) are read meanwhile.
             let mut alone = Server {
                 options: server.options.clone(),

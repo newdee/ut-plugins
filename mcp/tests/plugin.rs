@@ -1367,63 +1367,70 @@ fn calls_go_only_to_servers_the_person_opened_and_give_what_came_back() {
 
 #[test]
 fn a_call_with_no_answer_in_time_is_cancelled_and_leaves_no_process() {
-    let fixture = Fixture::new();
-    let pid_file = fixture.path("logs").join("child.pid");
-    let reaper = Reaper(pid_file.clone());
-    let docs = fixture.stdio(
-        "docs",
-        &[
-            "--era",
-            "modern",
-            "--callables",
-            "--call-slow",
-            "30",
-            "--child",
-            &pid_file.to_string_lossy(),
-        ],
-    );
-    fixture.claude(&json!({"docs": docs}), &[]);
-    let mut window = fixture.window();
-    assert_eq!(probe(&mut window, "docs"), "ready");
-    let _ = std::fs::remove_file(&pid_file);
-    act(&mut window, "calls", Some("docs")).expect("opened");
-    let started = Instant::now();
-    // This UnifyTerm waits 10 s for a tool: the plugin ends the request at 6, and the server
-    // after it, in time.
-    let (done, _) = call_answering(
-        &fixture,
-        OLD,
-        "no",
-        &json!({"server": "docs", "tool": "slow_job"}),
-    );
-    let took = started.elapsed();
-    assert_eq!(done["isError"], true, "{done}");
-    assert_eq!(done["maybeSent"], true, "counted: it may have been done");
-    assert!(
-        done.to_string()
-            .contains("No answer from docs in 6 s; it may have been done"),
-        "{done}"
-    );
-    assert!(
-        took < Duration::from_secs(10),
-        "within UnifyTerm's wait: {took:?}"
-    );
-    let child = pid_in(&pid_file);
-    assert!(reaper.gone_soon(child), "the server's child is gone");
-    let until = Instant::now() + Duration::from_secs(5);
-    while !fixture
-        .log("docs")
-        .iter()
-        .any(|line| line == "notifications/cancelled")
-    {
-        assert!(
-            Instant::now() < until,
-            "no cancel: {:?}",
-            fixture.log("docs")
+    // Both eras: in the legacy one the greeting takes the first id, so the call's is another.
+    for era in ["modern", "legacy"] {
+        let fixture = Fixture::new();
+        let pid_file = fixture.path("logs").join("child.pid");
+        let reaper = Reaper(pid_file.clone());
+        let docs = fixture.stdio(
+            "docs",
+            &[
+                "--era",
+                era,
+                "--callables",
+                "--call-slow",
+                "30",
+                "--child",
+                &pid_file.to_string_lossy(),
+            ],
         );
-        std::thread::sleep(Duration::from_millis(100));
+        fixture.claude(&json!({"docs": docs}), &[]);
+        let mut window = fixture.window();
+        assert_eq!(probe(&mut window, "docs"), "ready", "{era}");
+        let _ = std::fs::remove_file(&pid_file);
+        act(&mut window, "calls", Some("docs")).expect("opened");
+        let started = Instant::now();
+        // This UnifyTerm waits 10 s for a tool: the plugin ends the request at 6, and the
+        // server after it, in time.
+        let (done, _) = call_answering(
+            &fixture,
+            OLD,
+            "no",
+            &json!({"server": "docs", "tool": "slow_job"}),
+        );
+        let took = started.elapsed();
+        assert_eq!(done["isError"], true, "{era}: {done}");
+        assert_eq!(
+            done["maybeSent"], true,
+            "{era}: counted, it may have been done"
+        );
+        assert!(
+            done.to_string()
+                .contains("No answer from docs in 6 s; it may have been done"),
+            "{era}: {done}"
+        );
+        assert!(
+            took < Duration::from_secs(10),
+            "{era}: within UnifyTerm's wait: {took:?}"
+        );
+        let child = pid_in(&pid_file);
+        assert!(reaper.gone_soon(child), "{era}: the server's child is gone");
+        // The cancel names the call (its request id), or the server would pass it over.
+        let until = Instant::now() + Duration::from_secs(5);
+        while !fixture
+            .log("docs")
+            .iter()
+            .any(|line| line == "cancelled the call under way")
+        {
+            assert!(
+                Instant::now() < until,
+                "{era}: no cancel of the call: {:?}",
+                fixture.log("docs")
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        window.shutdown();
     }
-    window.shutdown();
 }
 
 #[test]
@@ -2100,5 +2107,32 @@ fn a_server_on_this_machine_is_reached_past_any_proxy() {
         Client::start(&[plugin()], &params, fixture.host.clone()).expect("started");
     assert!(web.url().contains("127.0.0.1"), "{}", web.url());
     assert_eq!(probe(&mut window, "web"), "ready");
+    window.shutdown();
+}
+
+#[test]
+fn a_server_closed_while_an_agents_run_lives_is_closed_to_it_at_once() {
+    let fixture = Fixture::new();
+    fixture.claude(
+        &json!({"docs": fixture.stdio("docs", &["--era", "legacy", "--callables"])}),
+        &[],
+    );
+    let mut window = fixture.window();
+    assert_eq!(probe(&mut window, "docs"), "ready");
+    act(&mut window, "calls", Some("docs")).expect("opened");
+    // One run for an agent, kept for its whole session (as `ut mcp` is).
+    let mut run = agents(&fixture);
+    let search = json!({"server": "docs", "tool": "search", "arguments": {"q": "x"}});
+    assert!(!tool(&mut run, "call", search.clone()).0, "open: called");
+    act(&mut window, "calls", Some("docs")).expect("closed");
+    let (error, text) = tool(&mut run, "call", search.clone());
+    assert!(
+        error && text.contains("not open to agents' calls"),
+        "{text}"
+    );
+    act(&mut window, "calls", Some("docs")).expect("opened again");
+    assert!(!tool(&mut run, "call", search).0, "open again: called");
+    assert_eq!(calls_in(&fixture, "docs"), 2);
+    run.shutdown();
     window.shutdown();
 }

@@ -214,3 +214,26 @@ Invariants checked on every path of `mcp_call`, probe and the tools:
 - After: Windows workspace fmt 0, clippy (all features) 0, 21 suites 403 passed, 0 failed. The
   Mac (16a7671): clippy (workspace, all features) 0 errors; mcp, kit, rss twice: 35 + 25, 32,
   8 + 21 passed each; no `fake_mcp` left.
+### Round 6 (2026-12-07): code correctness: error paths, resources, runs side by side. Clean: count 1
+
+- **Two window runs saving `calls.json` from stale memory** (one could open a server the person
+  closed in the other): suspected, asked of UnifyTerm (keepane #261). Answer (#262): one window
+  run of a plugin at a time (the machine lock `plugin-NAME`; a second window says "runs in
+  another UnifyTerm window" and takes over only when the first run ended, reading the files
+  fresh); two data directories give two `calls.json`. The premise does not hold: no change.
+- What does run beside the window: runs for agents (one `ut mcp` an agent session, for the whole
+  session). They must read `calls.json` at each call: they do (`kept_calls` loads the file in a
+  tools run). Not tested with one run kept alive: test
+  `a_server_closed_while_an_agents_run_lives_is_closed_to_it_at_once` (open, call, close in the
+  window, call refused, open, call) passed; with the run reading the file once at its start
+  (mutation): failed.
+- **The cancel names the call**: the pretend server now logs a cancel only when its `requestId` is
+  the slow call's id; the test runs both eras (the legacy greeting takes id 1 first): passed both;
+  the cancel naming the next id (mutation): failed ("no cancel of the call").
+- Error paths read: a failed start leaves no process (`Running::start` fails before one); a failed
+  greeting still ends the command, and over HTTP ends no session (none was given); a server
+  streaming notifications without an answer is held by the request's limit and the 16 MiB answer
+  bound; an ask of the person blocks the run's next request only, and `ut mcp` calls a plugin's
+  tools one at a time anyway.
+- Tests: Windows workspace fmt 0, clippy (all features) 0, 21 suites, 404 passed, 0 failed; no
+  `fake_mcp` left. No problem in the code found; two tests made stronger.
