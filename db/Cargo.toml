@@ -1,0 +1,45 @@
+[package]
+name = "unifyterm-db"
+description = "Databases in UnifyTerm: browse PostgreSQL, MySQL and SQLite schemas, preview tables, run statements and keep what ran; agents read, and change data only through three gates."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "db"
+title = "Databases"
+description = "PostgreSQL, MySQL and SQLite in UnifyTerm: browse schemas, preview tables a page at a time, run statements, keep a history; read-only by default at the server; agents query, and change data only when you turn writes on and say yes to each statement"
+needs = []
+
+[package.metadata.ut-plugin.translations.zh]
+title = "数据库"
+description = "在 UnifyTerm 里用 PostgreSQL、MySQL 和 SQLite：浏览库表结构，分页预览表，运行语句，保留历史；默认由服务器保证只读；agent 能查询，只有你打开写入并逐条同意时才能改数据"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-db"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+mysql = { version = "28", default-features = false, features = ["minimal-rust", "rustls-tls-ring"] }
+postgres = "0.19"
+rusqlite = { version = "0.43", features = ["bundled", "column_decltype", "hooks", "limits"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.30.0" }
+tempfile = "3"

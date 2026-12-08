@@ -69,9 +69,12 @@ plain-text password it writes on Windows.
 
 - A connection changed since writes were turned on (another address, database or user) has writes
   off again: what the person allowed was that database.
-- Writes off: PostgreSQL `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` on connecting;
-  MySQL `SET SESSION TRANSACTION READ ONLY`; SQLite opened read-only (`SQLITE_OPEN_READ_ONLY`).
-  The server's own error says why a write failed.
+- Writes off: PostgreSQL's session started with `default_transaction_read_only=on`; MySQL
+  `SET SESSION TRANSACTION READ ONLY`; SQLite opened read-only (`SQLITE_OPEN_READ_ONLY`).
+  The server's own error says why a write failed. (Built: MySQL's session is also set read-only
+  before each run read only, because MySQL commits before a DDL statement and runs it as the
+  session says, outside the read-only transaction. SQLite attaches no other file: `ATTACH` and
+  `VACUUM INTO` are refused by a limit of 0 attached databases.)
 - Writes on, in the window: the query form has a choice `run` (`read only`, the default, or `may
   change`). `read only` runs in a read-only transaction even when writes are on. `may change` runs
   the statement in a transaction and commits it. The person typed it and chose it: no second
@@ -90,11 +93,13 @@ plain-text password it writes on Windows.
   - `t` opens a UnifyTerm tab running the engine's own client when it is on PATH (`psql`, `mysql`,
     `sqlite3`), with host, port, user and database as options and every value after its option
     (a database or user name starting with `-` is refused). No password is passed: the client asks
-    in the tab.
+    in the tab. (Built: `sqlite3 -readonly` while writes are off; `w` and `t` also work on a
+    connection's row in the tables view.)
 - **View `tables`**: a table with `tree: true`: connections, their schemas (PostgreSQL schemas,
   MySQL databases; SQLite has one), the tables and views under them.
   - Columns: name, kind (table, view), rows (the server's estimate: `pg_class.reltuples`,
-    `information_schema.TABLES.TABLE_ROWS`; SQLite: none), size (bytes), comment.
+    `information_schema.TABLES.TABLE_ROWS`; SQLite: none), size (bytes), comment. (Built: PostgreSQL's
+    size is also an estimate, from the catalog's page counts, which take no lock.)
   - Details: the columns (name, type, null, default, key), indexes, foreign keys, and the row
     count when the person asks (`c`: `SELECT count(*)`, read-only, within the query time).
   - Keys: `Enter` details, `v` preview, `f` preview with a filter (a form: `where`, `order`), `R`
@@ -105,7 +110,9 @@ plain-text password it writes on Windows.
   - `SELECT * FROM <table> [WHERE ...] [ORDER BY ...] LIMIT 500 OFFSET n`, read-only, ordered by
     the primary key when there is one and no order was given. `next` gives the next page.
     Identifiers are quoted by the engine's rules; the filter's `where` and `order` are the
-    person's SQL, run as one statement in a read-only transaction.
+    person's SQL, run as one statement in a read-only transaction; a `;` in them is refused
+    (built). A page, a row's details and a count have 7 s (UnifyTerm waits about 10 s for a list).
+    (Built: at most 7 s; waiting for a busy connection or opening it takes from the same 9 s.)
   - Cells: text, cut at 200 characters in the table; `NULL` shown faint; bytes as `\x` hex, cut;
     numbers right-aligned. Details: the whole row, each value up to 64 KiB.
 - **View `result`**: the last statement's result, columns from the result (`manifest/changed`).
@@ -113,9 +120,12 @@ plain-text password it writes on Windows.
     500 kept; a changing statement shows the rows affected. The status line says the time taken.
   - Query time: the setting `query_seconds` (default 30, 1 to 300): PostgreSQL `statement_timeout`,
     MySQL `max_execution_time` and the socket's read time, SQLite interrupted by a progress check.
+    (Built: `max_execution_time` is for `SELECT` only, so a MySQL statement still running one
+    second past its time is stopped by `KILL QUERY` from a second connection.)
 - **View `history`**: the last 1,000 statements run (`history.jsonl`): when, connection, the
-  statement, rows, time, the error. `Enter` details; `q` on a row opens the form with that
-  statement. Statements from agents are there too, marked with the agent.
+  statement, rows, time, the error. `Enter` details; `a` on a row runs it again, read only
+  (built: a form's values are fixed in the manifest, so `q` cannot open with a row's statement).
+  Statements from agents are there too, marked with the agent.
 - Numbers (0.25): connections, failing, writes on, tables, statements today.
 
 ## 7. Agents
@@ -128,7 +138,9 @@ plain-text password it writes on Windows.
 - `db_query {connection, sql, limit?}` (`readOnly`): one statement in a read-only transaction
   (whatever the writes switch says), at most `limit` rows (100 by default, 1,000 at most), each
   value cut at 2,000 characters, the answer cut at 4 MiB with a note. Values are data, marked as
-  the database's content, not instructions. Wait: 60 s (statement time 45 s).
+  the database's content, not instructions. Wait: 60 s (statement time 45 s). (Built: the wait is
+  75 s, so a busy connection (5 s), opening it (10 s), the 45 s and MySQL's stop all fit; each
+  request has one deadline, and the statement gets what is left of it.)
 - `db_execute {connection, sql}`: refused, with why, unless writes are on for that connection;
   then `person/confirm` with the connection, "dangerous" when it is, and the statement (cut to the
   room left of 500 characters: a statement longer than that is refused, "too long to show the
