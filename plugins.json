@@ -2,6 +2,38 @@
   "format": 1,
   "plugins": [
     {
+      "name": "db",
+      "title": "Databases",
+      "description": "PostgreSQL, MySQL and SQLite in UnifyTerm: browse schemas, preview tables a page at a time, run statements, keep a history; read-only by default at the server; agents query, and change data only when you turn writes on and say yes to each statement",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/db",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.0/unifyterm-db-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "cd20e760b49c13574e428622f6f5f4c750b912ed3fa0ac342c58a496bc4a64fb"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.0/unifyterm-db-0.1.0-aarch64-apple-darwin",
+          "sha256": "48879e64cd8391a42f1925c2ee9a644a353d517128bd603f6da7d5708ae97fbe"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.0/unifyterm-db-0.1.0-x86_64-apple-darwin",
+          "sha256": "31c6bf0fffafdf22225e33a0de68c41b1313c88526cb55b4fec95ed3d7d2717c"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.0/unifyterm-db-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "63fe1c05d3ddd2d690cd2f9091798fd966536e2589c5839c267554d52c500df7"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "数据库",
+          "description": "在 UnifyTerm 里用 PostgreSQL、MySQL 和 SQLite：浏览库表结构，分页预览表，运行语句，保留历史；默认由服务器保证只读；agent 能查询，只有你打开写入并逐条同意时才能改数据"
+        }
+      }
+    },
+    {
       "name": "discovery",
       "title": "Service discovery",
       "description": "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); agents read the same; nothing is changed",
