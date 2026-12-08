@@ -13,7 +13,7 @@ folder the edit was not checked against.
 
 ## Needs
 
-- UnifyTerm 0.30.0 or later. With 0.32, the number of rows beside each filter; with 0.35, `x` opens files through UnifyTerm (below).
+- UnifyTerm 0.30.0 or later. With 0.32, the number of rows beside each filter; with 0.35, `x` opens files through UnifyTerm (below); with 0.36, `h` goes up a folder and the icons follow the font (below).
 - `git` on PATH for the git column (optional).
 - macOS: the trash goes through Finder, so Finder's Put Back works; the first time, macOS may
   ask whether UnifyTerm may control Finder (System Settings › Privacy & Security › Automation).
@@ -39,7 +39,7 @@ The settings, all optional:
 [plugins.files.settings]
 start = "~/projects"       # the folder it starts at (default your home folder); after that, the last one shown
 hidden = false             # show hidden entries at the start (. changes it, and it is kept)
-icons = "nerd"             # a Nerd Font's icons (as keepane's), for a font that has them; default "emoji"
+icons = "auto"             # default: a Nerd Font's icons (as keepane's) when UnifyTerm 0.36 says its font draws them, else emoji; "nerd" or "emoji" whatever the font
 editor = "nvim"            # for e; else VISUAL, EDITOR, else notepad (Windows) or vi; or ["program", "arguments"]
 shell = "pwsh"             # for T; else pwsh or powershell (Windows), SHELL or sh elsewhere
 git = "/usr/bin/git"       # else found on PATH
@@ -54,7 +54,7 @@ locale = "zh-CN"           # over UnifyTerm's language
 | Filters | *Here*: the folder. *Recent*: the files under it, newest first. *Large*: the files under it, largest first. Under it: at most 200 shown, 20,000 files looked at, 5 s; `.git`, `node_modules`, `target` and hidden folders are skipped; the status line says when the walk stopped early. |
 | Details | Kind, size, changed, permissions, where a link points, git state; then a file's text with line numbers (the first 256 KiB, at most 2,000 lines), a binary file's first 512 bytes in hex, or a folder's entries. |
 | Numbers (UnifyTerm 0.25) | Entries, size of the files here, changes waiting, paths given to agents. |
-| `l` / `-` | Into a folder / up a folder, the cursor on the folder you left. |
+| `l` / `h` or `-` | Into a folder / up a folder, the cursor on the folder you left. `h` with UnifyTerm 0.36 or later (before, `h` is UnifyTerm's), also from an empty folder; on the row of views `h` stays UnifyTerm's view before, which `?` notes. |
 | `.` | Show or hide hidden entries. |
 | `i` Edit as text | A form with the folder as lines `/001 name`. Change a name: renamed (a `/` in it moves it into a folder, made when missing). Delete a line: to the trash. Add a line with no number: a new file, a folder when it ends with `/`. Every line is checked first: numbers twice or unknown, empty names, `.` and `..`, names that leave the folder, two entries with one name, a path under a file, names your system refuses. A folder holding a name with a line break or a control character, a space at either end, or bytes that are not Unicode, is not edited as text. |
 | `=` Do the changes | Asks, listing every change (at most 30 named), then does them: the trash, renames (through a temporary name when names swap), new entries. The first failure stops the rest, and says how far it got. Another folder, or `i` again, lets kept changes go. |

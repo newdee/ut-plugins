@@ -66,6 +66,9 @@ pub struct Hello {
     pub host_version: String,
     /// The proxy the settings name (`socks5://…`, `http://…`).
     pub proxy: Option<String>,
+    /// UnifyTerm's window says its font draws Nerd Font icons (`host.nerdFont`, 0.36); false when
+    /// not told (an older host, `ut mcp`, `ut plugin check`) or not `true`.
+    pub nerd_font: bool,
 }
 
 impl Hello {
@@ -113,6 +116,7 @@ impl Hello {
                 .unwrap_or_default()
                 .to_owned(),
             proxy,
+            nerd_font: params.pointer("/host/nerdFont") == Some(&Value::Bool(true)),
         }
     }
 
@@ -563,6 +567,17 @@ mod tests {
         assert!(!at("0.15.9").host_at_least(0, 16));
         assert!(!bare.host_at_least(0, 16), "unknown: older");
         assert!(!at("x.y").host_at_least(0, 1));
+    }
+
+    #[test]
+    fn the_window_s_nerd_font_is_read_and_anything_else_is_no() {
+        let nerd = |host: Value| Hello::read(&json!({"host": host})).nerd_font;
+        assert!(nerd(json!({"version": "0.36.0", "nerdFont": true})));
+        assert!(!nerd(json!({"version": "0.36.0", "nerdFont": false})));
+        assert!(!nerd(json!({"version": "0.35.0"})), "not told: no");
+        assert!(!nerd(json!({"nerdFont": "true"})), "not a bool: no");
+        assert!(!nerd(json!({"nerdFont": 1})));
+        assert!(!Hello::read(&json!({})).nerd_font);
     }
 
     #[test]

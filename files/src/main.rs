@@ -187,26 +187,39 @@ fn tag(text: &str, color: Option<&str>) -> Value {
 /// What marks each entry (the `icons` setting): emoji, which every system draws (shown as
 /// pictures with no variation selector, two columns each), or a Nerd Font's icons, which only a
 /// font that has them draws (one column each).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icons {
-    #[default]
     Emoji,
     Nerd,
 }
 
 impl Icons {
-    /// The `icons` setting: `"emoji"` (also when not set) or `"nerd"`; anything else is said,
-    /// and emoji are used.
+    /// The `icons` setting: `"auto"` (also when not set): a Nerd Font's icons when UnifyTerm's
+    /// window says its font draws them (0.36), else emoji; `"emoji"` or `"nerd"`: those, whatever
+    /// the font. Anything else is said, and `"auto"` is used.
     fn of(hello: &Hello) -> std::result::Result<Self, String> {
+        let auto = if hello.nerd_font {
+            Self::Nerd
+        } else {
+            Self::Emoji
+        };
         match hello.settings.get("icons") {
-            None | Some(Value::Null) => Ok(Self::Emoji),
-            Some(Value::String(word)) if word.trim() == "emoji" => Ok(Self::Emoji),
-            Some(Value::String(word)) if word.trim() == "nerd" => Ok(Self::Nerd),
-            Some(other) => Err(format!(
-                "icons: {} (emoji or nerd)",
-                preview::safe(&other.to_string())
-            )),
+            None | Some(Value::Null) => Ok(auto),
+            Some(Value::String(word)) => match word.trim() {
+                "auto" => Ok(auto),
+                "emoji" => Ok(Self::Emoji),
+                "nerd" => Ok(Self::Nerd),
+                _ => Err(Self::refused(&Value::String(word.clone()))),
+            },
+            Some(other) => Err(Self::refused(other)),
         }
+    }
+
+    fn refused(value: &Value) -> String {
+        format!(
+            "icons: {} (auto, emoji or nerd)",
+            preview::safe(&value.to_string())
+        )
     }
 
     /// The emoji or the Nerd Font icon, as set.
@@ -441,7 +454,11 @@ impl Plugin {
                 .take()
                 .map_or(why.clone(), |before| format!("{before} · {why}"));
             start_problem = Some(said);
-            Icons::Emoji
+            if hello.nerd_font {
+                Icons::Nerd
+            } else {
+                Icons::Emoji
+            }
         });
         let hidden = kept.hidden.unwrap_or_else(|| hello.flag("hidden", false));
         let load = |file: &str| data.as_ref().map(|dir| dir.join(file));
@@ -577,7 +594,7 @@ impl Plugin {
         if let Some(asked) = self.sync_question() {
             sync["confirm"] = json!(asked);
         }
-        json!({
+        let mut manifest = json!({
             "protocol": rpc::PROTOCOL,
             "name": "files",
             "title": words.title,
@@ -618,7 +635,18 @@ impl Plugin {
                 {"id": "found_open", "title": words.found_open, "key": "l", "on": "item", "views": [FOUND]}
             ],
             "tools": tools::offered()
-        })
+        });
+        // UnifyTerm 0.36 gives h to a plugin in a table's rows (nothing is left of them); older
+        // ones keep it ("to the list") and warn of the action, so it is offered from 0.36 only.
+        // On the view, not an item: an empty folder has no row, and h still goes up from it. On
+        // the row of views h stays UnifyTerm's (the view before), which its `?` notes.
+        if self.hello.host_at_least(0, 36)
+            && let Some(actions) = manifest["actions"].as_array_mut()
+        {
+            let up = json!({"id": "up_h", "title": words.up, "key": "h", "on": "view", "views": [FILES]});
+            actions.insert(2, up);
+        }
+        manifest
     }
 
     fn move_form(&self, title: &str, submit: &str, destinations: &[String]) -> Value {
@@ -1289,7 +1317,7 @@ impl Plugin {
                 let dropped = self.go(path)?;
                 Ok(Self::opened(dropped, &self.first_row()))
             }
-            "up" => {
+            "up" | "up_h" => {
                 let folder = self.folder();
                 let Some(parent) = folder
                     .parent()
@@ -1986,6 +2014,38 @@ mod tests {
         assert_eq!(file_icon("main.RS"), "🦀");
         assert_eq!(file_icon("Dockerfile"), "🐳");
         assert_eq!(file_icon("noext"), "📄");
+    }
+
+    #[test]
+    fn icons_follow_the_window_s_font_unless_set() {
+        let hello = |settings: Value, nerd: Option<bool>| {
+            let mut host = json!({"version": "0.36.0"});
+            if let Some(nerd) = nerd {
+                host["nerdFont"] = json!(nerd);
+            }
+            Hello::read(&json!({"host": host, "settings": settings}))
+        };
+        let of = |settings: Value, nerd: Option<bool>| Icons::of(&hello(settings, nerd));
+        assert_eq!(of(json!({}), Some(true)), Ok(Icons::Nerd), "not set: auto");
+        assert_eq!(of(json!({}), Some(false)), Ok(Icons::Emoji));
+        assert_eq!(
+            of(json!({}), None),
+            Ok(Icons::Emoji),
+            "an older host: emoji, as 0.1.1"
+        );
+        assert_eq!(of(json!({"icons": " auto "}), Some(true)), Ok(Icons::Nerd));
+        assert_eq!(of(json!({"icons": "auto"}), None), Ok(Icons::Emoji));
+        assert_eq!(
+            of(json!({"icons": "emoji"}), Some(true)),
+            Ok(Icons::Emoji),
+            "set: whatever the font"
+        );
+        assert_eq!(of(json!({"icons": "nerd"}), Some(false)), Ok(Icons::Nerd));
+        assert_eq!(of(json!({"icons": "nerd"}), None), Ok(Icons::Nerd));
+        for odd in [json!("NERD"), json!(true), json!(5)] {
+            let said = of(json!({"icons": odd}), Some(true)).expect_err("odd");
+            assert!(said.contains("(auto, emoji or nerd)"), "{said}");
+        }
     }
 
     #[test]

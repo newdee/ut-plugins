@@ -89,6 +89,7 @@ impl Fixture {
                 name: "UnifyTerm".into(),
                 version: NEW.into(),
                 os: std::env::consts::OS.into(),
+                nerd_font: None,
             },
             data_dir: self.data.path().to_path_buf(),
             settings: settings.clone(),
@@ -1797,7 +1798,7 @@ fn icons_are_emoji_unless_the_settings_ask_for_a_nerd_font_s() {
         ]
     );
     drop(client);
-    // Set wrong: said, and emoji.
+    // Set wrong: said, and read as "auto": emoji, since this host tells nothing of its font.
     let mut wrong = json!({"icons": "fancy"});
     wrong["start"] = fixture.settings()["start"].clone();
     let mut client = fixture.start(&wrong, StartedFor::Window);
@@ -1808,11 +1809,11 @@ fn icons_are_emoji_unless_the_settings_ask_for_a_nerd_font_s() {
     let said = statuses(&mut client, Duration::from_secs(2));
     assert!(
         said.iter()
-            .any(|(text, _)| text.contains("icons: \"fancy\" (emoji or nerd)")),
+            .any(|(text, _)| text.contains("icons: \"fancy\" (auto, emoji or nerd)")),
         "{said:?}"
     );
     drop(client);
-    // Not a word, or not in its case: emoji; spaces around "nerd" do not count.
+    // Not a word, or not in its case: "auto" (emoji here); spaces around "nerd" do not count.
     for (value, first) in [
         (json!(true), "📁 docs/"),
         (json!(5), "📁 docs/"),
@@ -1852,4 +1853,136 @@ fn x_on_unifyterm_0_35_has_unifyterm_open_the_entry() {
         reason(&refused)
     );
     assert_eq!(host.opens(), []);
+}
+
+#[test]
+fn h_goes_up_a_folder_on_unifyterm_0_36_and_is_not_offered_before() {
+    let fixture = Fixture::new();
+    let keys_of = |manifest: &Value, view: &str| -> Vec<(String, String)> {
+        manifest["actions"]
+            .as_array()
+            .expect("actions")
+            .iter()
+            .filter(|action| {
+                action["views"]
+                    .as_array()
+                    .is_some_and(|views| views.contains(&json!(view)))
+            })
+            .map(|action| {
+                (
+                    action["key"].as_str().unwrap_or_default().to_owned(),
+                    action["id"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    };
+    for older in ["0.30.0", "0.35.1"] {
+        let mut params = fixture.params(&fixture.settings(), StartedFor::Window);
+        params.host.version = older.into();
+        let (mut client, _) =
+            Client::start(&[plugin()], &params, Host::new("files", None)).expect("started");
+        let manifest = manifest(&mut client);
+        assert!(
+            !keys_of(&manifest, "files")
+                .iter()
+                .any(|(key, _)| key == "h"),
+            "{older}: h is UnifyTerm's"
+        );
+    }
+    let mut params = fixture.params(&fixture.settings(), StartedFor::Window);
+    params.host.version = "0.36.0".into();
+    let (mut client, _) =
+        Client::start(&[plugin()], &params, Host::new("files", None)).expect("started");
+    let manifest = manifest(&mut client);
+    // UnifyTerm 0.36's own check: h is the plugin's on the list. Only on the row of views is it
+    // UnifyTerm's (the view before), as it should be; `on: view` keeps h going up from an empty
+    // folder, which has no row for `on: item`.
+    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        clashes,
+        ["action up_h: h is taken in view files (table), in the list of views: view before"]
+    );
+    let files = keys_of(&manifest, "files");
+    assert!(
+        files.contains(&("h".to_owned(), "up_h".to_owned())),
+        "{files:?}"
+    );
+    assert!(
+        files.contains(&("-".to_owned(), "up".to_owned())),
+        "- stays: {files:?}"
+    );
+    for view in ["places", "found"] {
+        assert!(
+            !keys_of(&manifest, view).iter().any(|(key, _)| key == "h"),
+            "not in {view}"
+        );
+    }
+    assert_eq!(
+        action(&manifest, "up_h")["on"],
+        "view",
+        "an empty folder has no row, and h still goes up"
+    );
+    run(&mut client, "enter", Some(&fixture.id("docs")), None).expect("entered");
+    let done = run(&mut client, "up_h", None, None).expect("up");
+    assert_eq!(done.open.expect("opens").item, fixture.id("docs"));
+    assert_eq!(rows(&mut client, "files", None).len(), 4);
+    // From an empty folder, which has no row: h still goes up.
+    std::fs::create_dir(fixture.path("empty")).expect("made");
+    run(&mut client, "enter", Some(&fixture.id("empty")), None).expect("entered");
+    assert_eq!(rows(&mut client, "files", None).len(), 0, "no row");
+    let done = run(&mut client, "up_h", None, None).expect("up from an empty folder");
+    assert_eq!(done.open.expect("opens").item, fixture.id("empty"));
+    // At the top of the disk: said, as `-` says it.
+    let top = fixture.root.path().ancestors().last().expect("a top");
+    let top = top.display().to_string();
+    run(&mut client, "enter", Some(&top), None).expect("the top");
+    let refused = run(&mut client, "up_h", None, None).expect_err("nothing above");
+    assert!(
+        reason(&refused).contains("At the top already"),
+        "{}",
+        reason(&refused)
+    );
+}
+
+#[test]
+fn icons_follow_unifyterm_s_font_unless_the_settings_say_which() {
+    let fixture = Fixture::new();
+    let first = |icons: Option<&str>, nerd_font: Option<bool>| -> String {
+        let mut settings = fixture.settings();
+        if let Some(icons) = icons {
+            settings["icons"] = json!(icons);
+        }
+        let mut params = fixture.params(&settings, StartedFor::Window);
+        params.host.version = "0.36.0".into();
+        params.host.nerd_font = nerd_font;
+        let (mut client, _) =
+            Client::start(&[plugin()], &params, Host::new("files", None)).expect("started");
+        names_of(&rows(&mut client, "files", None))[0].clone()
+    };
+    let (nerd, emoji) = ("\u{f07b} docs/", "📁 docs/");
+    for (icons, nerd_font, shown) in [
+        // Not set, or "auto": as the window's font draws.
+        (None, Some(true), nerd),
+        (None, Some(false), emoji),
+        (None, None, emoji),
+        (Some("auto"), Some(true), nerd),
+        (Some(" auto "), Some(true), nerd),
+        (Some("auto"), None, emoji),
+        // Set: whatever the font.
+        (Some("emoji"), Some(true), emoji),
+        (Some("nerd"), Some(false), nerd),
+        (Some("nerd"), None, nerd),
+        // Set wrong: as "auto".
+        (Some("fancy"), Some(true), nerd),
+        (Some("fancy"), Some(false), emoji),
+    ] {
+        assert_eq!(
+            first(icons, nerd_font),
+            shown,
+            "icons {icons:?}, nerdFont {nerd_font:?}"
+        );
+    }
 }

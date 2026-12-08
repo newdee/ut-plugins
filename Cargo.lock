@@ -3489,7 +3489,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-files"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3502,7 +3502,7 @@ dependencies = [
  "tempfile",
  "trash",
  "unicode-normalization",
- "unifyterm-plugin 0.35.0",
+ "unifyterm-plugin 0.36.0",
  "ut-plugin-kit",
 ]
 
@@ -3576,8 +3576,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-history"
-version = "0.35.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+version = "0.36.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.36.0#8d9d15e9aa24d071a6adcf08c7c95dd057aa8732"
 dependencies = [
  "anyhow",
  "dirs",
@@ -3683,16 +3683,16 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-plugin"
-version = "0.35.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+version = "0.36.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.36.0#8d9d15e9aa24d071a6adcf08c7c95dd057aa8732"
 dependencies = [
  "anyhow",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "unifyterm-process 0.35.0",
- "unifyterm-rich 0.35.0",
- "unifyterm-secrets 0.35.0",
+ "unifyterm-process 0.36.0",
+ "unifyterm-rich 0.36.0",
+ "unifyterm-secrets 0.36.0",
  "ureq",
 ]
 
@@ -3730,8 +3730,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-process"
-version = "0.35.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+version = "0.36.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.36.0#8d9d15e9aa24d071a6adcf08c7c95dd057aa8732"
 dependencies = [
  "log",
  "windows-sys 0.61.2",
@@ -3798,8 +3798,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-rich"
-version = "0.35.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+version = "0.36.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.36.0#8d9d15e9aa24d071a6adcf08c7c95dd057aa8732"
 dependencies = [
  "ego-tree",
  "pulldown-cmark",
@@ -3889,8 +3889,8 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-secrets"
-version = "0.35.0"
-source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+version = "0.36.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.36.0#8d9d15e9aa24d071a6adcf08c7c95dd057aa8732"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3899,8 +3899,8 @@ dependencies = [
  "getrandom 0.4.3",
  "keyring",
  "rusqlite",
- "unifyterm-history 0.35.0",
- "unifyterm-process 0.35.0",
+ "unifyterm-history 0.36.0",
+ "unifyterm-process 0.36.0",
 ]
 
 [[package]]
