@@ -37,25 +37,25 @@
       "name": "discovery",
       "title": "Service discovery",
       "description": "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); agents read the same; nothing is changed",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/discovery",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "7315665fb9c7efd032a5f6343b0affa0fd885df83c122670f871b1f142236e10"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-x86_64-unknown-linux-musl",
+          "sha256": "627f0c1fa2894fb3c25923fc84df43adebda3ed0b865ff0379cc0a2477af4191"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-aarch64-apple-darwin",
-          "sha256": "81d5338757f1877cde2d9c79edecf240c571f086076358d761a10bda60487416"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-aarch64-apple-darwin",
+          "sha256": "d0a99e81624fffdcc1925310bd25f8d783b1c423e160e8524b3005f66876b130"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-x86_64-apple-darwin",
-          "sha256": "42453a9dcce491377be92ae0dd1d41f0ac8b20041d748641874af6267776dcd8"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-x86_64-apple-darwin",
+          "sha256": "4fe619bcd75a10e5ef9da6562f18b0c5516e863f3177d9a7b2563d40fee9e47e"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.0/unifyterm-discovery-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "f337909cb7810f75289cbc8f6cded47683fd5f7b47bdf31316f839ce17008eb4"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-x86_64-pc-windows-msvc.exe",
+          "sha256": "33ae3cdfd19899471be76d7b222a74b19459aa4a1279eeebb601cfd100df90fa"
         }
       },
       "translations": {
