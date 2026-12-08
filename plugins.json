@@ -426,6 +426,40 @@
           "description": "UnifyTerm 里你的 tailnet 中的机器：在线或离线、直连或经中继、地址和所有者，机器上线或离线时提醒，在标签页里 ping 和 SSH，通过 tailscale 命令"
         }
       }
+    },
+    {
+      "name": "temporal",
+      "title": "Temporal",
+      "description": "Temporal workflows in UnifyTerm: running, failed and timed out ones with counts, why one is stuck (its pending activity and last failure), its history as a timeline, task queues with no worker, signal, cancel and terminate (each asked), read tools for agents, through the temporal command",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/temporal",
+      "needs": [
+        "temporal"
+      ],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "46e3b930637d5cc71d35073f01e9af21464260ec5c370f94b84e14dae25d75a8"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-aarch64-apple-darwin",
+          "sha256": "fae3c3df340e6730ea29f0a78d25db7aabe734610407643baa2d232eb45887e1"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-x86_64-apple-darwin",
+          "sha256": "99fa69869c8487af18970de3c7aa6d5052302d433b5fd50e23ffe3bb2098dcf5"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "ffe4390a3a8cbe45b23f1998ef870b8eca016be095a60a534dec4f1e08914cff"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "Temporal",
+          "description": "UnifyTerm 里的 Temporal 工作流：运行中、失败、超时的工作流和数量，卡住的原因（待执行的 activity 和最后一次失败），历史画成时间线，没有 worker 的任务队列，signal、cancel、terminate（每次都问），给 agent 的读取工具，通过 temporal 命令"
+        }
+      }
     }
   ]
 }
