@@ -3564,6 +3564,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-history"
+version = "0.32.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "regex",
+ "rusqlite",
+]
+
+[[package]]
 name = "unifyterm-ics"
 version = "0.3.0"
 dependencies = [
@@ -3645,6 +3656,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-plugin"
+version = "0.32.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "unifyterm-process 0.32.0",
+ "unifyterm-rich 0.32.0",
+ "unifyterm-secrets 0.32.0",
+ "ureq",
+]
+
+[[package]]
 name = "unifyterm-process"
 version = "0.26.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
@@ -3664,6 +3690,14 @@ dependencies = [
 name = "unifyterm-process"
 version = "0.30.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.30.0#ef9142d0d79760c62a09cadacd868e3f53ed9d40"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "unifyterm-process"
+version = "0.32.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
 dependencies = [
  "log",
 ]
@@ -3709,6 +3743,17 @@ dependencies = [
 name = "unifyterm-rich"
 version = "0.30.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.30.0#ef9142d0d79760c62a09cadacd868e3f53ed9d40"
+dependencies = [
+ "ego-tree",
+ "pulldown-cmark",
+ "scraper",
+ "url",
+]
+
+[[package]]
+name = "unifyterm-rich"
+version = "0.32.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
 dependencies = [
  "ego-tree",
  "pulldown-cmark",
@@ -3781,6 +3826,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-secrets"
+version = "0.32.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "chacha20poly1305",
+ "getrandom 0.4.3",
+ "keyring",
+ "rusqlite",
+ "unifyterm-history 0.32.0",
+ "unifyterm-process 0.32.0",
+]
+
+[[package]]
 name = "unifyterm-ssh"
 version = "0.1.0"
 dependencies = [
@@ -3804,6 +3865,20 @@ dependencies = [
  "serde_json",
  "tempfile",
  "unifyterm-plugin 0.26.2",
+ "ut-plugin-kit",
+]
+
+[[package]]
+name = "unifyterm-temporal"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unifyterm-plugin 0.32.0",
  "ut-plugin-kit",
 ]
 

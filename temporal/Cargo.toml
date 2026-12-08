@@ -1,0 +1,40 @@
+[package]
+name = "unifyterm-temporal"
+description = "Temporal in UnifyTerm: the workflows of a namespace, the stuck and failed ones first, a workflow's history as a timeline, task queues and their workers, signal, cancel and terminate when asked."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "temporal"
+title = "Temporal"
+description = "Temporal workflows in UnifyTerm: running, failed and timed out ones with counts, why one is stuck (its pending activity and last failure), its history as a timeline, task queues with no worker, signal, cancel and terminate (each asked), read tools for agents, through the temporal command"
+needs = ["temporal"]
+
+[package.metadata.ut-plugin.translations.zh]
+title = "Temporal"
+description = "UnifyTerm 里的 Temporal 工作流：运行中、失败、超时的工作流和数量，卡住的原因（待执行的 activity 和最后一次失败），历史画成时间线，没有 worker 的任务队列，signal、cancel、terminate（每次都问），给 agent 的读取工具，通过 temporal 命令"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-temporal"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.32.0" }
+tempfile = "3"
