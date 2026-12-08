@@ -35,17 +35,21 @@ user with the demo on 2026-12-07.
 
 ## 4. Reading the config
 
-- Files: the setting `config` (default `~/.ssh/config`), and every `Include` in it, as OpenSSH
-  reads them: relative paths under `~/.ssh`, `~` expanded, globs (`*`, `?`) matched in name order,
-  nested up to 16 deep, each file once.
+- Files: `config` in the setting `folder` (default `~/.ssh`; when set, `ssh` gets `-F` with it),
+  and every `Include` in it, as OpenSSH reads them: relative paths under the folder, `~` expanded,
+  globs (`*`, `?`) matched in name order, nested up to 16 deep, a file that includes itself not
+  read again. A file included inside a `Host` block applies only where that block does (OpenSSH's
+  `SSHCONF_NEVERMATCH`): a `Host x` written there is no host unless that block takes `x` too
+  (checked against OpenSSH 9.5's `ssh -G`).
 - A host's settings as OpenSSH takes them: every `Host` block in file order whose patterns match
   the alias (with `!` negation), the first value of each keyword winning. `Match` blocks are not
   evaluated (their conditions need the connection): the host's details say a `Match` block may
-  change it, and show `ssh -G ALIAS` (OpenSSH's own reading) when the person opens them.
+  change it, and show `ssh -G -- ALIAS` (OpenSSH's own reading) when the person opens them.
 - Kept per host: alias, group, `HostName` (else the alias), `User`, `Port` (else 22),
   `ProxyJump`, `IdentityFile`s, forwards, and the file and line it is written at.
-- Read on start, on `R`, and when a file's time changes (looked at every 10 s).
-- Bounds: 1 MiB a file, 64 files, 2,000 hosts.
+- Read on start, on `R`, and again every 10 s (a few small files: read whole, compared with the
+  last read; a file newly matched by an `Include` glob is found too).
+- Bounds: 1 MiB a file, 64 file reads, 2,000 hosts.
 
 ## 5. The window
 
@@ -55,24 +59,35 @@ user with the demo on 2026-12-07.
   - Filters: All, Reachable, Unreachable, Not probed.
   - Details: every setting as read, the file and line, the identity files (and whether each is in
     the agent), the forwards, `ssh -G`'s reading (run when the details are asked, 5 s).
-  - Keys: `Enter` connect (a `tab` running `ssh ALIAS`), `p` probe, `P` probe all (8 at a time),
-    `o` quick connect (a form: `user@host:port`; a tab running `ssh -p PORT user@host`), `R`
+  - Keys: `c` connect (a `tab` running `ssh -- ALIAS`; an action's key is a typed character, so
+    not `Enter`, which opens the details), `p` probe (a host, a group, or the marked rows), `P`
+    probe all (8 at a time),
+    `o` quick connect (a form: `user@host:port`; a tab running `ssh -p PORT -l USER -- HOST`,
+    with `-F` as every `ssh` the plugin runs when the setting `folder` is given), `R`
     read the config again.
 - **View `tunnels`**: each host with forwards: the forwards (`L 5432 → db:5432`, `D 1080`), the
   state (stopped, starting, running, ended with what `ssh` said), since when.
-  - Keys: `s` start (`ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes ALIAS`: keys and the
+  - Keys: `s` start (`ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -- ALIAS`: keys and the
     agent only, a forward that cannot bind ends it at once), `x` stop.
-  - The plugin's run ending ends every tunnel it started; none outlives it.
+  - The plugin's run ending ends every tunnel it started; none outlives it. UnifyTerm's
+    `shutdown`: the plugin ends each `ssh -N` and writes them stopped. A plugin that ends with no
+    word: UnifyTerm ends its process tree (`taskkill /T`; a signal to its process group), the
+    tunnels with it.
+  - Running: alive 3 s (`ssh -N` says nothing when its forwards are up); a forward that cannot bind
+    or a refused login ends it before.
 - **View `keys`**: each `~/.ssh/*.pub`: type, bits, the SHA256 fingerprint (computed from the
   public key), comment, whether the agent has it (`ssh-add -l`), the hosts that name it.
 - Numbers (0.25): hosts, reachable, unreachable, tunnels running, keys in the agent.
 
 ## 6. Agents
 
-- `ssh_hosts {filter?, query?}`: the hosts with group, address, jump host, last probe.
+- `ssh_hosts {filter?, query?, limit?}`: the hosts with group, address, jump host, last probe.
 - `ssh_tunnels {}`: the tunnels and their states.
 - Read only; a run for agents probes nothing, starts nothing, and reads the window's kept files
-  (`probes.json`, `tunnels.json`) and the config itself.
+  (`probes.json`, `tunnels.json`) and the config itself. The window's run writes `tunnels.json`
+  every 10 s: one older than 30 s is of no run, and the agents are told no tunnel runs.
+- A probe is kept with the address it was made at (`hostname:port`): when the config gives the
+  host another address, that probe is not shown (same lesson as discovery 0.1.0's kept reads).
 
 ## 7. How it is built
 
@@ -90,7 +105,12 @@ user with the demo on 2026-12-07.
 - `Match` blocks are not evaluated in the list: `ssh -G` in the details shows the truth.
 - A tunnel that needs a password cannot start (BatchMode): the state says so; the person starts
   it from a tab instead.
-- Windows' OpenSSH agent is a service: `ssh-add -l` says when it is not running.
-- A host alias, a hostname or a key path is written by someone (a config file, an `Include`): it
-  goes to `ssh`, `ssh -G` and `ssh-keygen` after `--`, never where it could be read as an option
-  (an alias `-oProxyCommand=…` would run a command). Same lesson as discovery 0.1.0, round 7.
+- Windows' OpenSSH agent is a service: `ssh-add -l` says when it is not running ("Error connecting
+  to agent"), shown as "no agent", not as an agent holding none.
+- Windows' OpenSSH refuses a config file another user may change ("Bad owner or permissions"):
+  the plugin reads the file all the same; `ssh -G` in the details shows OpenSSH's refusal.
+- A host alias is written by someone (a config file, an `Include`): it goes to `ssh` (tab, tunnel,
+  `ssh -G`) after `--`, never where it could be read as an option (an alias `-oProxyCommand=…`
+  would run a command). Same lesson as discovery 0.1.0, round 7. Hostnames and key paths go to no
+  program: probes connect themselves, fingerprints are computed here (no `ssh-keygen`). The quick
+  connect host goes after `--`, its user after `-l`, its port after `-p`.

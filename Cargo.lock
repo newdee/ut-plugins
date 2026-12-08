@@ -3060,6 +3060,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-ssh"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "unifyterm-plugin 0.30.0",
+ "ut-plugin-kit",
+]
+
+[[package]]
 name = "unifyterm-tailscale"
 version = "0.1.0"
 dependencies = [

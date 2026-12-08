@@ -68,14 +68,17 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     write_whole(path, &serde_json::to_vec(value)?)
 }
 
-/// Writes `bytes` to `path`: to a file beside it first (named for this run, so two runs writing
-/// the same file never share it), then put in its place, so a reader never sees half of it.
+/// Writes `bytes` to `path`: to a file beside it first, then put in its place, so a reader never
+/// sees half of it. The file beside is named for this run and this write, so two runs, or two
+/// threads of one run, writing the same file never share it: the last one put in place stays.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
     }
+    let write = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut beside = path.as_os_str().to_owned();
-    beside.push(format!(".{}.new", std::process::id()));
+    beside.push(format!(".{}.{write}.new", std::process::id()));
     let beside = std::path::PathBuf::from(beside);
     let written = std::fs::write(&beside, bytes)
         .with_context(|| format!("writing {}", beside.display()))
@@ -175,6 +178,45 @@ mod tests {
         assert!(save(&path, &BTreeMap::from([("a".to_owned(), 1_u32)])).is_err());
         assert_eq!(names_in(folder.path()), ["state.json"], "no .new left");
         assert!(path.join("inside").exists(), "what was there, as it was");
+    }
+
+    #[test]
+    fn threads_of_one_run_writing_the_same_file_leave_it_whole() {
+        // Each thread writes its own map, many times: what is in place is always one whole map.
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("state.json");
+        let threads: Vec<_> = (0..8_u32)
+            .map(|thread| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let kept: BTreeMap<String, String> = (0..200)
+                        .map(|n| (format!("{thread}-{n}"), "x".repeat(64)))
+                        .collect();
+                    (0..50).filter(|_| save(&path, &kept).is_err()).count()
+                })
+            })
+            .collect();
+        let failed: usize = threads
+            .into_iter()
+            .map(|thread| thread.join().expect("joined"))
+            .sum();
+        assert_eq!(failed, 0, "every write put in place");
+        let read: BTreeMap<String, String> =
+            serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("whole JSON");
+        assert_eq!(read.len(), 200);
+        let first = read
+            .keys()
+            .next()
+            .expect("a key")
+            .split('-')
+            .next()
+            .map(str::to_owned);
+        assert!(
+            read.keys()
+                .all(|key| key.split('-').next().map(str::to_owned) == first),
+            "one thread's map"
+        );
+        assert_eq!(names_in(folder.path()), ["state.json"], "no .new left");
     }
 
     #[test]
