@@ -55,7 +55,7 @@ New risk looked at: GitHub's rate (10 calls every 30 s while a run goes, and one
 
 ### Round 1 (found problems: the count starts again): code correctness, error paths
 
-Read board.rs and the table's actions in main.rs line by line, and how UnifyTerm takes a refused read (uni-term `plugin_view.rs:1059`, `plugin_side.rs:337`: only an answer replaces the rows; a refusal is written in the view's line and the rows stay).
+Read board.rs and the table's actions in main.rs line by line, and how UnifyTerm takes a refused read (UnifyTerm's source `plugin_view.rs:1059`, `plugin_side.rs:337`: only an answer replaces the rows; a refusal is written in the view's line and the rows stay).
 
 - The search: lowercased in `board_rows` (main.rs:336) before `rows` compares: right.
 - Every repository unreadable (offline, signed out): the read is a refusal, UnifyTerm keeps the rows and says why: right. **But the refusal replaced the last good read in the board's one slot**: `w`, `r` and `A` on the rows still shown said "no such run"; and a later read that left a repository unread could not keep its runs (only an `Ok` before was looked at). **The same in 0.4.0's timeline**: a failed read of a pull request's runs replaced them, and `w` on its rows found no page.

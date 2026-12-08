@@ -28,7 +28,7 @@ Shannon's methods used: similar problem (tailscale's fix, the five loops that we
 
 ### Round 1 (clean 1): static consistency, and the whole workspace
 
-- b0fb90e. `git diff git-v0.1.0 -- git/src`: `main.rs` only, 4 lines in and 4 out (the import, the loop's end); no `RecvTimeoutError` left in git; `rpc::rest` used by git and tailscale. What the record and the notes say against the code: `READ_FAIR` 4 s (`git/src/repo.rs:47`), `pause_after` kept, `ut plugin update` exists (uni-term `crates/ut/src/plugin.rs:32`), "nothing else changed" (the diff above).
+- b0fb90e. `git diff git-v0.1.0 -- git/src`: `main.rs` only, 4 lines in and 4 out (the import, the loop's end); no `RecvTimeoutError` left in git; `rpc::rest` used by git and tailscale. What the record and the notes say against the code: `READ_FAIR` 4 s (`git/src/repo.rs:47`), `pause_after` kept, `ut plugin update` exists (UnifyTerm's source `crates/ut/src/plugin.rs:32`), "nothing else changed" (the diff above).
 - Workspace: `cargo fmt --check` 0; clippy 0; the tests 3 runs in a row: 340 passed, 0 failed, 7 ignored each.
 
 ### Round 2 (clean 2): macOS, and reproducibility
