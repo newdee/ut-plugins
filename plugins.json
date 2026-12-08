@@ -137,25 +137,25 @@
       "name": "files",
       "title": "Files",
       "description": "Your folders in UnifyTerm: walk them with the keys, see each file's text beside it, edit a folder as text and sync (as mini.files), copy, move and trash many files at once, open a terminal or an editor where you are; agents read the folder you show and the files you give them",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/files",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.1/unifyterm-files-0.1.1-x86_64-unknown-linux-musl",
-          "sha256": "d95fb4c37ac6a953d516706cf6b9456edf6540d4568d1ecd4c9bedd8e09579e7"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.2/unifyterm-files-0.1.2-x86_64-unknown-linux-musl",
+          "sha256": "37c62cea595ce1553828cd509d71fee6b309774d156f5048bcb0bd819b227e6f"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.1/unifyterm-files-0.1.1-aarch64-apple-darwin",
-          "sha256": "e0720f578f3a5fccb9cdf32289576e282e56e0d51452aa223679fd0a09c33117"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.2/unifyterm-files-0.1.2-aarch64-apple-darwin",
+          "sha256": "80282a69c5cf8916f685739fa77f531b6b574939153be1ed6de933b7b19a14c1"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.1/unifyterm-files-0.1.1-x86_64-apple-darwin",
-          "sha256": "572fd96d81eedd929c6e3d33ad1319cc6b3606692cb7ef5ee8fb189a22a1b4bb"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.2/unifyterm-files-0.1.2-x86_64-apple-darwin",
+          "sha256": "825750eeb8114bcd246862a391d8ca140866de3333f276ad7dd795a209fc7c46"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.1/unifyterm-files-0.1.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "64aea6c3e3fa83322fb4712285a958797ea80766bb511e4d3b13ddca8d8b74f6"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.2/unifyterm-files-0.1.2-x86_64-pc-windows-msvc.exe",
+          "sha256": "ba2e481ffeaabb418da3fdedce19ff0b504397f3776b1931d9672016bb04f059"
         }
       },
       "translations": {
