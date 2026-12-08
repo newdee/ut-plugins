@@ -269,25 +269,25 @@
       "name": "mcp",
       "title": "MCP servers",
       "description": "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same, and (0.2) call the tools of the servers you open to them, asking you first before a tool that may change things",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/mcp",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-x86_64-unknown-linux-musl",
-          "sha256": "b1626ea31417076ad49ad0b1e96c24ba9fb5b2f3a8b5a25a82a796bfd4221afd"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.0/unifyterm-mcp-0.3.0-x86_64-unknown-linux-musl",
+          "sha256": "b32ac94cd0f879a3b8a180af1eb480b1544a75d14e8dcf3ce0624db3deb91752"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-aarch64-apple-darwin",
-          "sha256": "b6e3aeebc039acda809a2d28a2eaeaa975e9369619f5733903b27fdf8b0ec9b3"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.0/unifyterm-mcp-0.3.0-aarch64-apple-darwin",
+          "sha256": "8187df5ae1784c2a3673c595704125f1c737b0b90e3251dcdaba6c4a7aaa389b"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-x86_64-apple-darwin",
-          "sha256": "e2ae3e138a02af0287f3abe738f8163e37219c2ddbbfa0c9d77370b0f8cdbcc8"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.0/unifyterm-mcp-0.3.0-x86_64-apple-darwin",
+          "sha256": "9d09042252f813e2275b745386fa7e6fc65c5e4e03afd8ab15c8a1ed255b3b5e"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.2.0/unifyterm-mcp-0.2.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "2cac6e7d2bfacf01e4f6c292aa861827798b4fc8871eacffd42f1612ff072d1e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.0/unifyterm-mcp-0.3.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "890f347d42807db84560869885cccecd5f782175e59f13edea1446c00642f6f2"
         }
       },
       "translations": {
