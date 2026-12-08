@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use unifyterm_plugin::client::{Client, Refused};
-use unifyterm_plugin::host::Host;
+use unifyterm_plugin::host::{Host, Open};
 use unifyterm_plugin::types::{
     ActionDone, ActionRunParams, FormValue, HostInfo, InitializeParams, ItemsListParams, Row,
     RowGetParams, StartedFor, StatsGetParams, ToolCallParams,
@@ -1748,4 +1748,108 @@ fn a_hidden_name_added_makes_the_form_again_and_one_listed_shows_in_it() {
     run(&mut client, "edit", None, Some(&[("text", &kept)])).expect("the new form is taken");
     run(&mut client, "sync", None, None).expect("done");
     assert!(fixture.path("renamed.txt").is_file());
+}
+
+#[test]
+fn icons_are_emoji_unless_the_settings_ask_for_a_nerd_font_s() {
+    let fixture = Fixture::new();
+    let mut nerd = json!({"icons": "nerd"});
+    nerd["start"] = fixture.settings()["start"].clone();
+    let mut client = fixture.start(&nerd, StartedFor::Window);
+    assert_eq!(
+        names_of(&rows(&mut client, "files", None)),
+        [
+            "\u{f07b} docs/",
+            "\u{f07b} src/",
+            "\u{eae8} blob.bin",
+            "\u{f15c} notes.txt"
+        ]
+    );
+    let places = names_of(&rows(&mut client, "places", None));
+    assert!(places[0].starts_with("\u{f015} "), "{places:?}");
+    let row = client
+        .call::<GetRow>(&RowGetParams {
+            view: "files".into(),
+            id: fixture.id("src/main.rs"),
+        })
+        .expect("details");
+    assert_eq!(row.title, "\u{e7a8} main.rs");
+    run(
+        &mut client,
+        "find",
+        None,
+        Some(&[("words", "8080"), ("by", "Content")]),
+    )
+    .expect("finding");
+    let mut found = Vec::new();
+    until("the search", || {
+        found = rows(&mut client, "found", None);
+        found.len() == 2
+    });
+    let mut files: Vec<String> = found.iter().map(|row| cell(row, "file")).collect();
+    files.sort();
+    let sep = std::path::MAIN_SEPARATOR;
+    assert_eq!(
+        files,
+        [
+            format!("\u{e73e} docs{sep}guide.md"),
+            format!("\u{e7a8} src{sep}main.rs")
+        ]
+    );
+    drop(client);
+    // Set wrong: said, and emoji.
+    let mut wrong = json!({"icons": "fancy"});
+    wrong["start"] = fixture.settings()["start"].clone();
+    let mut client = fixture.start(&wrong, StartedFor::Window);
+    assert_eq!(
+        names_of(&rows(&mut client, "files", None)),
+        ["📁 docs/", "📁 src/", "📄 blob.bin", "📄 notes.txt"]
+    );
+    let said = statuses(&mut client, Duration::from_secs(2));
+    assert!(
+        said.iter()
+            .any(|(text, _)| text.contains("icons: \"fancy\" (emoji or nerd)")),
+        "{said:?}"
+    );
+    drop(client);
+    // Not a word, or not in its case: emoji; spaces around "nerd" do not count.
+    for (value, first) in [
+        (json!(true), "📁 docs/"),
+        (json!(5), "📁 docs/"),
+        (json!("NERD"), "📁 docs/"),
+        (json!(" nerd "), "\u{f07b} docs/"),
+    ] {
+        let mut settings = json!({"icons": value});
+        settings["start"] = fixture.settings()["start"].clone();
+        let mut client = fixture.start(&settings, StartedFor::Window);
+        assert_eq!(
+            names_of(&rows(&mut client, "files", None))[0],
+            first,
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn x_on_unifyterm_0_35_has_unifyterm_open_the_entry() {
+    let fixture = Fixture::new();
+    let host = Host::new("files", None);
+    let mut params = fixture.params(&fixture.settings(), StartedFor::Window);
+    params.host.version = "0.35.0".into();
+    let (mut client, _) = Client::start(&[plugin()], &params, host.clone()).expect("started");
+    rows(&mut client, "files", None);
+    host.acted();
+    let done = run(&mut client, "open", Some(&fixture.id("notes.txt")), None).expect("opened");
+    assert_eq!(done.note.as_deref(), Some("Opened: notes.txt"));
+    assert_eq!(host.opens(), [Open::Path(fixture.path("notes.txt"))]);
+    // Gone since it was listed: the plugin refuses it, and UnifyTerm is not asked.
+    std::fs::remove_file(fixture.path("blob.bin")).expect("removed");
+    host.acted();
+    let refused = run(&mut client, "open", Some(&fixture.id("blob.bin")), None).expect_err("gone");
+    assert!(
+        reason(&refused).contains("not there"),
+        "{}",
+        reason(&refused)
+    );
+    assert_eq!(host.opens(), []);
 }

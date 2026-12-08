@@ -3085,7 +3085,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3489,7 +3489,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-files"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3502,7 +3502,7 @@ dependencies = [
  "tempfile",
  "trash",
  "unicode-normalization",
- "unifyterm-plugin 0.30.0",
+ "unifyterm-plugin 0.35.0",
  "ut-plugin-kit",
 ]
 
@@ -3567,6 +3567,17 @@ dependencies = [
 name = "unifyterm-history"
 version = "0.32.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "regex",
+ "rusqlite",
+]
+
+[[package]]
+name = "unifyterm-history"
+version = "0.35.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
 dependencies = [
  "anyhow",
  "dirs",
@@ -3671,6 +3682,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-plugin"
+version = "0.35.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "unifyterm-process 0.35.0",
+ "unifyterm-rich 0.35.0",
+ "unifyterm-secrets 0.35.0",
+ "ureq",
+]
+
+[[package]]
 name = "unifyterm-process"
 version = "0.26.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
@@ -3700,6 +3726,15 @@ version = "0.32.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
 dependencies = [
  "log",
+]
+
+[[package]]
+name = "unifyterm-process"
+version = "0.35.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+dependencies = [
+ "log",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3754,6 +3789,17 @@ dependencies = [
 name = "unifyterm-rich"
 version = "0.32.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.32.0#af8df1a0bb84f7c3d287f2389c5ef2c6a8fcd4a8"
+dependencies = [
+ "ego-tree",
+ "pulldown-cmark",
+ "scraper",
+ "url",
+]
+
+[[package]]
+name = "unifyterm-rich"
+version = "0.35.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
 dependencies = [
  "ego-tree",
  "pulldown-cmark",
@@ -3839,6 +3885,22 @@ dependencies = [
  "rusqlite",
  "unifyterm-history 0.32.0",
  "unifyterm-process 0.32.0",
+]
+
+[[package]]
+name = "unifyterm-secrets"
+version = "0.35.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.35.0#72854c477f43cc24ae54a844dbd591b7a8d5a758"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "chacha20poly1305",
+ "getrandom 0.4.3",
+ "keyring",
+ "rusqlite",
+ "unifyterm-history 0.35.0",
+ "unifyterm-process 0.35.0",
 ]
 
 [[package]]

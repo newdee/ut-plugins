@@ -13,7 +13,7 @@ folder the edit was not checked against.
 
 ## Needs
 
-- UnifyTerm 0.30.0 or later. With 0.32, the number of rows beside each filter.
+- UnifyTerm 0.30.0 or later. With 0.32, the number of rows beside each filter; with 0.35, `x` opens files through UnifyTerm (below).
 - `git` on PATH for the git column (optional).
 - macOS: the trash goes through Finder, so Finder's Put Back works; the first time, macOS may
   ask whether UnifyTerm may control Finder (System Settings › Privacy & Security › Automation).
@@ -39,6 +39,7 @@ The settings, all optional:
 [plugins.files.settings]
 start = "~/projects"       # the folder it starts at (default your home folder); after that, the last one shown
 hidden = false             # show hidden entries at the start (. changes it, and it is kept)
+icons = "nerd"             # a Nerd Font's icons (as keepane's), for a font that has them; default "emoji"
 editor = "nvim"            # for e; else VISUAL, EDITOR, else notepad (Windows) or vi; or ["program", "arguments"]
 shell = "pwsh"             # for T; else pwsh or powershell (Windows), SHELL or sh elsewhere
 git = "/usr/bin/git"       # else found on PATH
@@ -57,7 +58,7 @@ locale = "zh-CN"           # over UnifyTerm's language
 | `.` | Show or hide hidden entries. |
 | `i` Edit as text | A form with the folder as lines `/001 name`. Change a name: renamed (a `/` in it moves it into a folder, made when missing). Delete a line: to the trash. Add a line with no number: a new file, a folder when it ends with `/`. Every line is checked first: numbers twice or unknown, empty names, `.` and `..`, names that leave the folder, two entries with one name, a path under a file, names your system refuses. A folder holding a name with a line break or a control character, a space at either end, or bytes that are not Unicode, is not edited as text. |
 | `=` Do the changes | Asks, listing every change (at most 30 named), then does them: the trash, renames (through a temporary name when names swap), new entries. The first failure stops the rest, and says how far it got. Another folder, or `i` again, lets kept changes go. |
-| `x` | Opens the file with your system's program. |
+| `x` | Opens the file with your system's program. With UnifyTerm 0.35 or later UnifyTerm opens it, so it stays open when the plugin stops; before 0.35 the plugin opens it, and the program may close when UnifyTerm stops the plugin (on Windows it does). |
 | `e` | Your editor in a UnifyTerm tab (in Found: at the line, for vi, vim, nvim, nano, emacs, kak, micro, helix and code). |
 | `T` | A terminal in a UnifyTerm tab, in this folder. |
 | `c` Copy to, `m` Move to | The marked rows (or the one at the cursor) to a folder: one you used lately or a place, or a path typed. When the name is taken: skip, keep both (`name 2.txt`), or replace (the old one to the trash). Done in the background; the status line says what was done. |

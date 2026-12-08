@@ -37,9 +37,11 @@ fn fake_temporal() -> PathBuf {
         .join(format!("fake_temporal{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// A time `minutes` ago, as protojson writes it.
+/// A time `minutes` ago, as protojson writes it; from one "now" for the whole run, so two events
+/// made the same minutes ago are at the same instant however busy the machine is.
 fn ago(minutes: i64) -> String {
-    (chrono::Utc::now() - chrono::Duration::minutes(minutes))
+    static NOW: std::sync::OnceLock<chrono::DateTime<chrono::Utc>> = std::sync::OnceLock::new();
+    (*NOW.get_or_init(chrono::Utc::now) - chrono::Duration::minutes(minutes))
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 

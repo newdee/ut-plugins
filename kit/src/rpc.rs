@@ -18,6 +18,16 @@ use serde_json::{Value, json};
 
 /// The plugin protocol these plugins speak.
 pub const PROTOCOL: u64 = 1;
+/// Whether UnifyTerm (0.35 and later) takes `path` to open: a whole path, at most 8 KiB, with no
+/// control character (a file name may hold one on Linux and macOS: such a path the plugin opens
+/// itself). Whether it is there is asked apart.
+#[must_use]
+pub fn host_opens(path: &std::path::Path) -> bool {
+    const LONGEST: usize = 8 * 1024;
+    let text = path.to_string_lossy();
+    path.is_absolute() && text.len() <= LONGEST && !text.chars().any(char::is_control)
+}
+
 /// UnifyTerm waits 10 seconds for an answer and ends a plugin that takes longer: what is done
 /// while it waits ends before.
 pub const ASKED_WITHIN: Duration = Duration::from_secs(8);
@@ -280,6 +290,22 @@ impl Peer {
             bail!("not a web address: {url}");
         }
         self.ask("host/open", &json!({"url": url}), within)
+            .map(drop)
+    }
+
+    /// Asks UnifyTerm (0.35 and later) to open `path` with the program the system gives its kind
+    /// (or show a folder): a whole path that is there, with no control character, at most 8 KiB;
+    /// only just after the person ran one of the plugin's actions. The program started is
+    /// UnifyTerm's, so it stays when the plugin stops.
+    pub fn open_path(&self, path: &std::path::Path, within: Duration) -> Result<()> {
+        let text = path.to_string_lossy();
+        if !host_opens(path) {
+            bail!("not a path UnifyTerm opens: {}", text.escape_debug());
+        }
+        if !path.exists() {
+            bail!("not there: {}", text.escape_debug());
+        }
+        self.ask("host/open", &json!({"path": text}), within)
             .map(drop)
     }
 
@@ -552,5 +578,32 @@ mod tests {
         );
         assert_eq!(answer.try_recv().expect("given"), Err("no".to_owned()));
         assert!(peer.waiting().is_empty(), "given once");
+    }
+
+    #[test]
+    fn a_path_unifyterm_would_refuse_is_refused_before_it_is_asked() {
+        let peer = Peer::default();
+        let folder = tempfile::tempdir().expect("a folder");
+        let within = Duration::from_millis(50);
+        let gone = folder.path().join("gone.txt");
+        let line_end = folder.path().join("a\nb");
+        let long = folder.path().join("x".repeat(9 * 1024));
+        for (path, said) in [
+            (std::path::Path::new("relative.txt"), "not a path"),
+            (line_end.as_path(), "not a path"),
+            (long.as_path(), "not a path"),
+            (gone.as_path(), "not there"),
+        ] {
+            let refused = peer.open_path(path, within).expect_err("refused");
+            assert!(format!("{refused:#}").contains(said), "{refused:#}");
+        }
+        assert!(peer.waiting().is_empty(), "UnifyTerm was not asked");
+        // What a plugin opens itself instead (a name with a line end): not UnifyTerm's.
+        assert!(!host_opens(&line_end) && !host_opens(&long));
+        assert!(!host_opens(std::path::Path::new("relative.txt")));
+        assert!(
+            host_opens(&gone),
+            "whole and plain: UnifyTerm's, there or not"
+        );
     }
 }

@@ -139,6 +139,8 @@ pub struct Plugin {
     pub home: PathBuf,
     folder: Mutex<PathBuf>,
     hidden: Mutex<bool>,
+    /// What marks each entry (the `icons` setting).
+    icons: Icons,
     /// Said in the status line: a setting `start` names a folder not there, `git` is set wrong.
     start_problem: Option<String>,
     edits: Mutex<VecDeque<Snapshot>>,
@@ -182,14 +184,136 @@ fn tag(text: &str, color: Option<&str>) -> Value {
     tag
 }
 
-/// An entry's icon: emoji shown as pictures with no variation selector, two columns each.
-pub fn icon(entry: &Entry) -> &'static str {
-    match entry.kind {
-        Kind::Folder if entry.link => "🔗",
-        Kind::Folder => "📁",
-        Kind::Broken => "⛔",
-        Kind::File => file_icon(&entry.name),
+/// What marks each entry (the `icons` setting): emoji, which every system draws (shown as
+/// pictures with no variation selector, two columns each), or a Nerd Font's icons, which only a
+/// font that has them draws (one column each).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Icons {
+    #[default]
+    Emoji,
+    Nerd,
+}
+
+impl Icons {
+    /// The `icons` setting: `"emoji"` (also when not set) or `"nerd"`; anything else is said,
+    /// and emoji are used.
+    fn of(hello: &Hello) -> std::result::Result<Self, String> {
+        match hello.settings.get("icons") {
+            None | Some(Value::Null) => Ok(Self::Emoji),
+            Some(Value::String(word)) if word.trim() == "emoji" => Ok(Self::Emoji),
+            Some(Value::String(word)) if word.trim() == "nerd" => Ok(Self::Nerd),
+            Some(other) => Err(format!(
+                "icons: {} (emoji or nerd)",
+                preview::safe(&other.to_string())
+            )),
+        }
     }
+
+    /// The emoji or the Nerd Font icon, as set.
+    fn pick(self, emoji: &'static str, nerd: &'static str) -> &'static str {
+        match self {
+            Self::Emoji => emoji,
+            Self::Nerd => nerd,
+        }
+    }
+}
+
+/// An entry's icon.
+pub fn icon(entry: &Entry, icons: Icons) -> &'static str {
+    match entry.kind {
+        Kind::Folder if entry.link => icons.pick("🔗", "\u{f0c1}"),
+        Kind::Folder => icons.pick("📁", "\u{f07b}"),
+        Kind::Broken => icons.pick("⛔", "\u{f127}"),
+        Kind::File => match icons {
+            Icons::Emoji => file_icon(&entry.name),
+            Icons::Nerd => nerd_file_icon(&entry.name),
+        },
+    }
+}
+
+/// Nerd Font icons by whole name (case aside).
+const NERD_BY_NAME: &[(&[&str], &str)] = &[
+    (&["readme"], "\u{e73e}"),
+    (&["license", "licence", "copying"], "\u{f0219}"),
+    (&["makefile", "justfile"], "\u{e779}"),
+    (&["dockerfile", "containerfile"], "\u{f308}"),
+    (&[".gitignore", ".gitattributes", ".gitmodules"], "\u{e702}"),
+    (
+        &["package-lock.json", "yarn.lock", "pnpm-lock.yaml"],
+        "\u{f023}",
+    ),
+    (&[".env", ".editorconfig"], "\u{e615}"),
+];
+
+/// Nerd Font icons by extension (case aside).
+const NERD_BY_EXT: &[(&[&str], &str)] = &[
+    (&["py", "pyi", "pyw", "ipynb"], "\u{e73c}"),
+    (&["ts", "tsx", "mts", "cts"], "\u{e628}"),
+    (&["js", "jsx", "mjs", "cjs"], "\u{e74e}"),
+    (&["rs"], "\u{e7a8}"),
+    (&["go"], "\u{e627}"),
+    (&["c", "h"], "\u{e61e}"),
+    (&["cpp", "cc", "cxx", "hpp", "hh"], "\u{e61d}"),
+    (
+        &["sh", "bash", "zsh", "fish", "ps1", "psm1", "bat", "cmd"],
+        "\u{f489}",
+    ),
+    (&["md", "mdx", "markdown"], "\u{e73e}"),
+    (&["txt", "log"], "\u{f15c}"),
+    (&["json", "jsonc", "json5"], "\u{e60b}"),
+    (
+        &["toml", "yaml", "yml", "ini", "cfg", "conf", "env"],
+        "\u{e615}",
+    ),
+    (&["html", "htm", "xml", "vue", "svelte"], "\u{e736}"),
+    (&["css", "scss", "sass", "less"], "\u{e749}"),
+    (
+        &["png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp"],
+        "\u{f1c5}",
+    ),
+    (
+        &["zip", "tar", "gz", "tgz", "xz", "bz2", "7z", "rar", "zst"],
+        "\u{f1c6}",
+    ),
+    (&["csv", "tsv", "xlsx", "xls"], "\u{f1c3}"),
+    (&["db", "sqlite", "sqlite3"], "\u{f1c0}"),
+    (&["pdf"], "\u{f1c1}"),
+    (&["exe", "dll", "so", "dylib", "wasm", "bin"], "\u{eae8}"),
+    (&["lock"], "\u{f023}"),
+    // Only here, not in keepane's.
+    (&["java", "kt", "scala"], "\u{e738}"),
+    (&["cs", "swift", "rb", "php", "lua", "zig"], "\u{f1c9}"),
+    (&["rst", "org"], "\u{e73e}"),
+    (&["heic", "tiff"], "\u{f1c5}"),
+    (&["dmg", "iso", "img"], "\u{f0a0}"),
+    (&["mp3", "wav", "flac", "ogg", "m4a", "aac"], "\u{f1c7}"),
+    (&["mp4", "mov", "mkv", "avi", "webm"], "\u{f1c8}"),
+    (&["msi", "app", "deb", "rpm"], "\u{eae8}"),
+];
+
+/// A file's Nerd Font icon: keepane's (its dashboard's Files, so both look the same), then the
+/// kinds only this plugin marks. By the whole name (case aside), then the name without its
+/// extension (`README.txt` is a readme), then the extension.
+fn nerd_file_icon(name: &str) -> &'static str {
+    let low = name.to_lowercase();
+    let named = |whole: &str| {
+        NERD_BY_NAME
+            .iter()
+            .find(|(names, _)| names.contains(&whole))
+            .map(|(_, icon)| *icon)
+    };
+    let split = low.rsplit_once('.');
+    named(&low)
+        .or_else(|| split.and_then(|(stem, _)| named(stem)))
+        .or_else(|| {
+            split.and_then(|(_, ext)| {
+                NERD_BY_EXT
+                    .iter()
+                    .find(|(exts, _)| exts.contains(&ext))
+                    .map(|(_, icon)| *icon)
+            })
+        })
+        .unwrap_or("\u{f15b}")
 }
 
 fn file_icon(name: &str) -> &'static str {
@@ -312,6 +436,13 @@ impl Plugin {
                 None
             }
         };
+        let icons = Icons::of(hello).unwrap_or_else(|why| {
+            let said = start_problem
+                .take()
+                .map_or(why.clone(), |before| format!("{before} · {why}"));
+            start_problem = Some(said);
+            Icons::Emoji
+        });
         let hidden = kept.hidden.unwrap_or_else(|| hello.flag("hidden", false));
         let load = |file: &str| data.as_ref().map(|dir| dir.join(file));
         let theirs: Theirs = load(places::PLACES_FILE)
@@ -333,6 +464,7 @@ impl Plugin {
             data,
             folder: Mutex::new(folder),
             hidden: Mutex::new(hidden),
+            icons,
             start_problem,
             edits: Mutex::new(VecDeque::new()),
             next_token: Mutex::new(1),
@@ -747,7 +879,9 @@ impl Plugin {
                 entries
                     .iter()
                     .filter(|entry| matches(&entry.name))
-                    .map(|entry| Self::entry_row(entry, git::of(&states, &entry.name), None))
+                    .map(|entry| {
+                        Self::entry_row(entry, git::of(&states, &entry.name), None, self.icons)
+                    })
                     .collect()
             }
             by => {
@@ -758,7 +892,7 @@ impl Plugin {
                     .iter()
                     .filter_map(|entry| {
                         let rel = rel_of(entry)?;
-                        matches(&rel).then(|| Self::entry_row(entry, None, Some(&rel)))
+                        matches(&rel).then(|| Self::entry_row(entry, None, Some(&rel), self.icons))
                     })
                     .collect()
             }
@@ -814,10 +948,15 @@ impl Plugin {
         copy
     }
 
-    fn entry_row(entry: &Entry, state: Option<git::State>, rel: Option<&str>) -> Value {
+    fn entry_row(
+        entry: &Entry,
+        state: Option<git::State>,
+        rel: Option<&str>,
+        icons: Icons,
+    ) -> Value {
         let name = preview::safe(rel.unwrap_or(&entry.name));
         let mut cells = json!({
-            "name": format!("{} {name}{}", icon(entry), if entry.folder() { "/" } else { "" }),
+            "name": format!("{} {name}{}", icon(entry, icons), if entry.folder() { "/" } else { "" }),
             "changed": entry.changed,
         });
         if entry.kind == Kind::File {
@@ -847,10 +986,11 @@ impl Plugin {
             .all_places()
             .iter()
             .map(|place| {
+                let icons = self.icons;
                 let icon = match place.from {
-                    places::From::Usual if place.path == self.home => "🏠",
-                    places::From::Usual | places::From::Theirs => "📁",
-                    places::From::Drive => "💽",
+                    places::From::Usual if place.path == self.home => icons.pick("🏠", "\u{f015}"),
+                    places::From::Usual | places::From::Theirs => icons.pick("📁", "\u{f07b}"),
+                    places::From::Drive => icons.pick("💽", "\u{f0a0}"),
                 };
                 let mut cells = json!({
                     "name": format!("{icon} {}", preview::safe(&place.name)),
@@ -882,7 +1022,11 @@ impl Plugin {
                     |rel| rel.display().to_string(),
                 );
                 let entry = listing::entry_of(&hit.path, &rel);
-                let shown_icon = entry.as_ref().map_or("📄", icon);
+                let shown_icon = entry
+                    .as_ref()
+                    .map_or(self.icons.pick("📄", "\u{f15b}"), |entry| {
+                        icon(entry, self.icons)
+                    });
                 let mut cells = json!({"file": format!("{shown_icon} {}", preview::safe(&rel))});
                 let id = match &hit.line {
                     Some((line, text)) => {
@@ -997,7 +1141,7 @@ impl Plugin {
                     let _ = writeln!(
                         text,
                         "{} {}{}",
-                        icon(one),
+                        icon(one, self.icons),
                         preview::safe(&one.name),
                         if one.folder() { "/" } else { "" }
                     );
@@ -1026,7 +1170,7 @@ impl Plugin {
             },
         }
         Ok(
-            json!({"title": format!("{} {}", icon(&entry), preview::safe(&name)), "fields": fields, "text": text}),
+            json!({"title": format!("{} {}", icon(&entry, self.icons), preview::safe(&name)), "fields": fields, "text": text}),
         )
     }
 
@@ -1044,7 +1188,7 @@ impl Plugin {
             let _ = writeln!(
                 text,
                 "{} {}{}",
-                icon(one),
+                icon(one, self.icons),
                 preview::safe(&one.name),
                 if one.folder() { "/" } else { "" }
             );
@@ -1171,7 +1315,13 @@ impl Plugin {
             "sync" => self.synced(),
             "open" => {
                 let path = rpc::text(params, "item")?;
-                opener::open(path).map_err(|error| anyhow::anyhow!("{error}"))?;
+                if self.hello.host_at_least(0, 35) && rpc::host_opens(Path::new(path)) {
+                    // UnifyTerm starts it: it stays when this plugin stops. A path it does not
+                    // take (a control character in a name) is opened here, as before 0.35.
+                    self.peer.open_path(Path::new(path), rpc::ASKED_WITHIN)?;
+                } else {
+                    opener::open(path).map_err(|error| anyhow::anyhow!("{error}"))?;
+                }
                 Ok(json!({"note": format!("{}: {}", words.opened, file_name(Path::new(path)))}))
             }
             "editor" => {
@@ -1836,5 +1986,41 @@ mod tests {
         assert_eq!(file_icon("main.RS"), "🦀");
         assert_eq!(file_icon("Dockerfile"), "🐳");
         assert_eq!(file_icon("noext"), "📄");
+    }
+
+    #[test]
+    fn nerd_icons_are_keepane_s_and_each_one_private_use_character() {
+        assert_eq!(nerd_file_icon("main.RS"), "\u{e7a8}");
+        assert_eq!(nerd_file_icon("Dockerfile"), "\u{f308}");
+        assert_eq!(
+            nerd_file_icon("README.txt"),
+            "\u{e73e}",
+            "a readme by its stem"
+        );
+        assert_eq!(nerd_file_icon(".gitignore"), "\u{e702}");
+        assert_eq!(nerd_file_icon("LICENSE"), "\u{f0219}");
+        assert_eq!(nerd_file_icon("song.MP3"), "\u{f1c7}", "only here");
+        assert_eq!(nerd_file_icon("noext"), "\u{f15b}");
+        assert_eq!(nerd_file_icon("x.unknown"), "\u{f15b}");
+        let private = |c: char| {
+            ('\u{e000}'..='\u{f8ff}').contains(&c) || ('\u{f0000}'..='\u{ffffd}').contains(&c)
+        };
+        let every = NERD_BY_NAME
+            .iter()
+            .chain(NERD_BY_EXT)
+            .map(|(_, icon)| *icon);
+        for icon in every.chain([
+            "\u{f0c1}", "\u{f07b}", "\u{f127}", "\u{f15b}", "\u{f015}", "\u{f0a0}",
+        ]) {
+            let chars: Vec<char> = icon.chars().collect();
+            assert!(chars.len() == 1 && private(chars[0]), "{icon:?}");
+        }
+        // An extension in two kinds would make the second never used.
+        let mut seen = std::collections::BTreeSet::new();
+        for (exts, _) in NERD_BY_EXT {
+            for ext in *exts {
+                assert!(seen.insert(*ext), "{ext} twice");
+            }
+        }
     }
 }
