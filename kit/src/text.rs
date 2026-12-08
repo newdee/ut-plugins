@@ -7,12 +7,24 @@ const BREAKS: [char; 8] = [
     '\r', '\n', '\t', '\u{0b}', '\u{0c}', '\u{85}', '\u{2028}', '\u{2029}',
 ];
 
-/// `text` on one line: each line break and tab a space. A name, title or place someone else
-/// wrote makes no line of its own in a list an agent reads.
+/// `text` on one line: each line break and tab a space; every other control character (an
+/// escape, DEL, the C1 set) and each bidirectional override `U+FFFD`. A name, title or place
+/// someone else wrote makes no line of its own in a list an agent reads, and cannot move a
+/// terminal's cursor, change its colors, or turn the text after it around.
 #[must_use]
 pub fn one_line(text: &str) -> String {
     text.chars()
-        .map(|c| if BREAKS.contains(&c) { ' ' } else { c })
+        .map(|c| {
+            if BREAKS.contains(&c) {
+                ' '
+            } else if c.is_control()
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
         .collect()
 }
 
@@ -94,6 +106,15 @@ mod tests {
             "a b  c d e f g h"
         );
         assert_eq!(one_line("plain"), "plain");
+        assert_eq!(
+            one_line("red\u{1b}[31m\u{7}\u{7f}\u{9b}x\u{202e}txt.exe\u{2067}"),
+            "red\u{fffd}[31m\u{fffd}\u{fffd}\u{fffd}x\u{fffd}txt.exe\u{fffd}"
+        );
+        assert_eq!(
+            one_line("日本 ünï"),
+            "日本 ünï",
+            "letters of any script stay"
+        );
     }
 
     #[test]

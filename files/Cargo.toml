@@ -1,0 +1,45 @@
+[package]
+name = "unifyterm-files"
+description = "Files in UnifyTerm: walk folders with the keys, see a file's text beside it, edit a folder as text (as mini.files) and sync, copy, move and trash many at once; agents read what you give them."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "files"
+title = "Files"
+description = "Your folders in UnifyTerm: walk them with the keys, see each file's text beside it, edit a folder as text and sync (as mini.files), copy, move and trash many files at once, open a terminal or an editor where you are; agents read the folder you show and the files you give them"
+needs = []
+
+[package.metadata.ut-plugin.translations.zh]
+title = "文件"
+description = "在 UnifyTerm 里管理文件夹：用键盘走，旁边直接看文件内容；像 mini.files 一样把文件夹当文本编辑再同步；一次复制、移动、删到回收站多个文件；在当前位置开终端或编辑器；agent 能读到你正在看的文件夹和你交给它的文件"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-files"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+arboard = { version = "3", default-features = false }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+opener = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
+trash = "5"
+unicode-normalization = "0.1"
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.30.0" }
+tempfile = "3"

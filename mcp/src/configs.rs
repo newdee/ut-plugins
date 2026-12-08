@@ -1260,7 +1260,8 @@ mod tests {
             found(Agent::ClaudeCode, "line\nbreak", stdio("b", &[])),
         ]);
         let ids: Vec<&str> = servers.iter().map(|server| server.id.as_str()).collect();
-        assert_eq!(ids, ["file:0", "line break"]);
+        // kit's `one_line` shows a control character as U+FFFD: seen, and never a control.
+        assert_eq!(ids, ["\u{fffd}file:0", "line break"]);
         assert_eq!(servers[1].name, "line break");
         // A project folder with no name (`""` in `projects`): no project in the name.
         let mut read = Read::default();
