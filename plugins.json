@@ -298,6 +298,38 @@
       }
     },
     {
+      "name": "ssh",
+      "title": "SSH",
+      "description": "The hosts of your ~/.ssh/config grouped by file: connect in a UnifyTerm tab, check which answer, start and stop the tunnels the config declares, see your keys and which the agent holds; agents read the hosts and tunnels; your SSH files are never written",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/ssh",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.0/unifyterm-ssh-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "e596e75fb0764dd240dfc51140233956f0dbebae28fc8e8bb5092938e0b26aec"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.0/unifyterm-ssh-0.1.0-aarch64-apple-darwin",
+          "sha256": "1375d2c66066f8ba34c704713cbad351942775b81a2bbab3b444b1a0b60ca1da"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.0/unifyterm-ssh-0.1.0-x86_64-apple-darwin",
+          "sha256": "b6402be6646aa044b63a3b48ac4062ac57d7eae7259b390c7cd821af45605b53"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.0/unifyterm-ssh-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "2917a32ed338a952c565f009730f7b2a4e28fdc341b616acd75730d74f02fe05"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "SSH",
+          "description": "你的 ~/.ssh/config 里的主机，按文件分组：在 UnifyTerm 标签页里连接，检查哪些能连上，启停配置里声明的隧道，查看你的密钥和 agent 里加载了哪些；agent 能读主机和隧道；插件从不改你的 SSH 文件"
+        }
+      }
+    },
+    {
       "name": "tailscale",
       "title": "Tailscale",
       "description": "The machines of your tailnet in UnifyTerm: online or offline, direct or through a relay, their addresses and owners, a note when one goes online or offline, ping and SSH in a tab, through the tailscale command",
