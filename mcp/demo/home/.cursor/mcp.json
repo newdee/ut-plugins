@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "pages": {"command": "@FAKE_MCP@", "args": ["--era", "modern", "--tools", "2"]},
+    "slow-wiki": {"command": "@FAKE_MCP@", "args": ["--era", "legacy", "--tools", "2", "--slow", "60"]}
+  }
+}

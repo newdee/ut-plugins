@@ -1,0 +1,261 @@
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "totalCount": 6,
+    "pageNumber": 1,
+    "pagesAvailable": 1,
+    "pageItems": [
+      {
+        "namespaceId": "dev",
+        "serviceName": "order-service",
+        "groupName": "DEFAULT_GROUP",
+        "protectThreshold": 0.5,
+        "metadata": {
+          "owner": "team-orders"
+        },
+        "selector": {
+          "type": "none"
+        },
+        "clusterMap": {
+          "DEFAULT": {
+            "clusterName": "DEFAULT",
+            "hosts": [
+              {
+                "ip": "10.0.1.11",
+                "port": 50051,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "version": "1.8.2"
+                }
+              },
+              {
+                "ip": "10.0.1.12",
+                "port": 50052,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "version": "1.8.2"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "namespaceId": "dev",
+        "serviceName": "payment-service",
+        "groupName": "DEFAULT_GROUP",
+        "protectThreshold": 0.0,
+        "metadata": {
+          "owner": "team-pay"
+        },
+        "selector": {
+          "type": "none"
+        },
+        "clusterMap": {
+          "DEFAULT": {
+            "clusterName": "DEFAULT",
+            "hosts": [
+              {
+                "ip": "10.0.1.21",
+                "port": 8080,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "gRPC_port": "50051"
+                }
+              },
+              {
+                "ip": "10.0.1.22",
+                "port": 50055,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "tls": "true"
+                }
+              },
+              {
+                "ip": "10.0.1.23",
+                "port": 50051,
+                "clusterName": "DEFAULT",
+                "healthy": false,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "version": "1.8.2"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "namespaceId": "dev",
+        "serviceName": "inventory-service",
+        "groupName": "DEFAULT_GROUP",
+        "protectThreshold": 0.0,
+        "metadata": {},
+        "selector": {
+          "type": "none"
+        },
+        "clusterMap": {
+          "bj": {
+            "clusterName": "bj",
+            "hosts": [
+              {
+                "ip": "10.0.1.41",
+                "port": 50054,
+                "clusterName": "bj",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "version": "1.8.2"
+                }
+              }
+            ]
+          },
+          "sh": {
+            "clusterName": "sh",
+            "hosts": [
+              {
+                "ip": "10.0.1.42",
+                "port": 50051,
+                "clusterName": "sh",
+                "healthy": true,
+                "enabled": true,
+                "weight": 2.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "version": "1.8.2"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "namespaceId": "dev",
+        "serviceName": "user-service",
+        "groupName": "DEFAULT_GROUP",
+        "protectThreshold": 0.0,
+        "metadata": {},
+        "selector": {
+          "type": "none"
+        },
+        "clusterMap": {
+          "DEFAULT": {
+            "clusterName": "DEFAULT",
+            "hosts": [
+              {
+                "ip": "10.0.1.31",
+                "port": 8080,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "http",
+                  "zone": "a"
+                }
+              },
+              {
+                "ip": "10.0.1.32",
+                "port": 8080,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "http",
+                  "zone": "b"
+                }
+              },
+              {
+                "ip": "10.0.1.33",
+                "port": 8080,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": false,
+                "weight": 0.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "http",
+                  "zone": "b"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "namespaceId": "dev",
+        "serviceName": "notify-service",
+        "groupName": "DEFAULT_GROUP",
+        "protectThreshold": 0.0,
+        "metadata": {},
+        "selector": {
+          "type": "none"
+        },
+        "clusterMap": {}
+      },
+      {
+        "namespaceId": "dev",
+        "serviceName": "report-job",
+        "groupName": "BATCH",
+        "protectThreshold": 0.0,
+        "metadata": {
+          "schedule": "nightly"
+        },
+        "selector": {
+          "type": "none"
+        },
+        "clusterMap": {
+          "DEFAULT": {
+            "clusterName": "DEFAULT",
+            "hosts": [
+              {
+                "ip": "10.0.2.10",
+                "port": 50053,
+                "clusterName": "DEFAULT",
+                "healthy": true,
+                "enabled": true,
+                "weight": 1.0,
+                "ephemeral": true,
+                "metadata": {
+                  "protocol": "grpc",
+                  "version": "1.8.2"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

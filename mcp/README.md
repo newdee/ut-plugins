@@ -46,6 +46,9 @@ locale = "zh-CN"     # over UnifyTerm's language
 # app_data = "C:/Users/me/AppData/Roaming"   # Windows' %APPDATA% under it (default: yours)
 ```
 
+To show the plugin without your agents' servers (made-up agents' files and pretend servers),
+see [demo/](demo/).
+
 ## Where it looks
 
 | Agent | File | Servers under |
@@ -74,7 +77,7 @@ is not probed either.
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| Servers | A table: name, state, transport (stdio, http, sse), used by (the agents, and "you"), tools, calls ("on" for a server open to agents' calls), when probed. Filters: All, Ready, Needs you, Not probed. A search finds a server by name, agent or address. |
+| Servers | A table: name, state, transport (stdio, http, sse), used by (the agents, and "you"), tools, calls ("on" for a server open to agents' calls), when probed. Filters: All, Ready, Needs you, Not probed. A search finds a server by name, agent or address. With UnifyTerm 0.32, the number of rows beside each filter too. |
 | States | not probed; probing; ready (green); failed (red, with why); needs sign-in (yellow: the server wants the agent's own sign-in, which the plugin cannot do); changed since probed (the configuration changed); not approved (yellow); off; incomplete (red: the configuration gives no command and no address); not probed in this version (`sse`, `ws`, a type not known); file unreadable (red). |
 | Details | The state and why; transport; how it is reached (the command's program, or the address without its user, query and any part of its path over 16 characters: a key is often there); used by; each source (agent, file, place); the names of its environment variables and headers, never their values; then what the server said: its name, title, version, protocol version, its description and instructions as it wrote them, and each tool with its first lines and the server's hints (read only, destructive). A description from an older probe is marked so. |
 | Numbers (UnifyTerm 0.25) | Above the table: servers, ready, need you, tools. |

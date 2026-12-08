@@ -41,6 +41,7 @@ pub struct Words {
     pub read_failed: &'static str,
     /// `{version}`, `{n}` services.
     pub read_ok: &'static str,
+    pub read_ok_one: &'static str,
     pub old_read: &'static str,
     pub cut: &'static str,
     // A service's and an instance's states.
@@ -83,6 +84,7 @@ pub struct Words {
     pub already_probing: &'static str,
     /// `{n}` instances.
     pub probing_n: &'static str,
+    pub probing_one: &'static str,
     pub probe_what: &'static str,
     pub not_kept: &'static str,
     pub gone: &'static str,
@@ -154,6 +156,7 @@ pub static EN: Words = Words {
     not_read: "Not read yet",
     read_failed: "Read failed",
     read_ok: "Nacos {version} · {n} services",
+    read_ok_one: "Nacos {version} · {n} service",
     old_read: "What is shown is from the last read that went well.",
     cut: "The registry has more services than the plugin reads (5,000): the first are shown.",
     no_instances: "No instances",
@@ -189,6 +192,7 @@ pub static EN: Words = Words {
     rereading: "Reading the registries again",
     already_probing: "Already being probed",
     probing_n: "Probing {n} instances",
+    probing_one: "Probing {n} instance",
     probe_what: "Press p on a service or an instance",
     not_kept: "Could not keep what was found",
     gone: "It is no longer there: read the registry again (R)",
@@ -254,6 +258,7 @@ pub static ZH: Words = Words {
     not_read: "还没读取",
     read_failed: "读取失败",
     read_ok: "Nacos {version} · {n} 个服务",
+    read_ok_one: "Nacos {version} · {n} 个服务",
     old_read: "显示的是上一次成功读取的内容。",
     cut: "注册中心的服务超过插件读取的上限（5000）：只显示前面的。",
     no_instances: "无实例",
@@ -289,6 +294,7 @@ pub static ZH: Words = Words {
     rereading: "重新读取注册中心",
     already_probing: "已经在探测",
     probing_n: "探测 {n} 个实例",
+    probing_one: "探测 {n} 个实例",
     probe_what: "在服务或实例上按 p",
     not_kept: "探测结果没能保存",
     gone: "它已经不在了：重新读取注册中心（R）",
@@ -324,5 +330,32 @@ pub static ZH: Words = Words {
 impl Words {
     pub fn of(chinese: bool) -> &'static Self {
         if chinese { &ZH } else { &EN }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ut_plugin_kit::text::{by_count, fill};
+
+    #[test]
+    fn one_service_and_one_instance_are_said_as_one() {
+        let said = |words: &Words, n: usize| {
+            let count = n.to_string();
+            let values = [("n", count.as_str()), ("version", "3.x")];
+            [
+                fill(by_count(n, words.read_ok_one, words.read_ok), &values),
+                fill(by_count(n, words.probing_one, words.probing_n), &values),
+            ]
+        };
+        assert_eq!(
+            said(&EN, 1),
+            ["Nacos 3.x · 1 service", "Probing 1 instance"]
+        );
+        assert_eq!(
+            said(&EN, 2),
+            ["Nacos 3.x · 2 services", "Probing 2 instances"]
+        );
+        assert_eq!(said(&ZH, 1), ["Nacos 3.x · 1 个服务", "探测 1 个实例"]);
     }
 }

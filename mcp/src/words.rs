@@ -88,6 +88,8 @@ pub struct Words {
     pub probing_one: &'static str,
     /// `{n}` servers.
     pub probing_many: &'static str,
+    /// `probing_many` for one server.
+    pub probing_many_one: &'static str,
     pub already_probing: &'static str,
     pub nothing_to_probe: &'static str,
     // The sources view.
@@ -210,6 +212,7 @@ static ENGLISH: Words = Words {
     reread: "The agents' files are read again",
     probing_one: "Probing…",
     probing_many: "Probing {n} servers…",
+    probing_many_one: "Probing {n} server…",
     already_probing: "Already probing",
     nothing_to_probe: "No server can be probed",
     name_needed: "A name is needed",
@@ -322,6 +325,7 @@ static CHINESE: Words = Words {
     reread: "已重新读取各 agent 的配置文件",
     probing_one: "正在探测…",
     probing_many: "正在探测 {n} 个服务…",
+    probing_many_one: "正在探测 {n} 个服务…",
     already_probing: "已经在探测",
     nothing_to_probe: "没有可以探测的服务",
     name_needed: "要填名字",
@@ -365,5 +369,24 @@ static CHINESE: Words = Words {
 impl Words {
     pub fn of(chinese: bool) -> &'static Self {
         if chinese { &CHINESE } else { &ENGLISH }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ut_plugin_kit::text::{by_count, fill};
+
+    #[test]
+    fn one_server_probed_is_said_as_one() {
+        let said = |words: &Words, n: usize| {
+            fill(
+                by_count(n, words.probing_many_one, words.probing_many),
+                &[("n", &n.to_string())],
+            )
+        };
+        assert_eq!(said(&ENGLISH, 1), "Probing 1 server…");
+        assert_eq!(said(&ENGLISH, 4), "Probing 4 servers…");
+        assert_eq!(said(&CHINESE, 1), said(&CHINESE, 4).replace('4', "1"));
     }
 }

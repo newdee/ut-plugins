@@ -807,7 +807,7 @@ fn a_2x_registry_with_a_login_and_a_3x_one_are_read_side_by_side() {
         rows.contains_key("billing")
     });
     let old = &rows["[old]"];
-    assert_eq!(cell(old, "nacos"), "Nacos 2.x · 1 services");
+    assert_eq!(cell(old, "nacos"), "Nacos 2.x · 1 service");
     assert_eq!(rows["billing"].parent.as_deref(), Some(old.id.as_str()));
     assert_eq!(cell(&rows["[dev]"], "nacos"), "Nacos 3.x · 4 services");
     assert_eq!(
@@ -1010,7 +1010,7 @@ fn probing_tells_serving_not_serving_unreachable_and_tls_apart_and_keeps_it() {
         Some(&rows["payments/127.0.0.1:8080"].id),
     )
     .expect("probing");
-    assert_eq!(note, "Probing 1 instances");
+    assert_eq!(note, "Probing 1 instance");
     let rows = until(&mut client, "payments not probed", |rows| {
         !cell(&rows["payments/127.0.0.1:8080"], "probed").is_empty()
     });
@@ -1344,7 +1344,7 @@ fn registries_added_here_are_checked_changed_and_removed_with_their_probes() {
         .expect("changed");
     let rows = until(&mut client, "stage not read again", |rows| {
         rows.get("[stage]")
-            .is_some_and(|row| cell(row, "nacos") == "Nacos 3.x · 1 services")
+            .is_some_and(|row| cell(row, "nacos") == "Nacos 3.x · 1 service")
     });
     assert!(
         rows.values()

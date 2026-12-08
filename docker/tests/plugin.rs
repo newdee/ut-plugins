@@ -217,6 +217,43 @@ fn rows(
         .map(|list| list.rows)
 }
 
+/// `rows/list` as the plugin answers it, the filters' counts too (UnifyTerm 0.32's; the client
+/// here is older and leaves them out).
+struct RowsAsSent;
+
+impl unifyterm_plugin::wire::Call for RowsAsSent {
+    const METHOD: &'static str = "rows/list";
+    type Params = ItemsListParams;
+    type Answer = Value;
+}
+
+/// Each filter's count, with `query`, is the number of containers that filter shows with it (a
+/// Compose project's own row is not one).
+fn assert_counts_are_containers(client: &mut Client, filters: &[&str], query: Option<&str>) {
+    let counts = client
+        .call::<RowsAsSent>(&ItemsListParams {
+            view: "containers".into(),
+            filter: None,
+            query: query.map(str::to_owned),
+            cursor: None,
+        })
+        .expect("listed")["counts"]
+        .clone();
+    assert_eq!(
+        counts.as_object().map(serde_json::Map::len),
+        Some(filters.len()),
+        "one for each filter: {counts}"
+    );
+    for filter in filters {
+        let containers = rows(client, Some(filter), query)
+            .expect("listed")
+            .iter()
+            .filter(|row| !row.id.starts_with("compose:"))
+            .count();
+        assert_eq!(counts[*filter], containers, "{filter} {query:?}: {counts}");
+    }
+}
+
 fn names(rows: &[Row]) -> Vec<&str> {
     rows.iter()
         .map(|row| row.cells["name"].as_str().unwrap_or_default())
@@ -392,12 +429,15 @@ fn the_containers_are_a_table_with_their_usage_state_and_projects() {
     );
     client.shutdown();
 
-    // The Compose projects seen are filters the next time.
-    let client = fixture.start();
+    // The Compose projects seen are filters the next time, counted as the others.
+    let mut client = fixture.start();
     assert_eq!(
         client.manifest.views[0].filters,
         ["Running", "All", "Stopped", "shop"]
     );
+    for query in [None, Some("api"), Some("graf")] {
+        assert_counts_are_containers(&mut client, &["Running", "All", "Stopped", "shop"], query);
+    }
     client.shutdown();
 }
 
@@ -666,6 +706,19 @@ fn unifyterm_0_25_puts_the_containers_under_their_projects_under_their_numbers()
         names(&rows(&mut client, Some("All"), Some("graf")).expect("listed")),
         ["grafana"]
     );
+    // The counts beside the filters (the manifest's: a project seen is one from the next start):
+    // containers, not the projects' rows.
+    let filters = client.manifest.views[0].filters.clone();
+    let filters: Vec<&str> = filters.iter().map(String::as_str).collect();
+    for query in [
+        None,
+        Some("API"),
+        Some("shop"),
+        Some("graf"),
+        Some("found by nothing"),
+    ] {
+        assert_counts_are_containers(&mut client, &filters, query);
+    }
 
     // The numbers: every container's, or the project's filtered on.
     let numbers = stats(&mut client, Some("All")).expect("the numbers");

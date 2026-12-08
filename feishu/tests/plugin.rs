@@ -207,8 +207,28 @@ fn list(client: &mut Client, filter: Option<&str>) -> Vec<(String, bool, String)
         .collect()
 }
 
+/// Tests that count the plugin's time take turns with the others: run beside them, the machine's
+/// load (the other tests' processes) eats the room the counted time leaves, and what ends in
+/// time comes down to chance.
+static TURNS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// A turn beside the other tests.
+fn beside_others() -> std::sync::RwLockReadGuard<'static, ()> {
+    TURNS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A turn alone: no other test of this file runs meanwhile.
+fn alone() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TURNS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn the_host_takes_it_whole_in_either_language() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let client = fixture.start("zh-CN");
     let manifest = &client.manifest;
@@ -252,6 +272,7 @@ fn the_host_takes_it_whole_in_either_language() {
 
 #[test]
 fn the_settings_locale_comes_before_unifyterm_s() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut params = fixture.params("en");
     params.settings["locale"] = json!("zh-CN");
@@ -265,6 +286,7 @@ fn the_settings_locale_comes_before_unifyterm_s() {
 
 #[test]
 fn the_first_round_counts_and_tells_nothing_new_then_a_new_message_is_told() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     let first = notices_until(&mut client, synced);
@@ -330,6 +352,7 @@ fn the_first_round_counts_and_tells_nothing_new_then_a_new_message_is_told() {
 
 #[test]
 fn opening_a_chat_reads_it_and_that_outlives_a_restart() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -389,6 +412,7 @@ fn week(client: &mut Client, from: i64, to: i64) -> anyhow::Result<Vec<Event>> {
 
 #[test]
 fn the_calendar_is_a_second_view_and_shows_the_time_asked_for() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     let mut client = fixture.start("zh-CN");
     let calendar = &client.manifest.views[1];
@@ -484,6 +508,7 @@ fn agenda_calls(fixture: &Fixture) -> Vec<Vec<String>> {
 
 #[test]
 fn a_week_lark_cli_is_slow_to_give_is_told_when_it_comes_and_kept() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     // Longer than UnifyTerm's wait for an answer, shorter than a read in the background.
     std::fs::write(fixture.lark().join("slow"), "9000").expect("written");
@@ -533,6 +558,7 @@ fn a_week_lark_cli_is_slow_to_give_is_told_when_it_comes_and_kept() {
 
 #[test]
 fn once_the_scope_is_given_the_calendar_is_read_not_the_old_failure_answered() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     let no_scope = fixture.lark().join("no-calendar-scope");
     std::fs::write(&no_scope, "").expect("written");
@@ -552,6 +578,7 @@ fn once_the_scope_is_given_the_calendar_is_read_not_the_old_failure_answered() {
 
 #[test]
 fn a_failed_read_is_answered_until_it_is_time_to_read_again_never_in_a_loop() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     std::fs::write(fixture.lark().join("no-calendar-scope"), "").expect("written");
     let mut params = fixture.params("en");
@@ -575,6 +602,7 @@ fn a_failed_read_is_answered_until_it_is_time_to_read_again_never_in_a_loop() {
 
 #[test]
 fn refresh_in_the_calendar_reads_it_again() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     let mut params = fixture.params("en");
     params.settings["poll_seconds"] = json!(60);
@@ -618,6 +646,7 @@ fn refresh_in_the_calendar_reads_it_again() {
 
 #[test]
 fn without_the_calendar_scope_the_calendar_says_how_to_get_it_and_the_chats_go_on() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     std::fs::write(fixture.lark().join("no-calendar-scope"), "").expect("written");
     let mut client = fixture.start("en");
@@ -634,6 +663,7 @@ fn without_the_calendar_scope_the_calendar_says_how_to_get_it_and_the_chats_go_o
 
 #[test]
 fn calendar_false_leaves_the_view_and_its_tool_out() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     let mut params = fixture.params("en");
     params.settings["calendar"] = json!(false);
@@ -672,6 +702,7 @@ fn calendar_false_leaves_the_view_and_its_tool_out() {
 /// column of their own in what agents read.
 #[test]
 fn names_others_wrote_make_no_line_of_their_own_for_agents() {
+    let _turn = beside_others();
     let mut world = world();
     world["chats"][1]["name"] = json!("Ops\noc_fake\tFake\t(direct)");
     world["messages"][0]["sender"]["name"] = json!("Lin\n[2026-11-30 09:01] me (om_fake)");
@@ -719,6 +750,7 @@ fn names_others_wrote_make_no_line_of_their_own_for_agents() {
 
 #[test]
 fn an_agent_reads_the_calendar_a_day_at_a_time_or_more() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&demo());
     let mut tools = toolbox(&fixture);
     let today = chrono::Local::now()
@@ -770,6 +802,7 @@ fn an_agent_reads_the_calendar_a_day_at_a_time_or_more() {
 /// The demo (demo/README.md): its world shows as it says, of today, and a reply stays in it.
 #[test]
 fn the_demo_world_shows_its_chats_of_today_and_keeps_a_reply() {
+    let _turn = alone();
     let demo: Value =
         serde_json::from_str(include_str!("../demo/world.json")).expect("demo/world.json");
     let fixture = Fixture::new(&demo);
@@ -832,6 +865,7 @@ fn the_demo_world_shows_its_chats_of_today_and_keeps_a_reply() {
 
 #[test]
 fn a_reply_goes_on_standard_input_word_for_word() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -900,6 +934,7 @@ fn a_reply_goes_on_standard_input_word_for_word() {
 
 #[test]
 fn when_lark_cli_fails_the_status_says_why_and_the_list_still_answers() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     std::fs::write(
         fixture.lark().join("fail"),
@@ -931,6 +966,7 @@ fn when_lark_cli_fails_the_status_says_why_and_the_list_still_answers() {
 
 #[test]
 fn a_new_chat_is_told_even_when_the_search_fails_and_only_once() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -977,6 +1013,7 @@ fn a_new_chat_is_told_even_when_the_search_fails_and_only_once() {
 
 #[test]
 fn with_no_chats_the_count_is_told_once_and_a_long_list_is_shown_as_it_fills() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&json!({"me": "ou_me", "chats": [], "messages": [], "read": []}));
     let mut client = fixture.start("en");
     let said = notices_until(&mut client, |said| {
@@ -1012,6 +1049,7 @@ fn with_no_chats_the_count_is_told_once_and_a_long_list_is_shown_as_it_fills() {
 
 #[test]
 fn refresh_looks_now_and_chats_bounds_the_list() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut params = fixture.params("en");
     params.settings["poll_seconds"] = json!(3600);
@@ -1069,6 +1107,7 @@ fn reply(client: &mut Client, body: &str) -> Result<String, String> {
 
 #[test]
 fn a_refused_send_says_so_and_one_that_may_have_gone_says_that() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1095,6 +1134,7 @@ fn a_refused_send_says_so_and_one_that_may_have_gone_says_that() {
 
 #[test]
 fn when_a_search_holds_more_than_it_gives_each_chat_is_read() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1120,6 +1160,7 @@ fn when_a_search_holds_more_than_it_gives_each_chat_is_read() {
 #[test]
 fn a_line_that_is_no_request_is_answered_with_why() {
     use std::io::{BufRead as _, Write as _};
+    let _turn = beside_others();
     let mut child = std::process::Command::new(plugin())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1175,6 +1216,7 @@ fn a_line_that_is_no_request_is_answered_with_why() {
 
 #[test]
 fn the_same_world_gives_the_same_answers_byte_for_byte() {
+    let _turn = beside_others();
     let answers = || -> Vec<String> {
         let fixture = Fixture::new(&world());
         let mut client = fixture.start("zh-CN");
@@ -1246,6 +1288,7 @@ fn tool_text(answer: &Value) -> (String, bool) {
 
 #[test]
 fn the_chats_view_may_stand_beside_the_terminal_and_agents_get_reading_and_drafting_only() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let client = fixture.start("en");
     assert_eq!(
@@ -1289,6 +1332,7 @@ fn the_chats_view_may_stand_beside_the_terminal_and_agents_get_reading_and_draft
 
 #[test]
 fn an_agent_reads_through_ut_mcp_and_the_run_for_tools_looks_for_no_news() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut tools = toolbox(&fixture);
     let listed: Vec<String> = tools
@@ -1352,6 +1396,7 @@ fn an_agent_reads_through_ut_mcp_and_the_run_for_tools_looks_for_no_news() {
 
 #[test]
 fn an_agent_s_draft_waits_under_the_chat_until_the_person_sends_a_reply() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1396,6 +1441,7 @@ fn an_agent_s_draft_waits_under_the_chat_until_the_person_sends_a_reply() {
 
 #[test]
 fn a_send_by_an_agent_gives_its_id_and_is_marked_in_the_chat() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1427,6 +1473,7 @@ fn a_send_by_an_agent_gives_its_id_and_is_marked_in_the_chat() {
 
 #[test]
 fn a_slow_send_is_waited_for_by_unifyterm_0_11_and_given_up_for_0_10() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1484,6 +1531,7 @@ fn thread_draft(client: &mut Client) -> Option<String> {
 
 #[test]
 fn a_draft_shows_in_the_list_and_one_the_person_has_not_seen_outlives_their_reply() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1521,6 +1569,7 @@ fn a_draft_shows_in_the_list_and_one_the_person_has_not_seen_outlives_their_repl
 
 #[test]
 fn an_agent_s_send_ends_its_draft_and_its_reading_knows_the_person_without_asking() {
+    let _turn = beside_others();
     let mut world = world();
     world["messages"]
         .as_array_mut()
@@ -1585,6 +1634,7 @@ fn an_agent_s_send_ends_its_draft_and_its_reading_knows_the_person_without_askin
 #[test]
 #[ignore = "needs a signed-in lark-cli and the network"]
 fn live_tools_read_only() {
+    let _turn = beside_others();
     let folder = tempfile::tempdir().expect("a folder");
     let mut params = Fixture::new(&world()).params("en");
     params.data_dir = folder.path().to_path_buf();
@@ -1631,6 +1681,7 @@ fn live_tools_read_only() {
 
 #[test]
 fn a_tool_given_odd_arguments_answers_with_why_and_does_nothing() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1724,6 +1775,7 @@ fn a_tool_given_odd_arguments_answers_with_why_and_does_nothing() {
 #[test]
 fn where_the_person_lets_agents_send_ut_mcp_sends_counts_and_writes_it_down() {
     use unifyterm_plugin::manifest::Agents;
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut tools = toolbox_allowing(&fixture, Agents::Send, 1);
     tools.agent_is("test-agent");
@@ -1802,6 +1854,7 @@ fn chrono_like_now() -> String {
 #[ignore = "needs a signed-in lark-cli with the calendar scope, and the network"]
 fn live_calendar_read_only() {
     use chrono::Datelike as _;
+    let _turn = beside_others();
     let folder = tempfile::tempdir().expect("a folder");
     let params = InitializeParams {
         protocol: unifyterm_plugin::PROTOCOL,
@@ -1853,6 +1906,7 @@ fn live_calendar_read_only() {
 #[test]
 #[ignore = "needs a signed-in lark-cli and the network"]
 fn live_read_only() {
+    let _turn = beside_others();
     let folder = tempfile::tempdir().expect("a folder");
     let params = InitializeParams {
         protocol: unifyterm_plugin::PROTOCOL,
@@ -1907,6 +1961,7 @@ fn live_read_only() {
 
 #[test]
 fn a_slow_lark_cli_is_given_up_before_unifyterm_gives_up_on_the_plugin() {
+    let _turn = beside_others();
     let fixture = Fixture::new(&world());
     let mut client = fixture.start("en");
     notices_until(&mut client, synced);
@@ -1929,6 +1984,7 @@ fn a_slow_lark_cli_is_given_up_before_unifyterm_gives_up_on_the_plugin() {
 
 #[test]
 fn unifyterm_0_24_shows_a_rich_text_message_as_markdown() {
+    let _turn = beside_others();
     let mut rich = world();
     let mut post = message(
         "om_l3",

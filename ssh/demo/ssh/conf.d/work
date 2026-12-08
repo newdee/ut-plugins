@@ -1,0 +1,30 @@
+Host bastion
+    HostName 127.0.0.1
+    Port 2203
+    User lin
+    IdentityFile id_ed25519
+
+Host web-1
+    HostName 127.0.0.1
+    Port 2201
+    User deploy
+    IdentityFile deploy_ed25519
+
+Host web-2
+    HostName 127.0.0.1
+    Port 2202
+    User deploy
+    IdentityFile deploy_ed25519
+
+Host db-1
+    HostName 10.0.0.12
+    User lin
+    IdentityFile id_ed25519
+    ProxyJump bastion
+
+Host db-tunnel
+    HostName 127.0.0.1
+    Port 2203
+    User lin
+    IdentityFile id_ed25519
+    LocalForward 15432 10.0.0.12:5432

@@ -1,0 +1,407 @@
+{
+  "workflows": [
+    {
+      "execution": {
+        "runId": "r-482",
+        "workflowId": "order-10482"
+      },
+      "type": {
+        "name": "OrderWorkflow"
+      },
+      "startTime": "2026-12-09T08:00:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_RUNNING",
+      "taskQueue": "orders",
+      "historyLength": "14",
+      "pending": [
+        {
+          "activityOptions": {
+            "retryPolicy": {
+              "maximumAttempts": 10
+            }
+          },
+          "lastFailure": {
+            "message": "card_declined: insufficient funds"
+          },
+          "activityId": "3",
+          "state": "PENDING_ACTIVITY_STATE_SCHEDULED",
+          "attempt": 7,
+          "nextAttemptScheduleTime": "2026-12-09T10:21:00.000Z",
+          "activityType": {
+            "name": "ChargeCard"
+          },
+          "currentRetryInterval": "1920s"
+        }
+      ],
+      "events": [
+        {
+          "eventId": "1",
+          "eventTime": "2026-12-09T08:00:00.000Z",
+          "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+          "workflowExecutionStartedEventAttributes": {
+            "input": {
+              "payloads": [
+                {
+                  "data": "eyJvcmRlciI6IjEwNDgyIiwidG90YWwiOjEyOS45fQ==",
+                  "metadata": {
+                    "encoding": "anNvbi9wbGFpbg=="
+                  }
+                }
+              ]
+            },
+            "workflowType": {
+              "name": "OrderWorkflow"
+            }
+          }
+        },
+        {
+          "eventId": "5",
+          "eventTime": "2026-12-09T08:00:30.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+          "activityTaskScheduledEventAttributes": {
+            "activityId": "1",
+            "activityType": {
+              "name": "ValidateOrder"
+            }
+          }
+        },
+        {
+          "eventId": "6",
+          "eventTime": "2026-12-09T08:00:36.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+          "activityTaskStartedEventAttributes": {
+            "scheduledEventId": "5",
+            "attempt": 1
+          }
+        },
+        {
+          "eventId": "7",
+          "eventTime": "2026-12-09T08:01:00.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+          "activityTaskCompletedEventAttributes": {
+            "scheduledEventId": "5"
+          }
+        },
+        {
+          "eventId": "8",
+          "eventTime": "2026-12-09T08:01:06.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+          "activityTaskScheduledEventAttributes": {
+            "activityId": "2",
+            "activityType": {
+              "name": "ReserveStock"
+            }
+          }
+        },
+        {
+          "eventId": "9",
+          "eventTime": "2026-12-09T08:01:12.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+          "activityTaskStartedEventAttributes": {
+            "scheduledEventId": "8",
+            "attempt": 1
+          }
+        },
+        {
+          "eventId": "10",
+          "eventTime": "2026-12-09T08:03:00.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+          "activityTaskCompletedEventAttributes": {
+            "scheduledEventId": "8"
+          }
+        },
+        {
+          "eventId": "11",
+          "eventTime": "2026-12-09T08:03:06.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+          "activityTaskScheduledEventAttributes": {
+            "activityId": "3",
+            "activityType": {
+              "name": "ChargeCard"
+            }
+          }
+        },
+        {
+          "eventId": "12",
+          "eventTime": "2026-12-09T09:00:00.000Z",
+          "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED",
+          "workflowExecutionSignaledEventAttributes": {
+            "input": {
+              "payloads": [
+                {
+                  "data": "eyJzdHJlZXQiOiIxMiBIYXJib3VyIFJvYWQifQ==",
+                  "metadata": {
+                    "encoding": "anNvbi9wbGFpbg=="
+                  }
+                }
+              ]
+            },
+            "signalName": "address_changed"
+          }
+        }
+      ]
+    },
+    {
+      "execution": {
+        "runId": "r-479",
+        "workflowId": "order-10479"
+      },
+      "type": {
+        "name": "OrderWorkflow"
+      },
+      "startTime": "2026-12-09T09:15:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_RUNNING",
+      "taskQueue": "orders",
+      "historyLength": "11",
+      "events": [
+        {
+          "eventId": "1",
+          "eventTime": "2026-12-09T09:15:00.000Z",
+          "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+          "workflowExecutionStartedEventAttributes": {
+            "input": {
+              "payloads": [
+                {
+                  "data": "eyJvcmRlciI6IjEwNDc5IiwidG90YWwiOjQyLjB9",
+                  "metadata": {
+                    "encoding": "anNvbi9wbGFpbg=="
+                  }
+                }
+              ]
+            },
+            "workflowType": {
+              "name": "OrderWorkflow"
+            }
+          }
+        },
+        {
+          "eventId": "5",
+          "eventTime": "2026-12-09T09:15:12.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+          "activityTaskScheduledEventAttributes": {
+            "activityId": "1",
+            "activityType": {
+              "name": "ValidateOrder"
+            }
+          }
+        },
+        {
+          "eventId": "6",
+          "eventTime": "2026-12-09T09:15:18.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+          "activityTaskStartedEventAttributes": {
+            "scheduledEventId": "5",
+            "attempt": 1
+          }
+        },
+        {
+          "eventId": "7",
+          "eventTime": "2026-12-09T09:16:00.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+          "activityTaskCompletedEventAttributes": {
+            "scheduledEventId": "5"
+          }
+        },
+        {
+          "eventId": "8",
+          "eventTime": "2026-12-09T09:16:06.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED",
+          "activityTaskScheduledEventAttributes": {
+            "activityId": "2",
+            "activityType": {
+              "name": "ChargeCard"
+            }
+          }
+        },
+        {
+          "eventId": "9",
+          "eventTime": "2026-12-09T09:16:12.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
+          "activityTaskStartedEventAttributes": {
+            "scheduledEventId": "8",
+            "attempt": 1
+          }
+        },
+        {
+          "eventId": "10",
+          "eventTime": "2026-12-09T09:18:00.000Z",
+          "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+          "activityTaskCompletedEventAttributes": {
+            "scheduledEventId": "8"
+          }
+        },
+        {
+          "eventId": "11",
+          "eventTime": "2026-12-09T09:18:06.000Z",
+          "eventType": "EVENT_TYPE_TIMER_STARTED",
+          "timerStartedEventAttributes": {
+            "timerId": "wait-for-pickup",
+            "startToFireTimeout": "3600s"
+          }
+        }
+      ]
+    },
+    {
+      "execution": {
+        "runId": "r-483",
+        "workflowId": "order-10483"
+      },
+      "type": {
+        "name": "OrderWorkflow"
+      },
+      "startTime": "2026-12-09T09:55:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_RUNNING",
+      "taskQueue": "orders",
+      "historyLength": "9"
+    },
+    {
+      "execution": {
+        "runId": "r-201",
+        "workflowId": "email-201"
+      },
+      "type": {
+        "name": "SendEmail"
+      },
+      "startTime": "2026-12-09T09:30:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_RUNNING",
+      "taskQueue": "emails",
+      "historyLength": "3"
+    },
+    {
+      "execution": {
+        "runId": "r-202",
+        "workflowId": "email-202"
+      },
+      "type": {
+        "name": "SendEmail"
+      },
+      "startTime": "2026-12-09T09:48:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_RUNNING",
+      "taskQueue": "emails",
+      "historyLength": "3"
+    },
+    {
+      "execution": {
+        "runId": "r-77",
+        "workflowId": "pay-77"
+      },
+      "type": {
+        "name": "PaymentWorkflow"
+      },
+      "startTime": "2026-12-08T09:00:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_FAILED",
+      "taskQueue": "payments",
+      "historyLength": "9",
+      "closeTime": "2026-12-08T10:00:00.000Z",
+      "closeEvent": {
+        "workflowExecutionFailedEventAttributes": {
+          "failure": {
+            "cause": {
+              "message": "card_expired"
+            },
+            "message": "Activity task failed"
+          }
+        },
+        "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_FAILED"
+      }
+    },
+    {
+      "execution": {
+        "runId": "r-9",
+        "workflowId": "report-9"
+      },
+      "type": {
+        "name": "ReportWorkflow"
+      },
+      "startTime": "2026-12-07T09:40:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_TIMED_OUT",
+      "taskQueue": "reports",
+      "historyLength": "9",
+      "closeTime": "2026-12-07T10:00:00.000Z"
+    },
+    {
+      "execution": {
+        "runId": "r-31",
+        "workflowId": "refund-31"
+      },
+      "type": {
+        "name": "RefundWorkflow"
+      },
+      "startTime": "2026-12-08T22:20:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_CANCELED",
+      "taskQueue": "payments",
+      "historyLength": "9",
+      "closeTime": "2026-12-08T22:30:00.000Z"
+    },
+    {
+      "execution": {
+        "runId": "r-1",
+        "workflowId": "order-10001"
+      },
+      "type": {
+        "name": "OrderWorkflow"
+      },
+      "startTime": "2026-12-07T08:50:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+      "taskQueue": "orders",
+      "historyLength": "9",
+      "closeTime": "2026-12-07T10:00:00.000Z",
+      "result": {
+        "status": "shipped",
+        "parcel": "PX-1001"
+      }
+    },
+    {
+      "execution": {
+        "runId": "r-2",
+        "workflowId": "order-10002"
+      },
+      "type": {
+        "name": "OrderWorkflow"
+      },
+      "startTime": "2026-12-09T05:00:00.000Z",
+      "status": "WORKFLOW_EXECUTION_STATUS_COMPLETED",
+      "taskQueue": "orders",
+      "historyLength": "9",
+      "closeTime": "2026-12-09T05:10:00.000Z"
+    }
+  ],
+  "queues": {
+    "orders": {
+      "stats": [
+        {
+          "taskQueueType": "activity",
+          "approximateBacklogAge": "0s",
+          "approximateBacklogCount": 0
+        }
+      ],
+      "pollers": [
+        {
+          "identity": "worker-a",
+          "taskQueueType": "workflow",
+          "lastAccessTime": "2026-12-09T10:00:00.000Z"
+        },
+        {
+          "identity": "worker-a",
+          "taskQueueType": "activity",
+          "lastAccessTime": "2026-12-09T10:00:00.000Z"
+        }
+      ]
+    },
+    "payments": {
+      "stats": [
+        {
+          "taskQueueType": "activity",
+          "approximateBacklogAge": "0s",
+          "approximateBacklogCount": 0
+        }
+      ],
+      "pollers": [
+        {
+          "identity": "worker-b",
+          "taskQueueType": "workflow",
+          "lastAccessTime": "2026-12-09T09:59:00.000Z"
+        }
+      ]
+    }
+  }
+}

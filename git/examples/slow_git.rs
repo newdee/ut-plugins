@@ -7,7 +7,10 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 /// How long `status` takes in a `slow…` repository.
-const PAUSE: Duration = Duration::from_secs(5);
+// 4 s: in an answer of 8 s, the first 8 read at once end in time with the most room (4 s for
+// git's own time and what came before), and those begun after them always have less than a
+// fair 4 s left.
+const PAUSE: Duration = Duration::from_secs(4);
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

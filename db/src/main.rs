@@ -24,7 +24,7 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
-use ut_plugin_kit::text::{fill, one_line, shortened};
+use ut_plugin_kit::text::{by_count, fill, one_line, shortened};
 
 use crate::engines::{Answer, Bounds, Cell, Mode, Table, Target, Tls};
 use crate::kept::{Connection, Ran, Writes};
@@ -849,7 +849,8 @@ impl Plugin {
                 json!({"rows": rows})
             }
             Some(Last::Done { answer, took, .. }) => json!({"rows": [{"id": "r0", "cells": {"c0":
-                fill(self.words.affected, &[("n", &answer.affected.unwrap_or(0).to_string()),
+                fill(counted_words(answer.affected.unwrap_or(0), self.words.affected_one, self.words.affected),
+                     &[("n", &answer.affected.unwrap_or(0).to_string()),
                                              ("took", &took_text(*took))])}}]}),
             Some(Last::Running { connection, .. }) => json!({"rows": [{"id": "r0", "cells": {"c0":
                 fill(self.words.running_on, &[("name", connection)])}}]}),
@@ -1014,7 +1015,10 @@ impl Plugin {
                         details["text"].as_str().unwrap_or_default(),
                         sql,
                         took_text(*took),
-                        fill(words.rows_n, &[("n", &answer.rows.len().to_string())])
+                        fill(
+                            by_count(answer.rows.len(), words.rows_one, words.rows_n),
+                            &[("n", &answer.rows.len().to_string())]
+                        )
                     ));
                     Ok(details)
                 }
@@ -1239,7 +1243,9 @@ impl Plugin {
                     .unwrap_or_default();
                 guard(&self.counts).insert(item.to_owned(), count.clone());
                 self.peer.changed(TABLES, Some(&[item.to_owned()]));
-                Ok(json!({"note": fill(words.counted, &[("table", table), ("n", &count)])}))
+                let one = count.trim().parse::<u64>().unwrap_or(0);
+                let said = counted_words(one, words.counted_one, words.counted);
+                Ok(json!({"note": fill(said, &[("table", table), ("n", &count)])}))
             }
             "query" => {
                 let form = |key: &str| {
@@ -1463,7 +1469,11 @@ impl Plugin {
                     };
                     (
                         fill(
-                            plugin.words.done_note,
+                            counted_words(
+                                count,
+                                plugin.words.done_note_one,
+                                plugin.words.done_note,
+                            ),
                             &[("n", &count.to_string()), ("took", &took_text(*took))],
                         ) + beyond,
                         "fine",
@@ -2119,6 +2129,11 @@ fn main() {
     rpc::serve("db", |hello, peer| {
         Shared(Arc::new(Plugin::greeted(hello, peer)))
     });
+}
+
+/// A count's words (`one` for 1), for a count the database gives as a `u64`.
+fn counted_words<'a>(n: u64, one: &'a str, many: &'a str) -> &'a str {
+    by_count(usize::try_from(n).unwrap_or(usize::MAX), one, many)
 }
 
 #[cfg(test)]

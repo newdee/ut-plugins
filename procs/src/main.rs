@@ -340,14 +340,34 @@ impl Plugin {
             Net::Failed(why) => bail!("{}: {why}", words.cannot_read_sockets),
             net => net.sockets(),
         };
-        let rows: Vec<Value> = sockets
+        let found: Vec<&Socket> = sockets
             .iter()
             .filter(|socket| socket.listening == listening)
-            .filter(|socket| socket_kept(socket, words, filter, sample.me.as_deref()))
             .filter(|socket| query.is_none_or(|query| socket_matches(socket, query)))
+            .collect();
+        let rows: Vec<Value> = found
+            .iter()
+            .filter(|socket| socket_kept(socket, words, filter, sample.me.as_deref()))
             .map(|socket| socket_row(socket, words))
             .collect();
-        Ok(json!({"rows": rows}))
+        let filters: &[&str] = if listening {
+            &words.listening_filters
+        } else {
+            &words.connection_filters
+        };
+        // How many rows each filter keeps of those the query finds (UnifyTerm 0.32 shows them
+        // beside the filters).
+        let counts: serde_json::Map<String, Value> = filters
+            .iter()
+            .map(|name| {
+                let kept = found
+                    .iter()
+                    .filter(|socket| socket_kept(socket, words, Some(name), sample.me.as_deref()))
+                    .count();
+                ((*name).to_owned(), json!(kept))
+            })
+            .collect();
+        Ok(json!({"rows": rows, "counts": counts}))
     }
 
     /// The processes the filter keeps, each under its parent (UnifyTerm 0.25's tree). With a
@@ -355,28 +375,47 @@ impl Plugin {
     /// one has its line of parents to hang under.
     fn process_rows(&self, sample: &Sample, filter: Option<&str>, query: Option<&String>) -> Value {
         let words = self.words;
+        let keeps = |proc: &Proc, filter: Option<&str>| {
+            let share = Self::share(proc, sample.cores);
+            match filter {
+                Some(name) if name == words.filters[1] => {
+                    sample.me.as_ref().is_some_and(|me| *me == proc.user)
+                }
+                Some(name) if name == words.filters[2] => {
+                    share >= HIGH_CPU || proc.memory >= BIG_MEMORY
+                }
+                _ => true,
+            }
+        };
+        let found = |proc: &Proc| {
+            query.is_none_or(|query| {
+                proc.name.to_lowercase().contains(query) || proc.pid.to_string() == *query
+            })
+        };
         let kept: Vec<&Proc> = sample
             .procs
             .iter()
-            .filter(|proc| {
-                let share = Self::share(proc, sample.cores);
-                match filter {
-                    Some(name) if name == words.filters[1] => {
-                        sample.me.as_ref().is_some_and(|me| *me == proc.user)
-                    }
-                    Some(name) if name == words.filters[2] => {
-                        share >= HIGH_CPU || proc.memory >= BIG_MEMORY
-                    }
-                    _ => true,
-                }
-            })
+            .filter(|proc| keeps(proc, filter))
             .collect();
         let shown = match query {
             None => kept,
-            Some(query) => with_ancestors(&kept, |proc| {
-                proc.name.to_lowercase().contains(query) || proc.pid.to_string() == *query
-            }),
+            Some(_) => with_ancestors(&kept, found),
         };
+        // How many processes each filter keeps of those the query finds (UnifyTerm 0.32 shows
+        // them beside the filters); the processes above a found one, shown for its place in the
+        // tree, are not counted.
+        let counts: serde_json::Map<String, Value> = words
+            .filters
+            .iter()
+            .map(|name| {
+                let kept = sample
+                    .procs
+                    .iter()
+                    .filter(|proc| keeps(proc, Some(name)) && found(proc))
+                    .count();
+                ((*name).to_owned(), json!(kept))
+            })
+            .collect();
         let charts = self.ruled().then(|| self.charts());
         let now = now_millis();
         let rows: Vec<Value> = shown
@@ -414,7 +453,7 @@ impl Plugin {
                 row
             })
             .collect();
-        json!({"rows": rows})
+        json!({"rows": rows, "counts": counts})
     }
 
     fn find(&self, id: &str) -> Result<(Proc, usize)> {

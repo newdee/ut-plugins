@@ -78,9 +78,25 @@ pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
+/// `one` when `n` is 1, else `many`: a count's words, as English has two forms ("1 row", "3
+/// rows"); a language with one form gives the same words to both.
+#[must_use]
+pub fn by_count<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
+    if n == 1 { one } else { many }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_takes_the_words_for_one_and_every_other_count_the_others() {
+        let words = |n: usize| fill(by_count(n, "{n} row", "{n} rows"), &[("n", &n.to_string())]);
+        assert_eq!(words(1), "1 row");
+        assert_eq!(words(0), "0 rows");
+        assert_eq!(words(2), "2 rows");
+        assert_eq!(words(21), "21 rows", "English's one is the number one only");
+    }
 
     #[test]
     fn what_is_put_in_is_not_filled_again() {

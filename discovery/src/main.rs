@@ -421,7 +421,11 @@ impl Plugin {
                 let version = kept.version.map_or("", nacos::Version::shown);
                 (
                     ut_plugin_kit::text::fill(
-                        words.read_ok,
+                        ut_plugin_kit::text::by_count(
+                            kept.services.len(),
+                            words.read_ok_one,
+                            words.read_ok,
+                        ),
                         &[
                             ("version", version),
                             ("n", &kept.services.len().to_string()),
@@ -843,7 +847,7 @@ impl Plugin {
                     });
                 }
                 Ok(
-                    json!({"note": ut_plugin_kit::text::fill(words.probing_n, &[("n", &count.to_string())])}),
+                    json!({"note": ut_plugin_kit::text::fill(ut_plugin_kit::text::by_count(count, words.probing_one, words.probing_n), &[("n", &count.to_string())])}),
                 )
             }
             other => bail!("no action {other:?}"),

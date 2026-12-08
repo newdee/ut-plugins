@@ -50,6 +50,9 @@ calendars = [
 
 Colors: blue, green, magenta, cyan, yellow, red. UnifyTerm's `[plugins.ics] proxy` is the way out.
 
+To show the plugin without your own calendars (made-up calendars from a server on this machine),
+see [demo/](demo/).
+
 ## What it does
 
 | In UnifyTerm | What the plugin does |

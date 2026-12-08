@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-db"
 description = "Databases in UnifyTerm: browse PostgreSQL, MySQL and SQLite schemas, preview tables, run statements and keep what ran; agents read, and change data only through three gates."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

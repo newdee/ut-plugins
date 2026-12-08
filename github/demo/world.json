@@ -1,0 +1,167 @@
+{
+  "me": "me",
+  "notifications": [
+    {"id": "201", "unread": true, "reason": "review_requested", "updated_at": "2026-12-09T09:12:00Z", "participating": true,
+     "subject": {"title": "Pay by card in two steps", "type": "PullRequest", "url": "https://api.github.com/repos/acme/shop/pulls/214"},
+     "repository": {"full_name": "acme/shop"}},
+    {"id": "202", "unread": true, "reason": "mention", "updated_at": "2026-12-09T08:40:00Z", "participating": true,
+     "subject": {"title": "Cart totals are off by one cent", "type": "Issue", "url": "https://api.github.com/repos/acme/shop/issues/209"},
+     "repository": {"full_name": "acme/shop"}},
+    {"id": "203", "unread": true, "reason": "assign", "updated_at": "2026-12-09T07:55:00Z", "participating": true,
+     "subject": {"title": "Search is slow with 10 000 products", "type": "Issue", "url": "https://api.github.com/repos/acme/shop/issues/205"},
+     "repository": {"full_name": "acme/shop"}},
+    {"id": "204", "unread": false, "reason": "subscribed", "updated_at": "2026-12-08T16:20:00Z", "participating": false,
+     "subject": {"title": "v2.4.0", "type": "Release", "url": "https://api.github.com/repos/acme/shop/releases/24"},
+     "repository": {"full_name": "acme/shop"}}
+  ],
+  "prs": [
+    {"number": 216, "title": "Orders page: filter by status", "url": "https://github.com/acme/shop/pull/216",
+     "updatedAt": "2026-12-09T09:30:00Z", "isDraft": false,
+     "reviews": {"nodes": [{"state": "APPROVED", "author": {"login": "lin"}}]},
+     "repository": {"nameWithOwner": "acme/shop"},
+     "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}},
+    {"number": 212, "title": "Cache product images", "url": "https://github.com/acme/shop/pull/212",
+     "updatedAt": "2026-12-09T08:10:00Z", "isDraft": false,
+     "reviews": {"nodes": [{"state": "CHANGES_REQUESTED", "author": {"login": "wang"}}]},
+     "repository": {"nameWithOwner": "acme/shop"},
+     "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}
+  ],
+  "pulls": {
+    "acme/shop#214": {
+      "number": 214, "title": "Pay by card in two steps", "state": "OPEN", "isDraft": false,
+      "author": {"login": "lin"}, "url": "https://github.com/acme/shop/pull/214",
+      "body": "The card form asks for the card first, then the address. Each step can be gone back to.",
+      "createdAt": "2026-12-09T09:12:00Z", "headRefName": "two-step-pay", "baseRefName": "main",
+      "additions": 186, "deletions": 41, "changedFiles": 7,
+      "comments": [{"author": {"login": "wang"}, "body": "Looks good. Can the address be filled from the last order?", "createdAt": "2026-12-09T09:40:00Z"}],
+      "reviews": [],
+      "statusCheckRollup": [
+        {"name": "test (linux)", "conclusion": "SUCCESS", "completedAt": "2026-12-09T09:25:00Z"},
+        {"name": "test (windows)", "conclusion": "SUCCESS", "completedAt": "2026-12-09T09:28:00Z"},
+        {"name": "lint", "conclusion": "SUCCESS", "completedAt": "2026-12-09T09:20:00Z"}
+      ],
+      "headRefOid": "aa11bb"
+    },
+    "acme/shop#216": {
+      "number": 216, "title": "Orders page: filter by status", "state": "OPEN", "isDraft": false,
+      "author": {"login": "me"}, "url": "https://github.com/acme/shop/pull/216",
+      "body": "A row of filters over the orders: all, paid, shipped, returned.",
+      "createdAt": "2026-12-08T15:00:00Z", "headRefName": "order-filters", "baseRefName": "main",
+      "additions": 64, "deletions": 9, "changedFiles": 3, "comments": [],
+      "reviews": [{"author": {"login": "lin"}, "state": "APPROVED", "body": "Nice.", "submittedAt": "2026-12-09T09:30:00Z"}],
+      "statusCheckRollup": [{"name": "test (linux)", "conclusion": "SUCCESS", "completedAt": "2026-12-09T09:10:00Z"}],
+      "headRefOid": "cc22dd"
+    },
+    "acme/shop#212": {
+      "number": 212, "title": "Cache product images", "state": "OPEN", "isDraft": false,
+      "author": {"login": "me"}, "url": "https://github.com/acme/shop/pull/212",
+      "body": "Images are kept for a day; a new upload replaces its copy.",
+      "createdAt": "2026-12-07T11:00:00Z", "headRefName": "image-cache", "baseRefName": "main",
+      "additions": 120, "deletions": 18, "changedFiles": 5, "comments": [],
+      "reviews": [{"author": {"login": "wang"}, "state": "CHANGES_REQUESTED", "body": "The cache needs a size limit.", "submittedAt": "2026-12-09T08:10:00Z"}],
+      "statusCheckRollup": [{"name": "test (macos)", "conclusion": "FAILURE", "completedAt": "2026-12-09T08:00:00Z"}],
+      "headRefOid": "ee33ff"
+    }
+  },
+  "issues": {
+    "acme/shop#209": {"number": 209, "title": "Cart totals are off by one cent", "state": "OPEN", "author": {"login": "sun"},
+                      "url": "https://github.com/acme/shop/issues/209", "body": "With three items at 9.99 the total shows 29.96.",
+                      "createdAt": "2026-12-09T08:40:00Z",
+                      "comments": [{"author": {"login": "lin"}, "body": "@me rounding happens per item. Can you look?", "createdAt": "2026-12-09T08:40:00Z"}]},
+    "acme/shop#205": {"number": 205, "title": "Search is slow with 10 000 products", "state": "OPEN", "author": {"login": "wang"},
+                      "url": "https://github.com/acme/shop/issues/205", "body": "A search takes about 2 s.",
+                      "createdAt": "2026-12-09T07:55:00Z", "comments": []}
+  },
+  "diffs": {
+    "acme/shop#214": "diff --git a/src/pay.rs b/src/pay.rs\nindex 1a2b3c4..5d6e7f8 100644\n--- a/src/pay.rs\n+++ b/src/pay.rs\n@@ -12,6 +12,9 @@ pub fn pay(order: &Order) -> Result<Receipt> {\n-    let form = Form::new(&[CARD, ADDRESS]);\n+    let form = Form::steps(&[&[CARD], &[ADDRESS]]);\n+    // Each step can be gone back to.\n+    form.allow_back(true);\n     form.ask()?;\n"
+  },
+  "runs": {
+    "ee33ff": [{"databaseId": 31, "conclusion": "failure", "status": "completed"}],
+    "cc22dd": [{"databaseId": 32, "conclusion": "success", "status": "completed"}]
+  },
+  "workflow_runs": {
+    "ee33ff": [
+      {"id": 500, "name": "CI", "workflow_id": 1, "event": "pull_request", "status": "completed", "conclusion": "failure", "run_attempt": 1,
+       "created_at": "2026-12-09T07:00:00Z", "run_started_at": "2026-12-09T07:00:00Z", "updated_at": "2026-12-09T07:00:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/500"},
+      {"id": 501, "name": "CI", "workflow_id": 1, "event": "pull_request", "status": "completed", "conclusion": "failure", "run_attempt": 2,
+       "created_at": "2026-12-09T08:00:00Z", "run_started_at": "2026-12-09T08:00:00Z", "updated_at": "2026-12-09T08:00:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/501"},
+      {"id": 502, "name": "Lint", "workflow_id": 2, "event": "pull_request", "status": "in_progress", "conclusion": null, "run_attempt": 1,
+       "created_at": "2026-12-09T08:20:00Z", "run_started_at": "2026-12-09T08:20:00Z", "updated_at": "2026-12-09T08:20:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/502"},
+      {"id": 503, "name": "Release", "workflow_id": 3, "event": "pull_request", "status": "queued", "conclusion": null, "run_attempt": 1,
+       "created_at": "2026-12-09T08:40:00Z", "run_started_at": "2026-12-09T08:40:00Z", "updated_at": "2026-12-09T08:40:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/503"}
+    ]
+  },
+  "jobs": {
+    "500": [],
+    "501": [
+      {"id": 601, "run_id": 501, "name": "test (ubuntu)", "status": "completed", "conclusion": "success",
+       "created_at": "2026-12-09T08:00:00Z", "started_at": "2026-12-09T08:00:05Z", "completed_at": "2026-12-09T08:02:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/501/job/601", "runner_name": "runner-1",
+       "steps": [
+         {"number": 1, "name": "Set up job", "status": "completed", "conclusion": "success", "started_at": "2026-12-09T08:00:05Z", "completed_at": "2026-12-09T08:00:06Z"},
+         {"number": 2, "name": "cargo test", "status": "completed", "conclusion": "success", "started_at": "2026-12-09T08:00:06Z", "completed_at": "2026-12-09T08:02:00Z"}]},
+      {"id": 602, "run_id": 501, "name": "test (macos)", "status": "completed", "conclusion": "failure",
+       "created_at": "2026-12-09T08:00:00Z", "started_at": "2026-12-09T08:10:00Z", "completed_at": "2026-12-09T08:13:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/501/job/602", "runner_name": "runner-2",
+       "steps": [
+         {"number": 1, "name": "Set up job", "status": "completed", "conclusion": "success", "started_at": "2026-12-09T08:10:00Z", "completed_at": "2026-12-09T08:10:01Z"},
+         {"number": 2, "name": "cargo test", "status": "completed", "conclusion": "failure", "started_at": "2026-12-09T08:10:01Z", "completed_at": "2026-12-09T08:13:00Z"},
+         {"number": 3, "name": "Post", "status": "completed", "conclusion": "skipped", "started_at": "2026-12-09T08:13:00Z", "completed_at": "2026-12-09T08:13:00Z"}]}
+    ],
+    "502": [
+      {"id": 603, "run_id": 502, "name": "clippy", "status": "in_progress", "conclusion": null,
+       "created_at": "2026-12-09T08:20:00Z", "started_at": "2026-12-09T08:21:00Z", "completed_at": null,
+       "html_url": "https://github.com/acme/shop/actions/runs/502/job/603", "runner_name": "runner-3",
+       "steps": [
+         {"number": 1, "name": "Set up job", "status": "completed", "conclusion": "success", "started_at": "2026-12-09T08:21:00Z", "completed_at": "2026-12-09T08:21:01Z"},
+         {"number": 2, "name": "clippy", "status": "in_progress", "conclusion": null, "started_at": "2026-12-09T08:21:01Z", "completed_at": null},
+         {"number": 3, "name": "Post", "status": "queued", "conclusion": null, "started_at": null, "completed_at": null}]}
+    ],
+    "503": [],
+    "700": [
+      {"id": 901, "run_id": 700, "name": "test (ubuntu)", "status": "completed", "conclusion": "success",
+       "created_at": "2026-12-09T09:00:00Z", "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-09T09:01:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/700/job/901", "runner_name": "runner-1", "steps": []},
+      {"id": 902, "run_id": 700, "name": "test (macos)", "status": "completed", "conclusion": "failure",
+       "created_at": "2026-12-09T09:00:00Z", "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-09T09:02:00Z",
+       "html_url": "https://github.com/acme/shop/actions/runs/700/job/902", "runner_name": "runner-2", "steps": []}
+    ]
+  },
+  "my_repos": [{"full_name": "acme/shop"}, {"full_name": "acme/docs"}],
+  "repo_runs": {
+    "acme/shop": [
+      {"id": 700, "name": "CI", "workflow_id": 1, "event": "push", "status": "completed", "conclusion": "failure", "run_attempt": 1,
+       "created_at": "2026-12-09T09:00:00Z", "run_started_at": "2026-12-09T09:00:00Z", "updated_at": "2026-12-09T09:02:00Z",
+       "head_branch": "main", "display_title": "Round totals once per cart", "actor": {"login": "lin"},
+       "html_url": "https://github.com/acme/shop/actions/runs/700"},
+      {"id": 699, "name": "CI", "workflow_id": 1, "event": "push", "status": "completed", "conclusion": "success", "run_attempt": 1,
+       "created_at": "2026-12-09T08:00:00Z", "run_started_at": "2026-12-09T08:00:00Z", "updated_at": "2026-12-09T08:02:00Z",
+       "head_branch": "main", "display_title": "Orders page: filter by status", "actor": {"login": "me"},
+       "html_url": "https://github.com/acme/shop/actions/runs/699"},
+      {"id": 701, "name": "CI", "workflow_id": 1, "event": "push", "status": "in_progress", "conclusion": null, "run_attempt": 1,
+       "created_at": "2026-12-09T09:10:00Z", "run_started_at": "2026-12-09T09:10:00Z", "updated_at": "2026-12-09T09:12:00Z",
+       "head_branch": "two-step-pay", "display_title": "Pay by card in two steps", "actor": {"login": "lin"},
+       "html_url": "https://github.com/acme/shop/actions/runs/701"},
+      {"id": 702, "name": "Release", "workflow_id": 3, "event": "push", "status": "queued", "conclusion": null, "run_attempt": 1,
+       "created_at": "2026-12-09T09:20:00Z", "run_started_at": "2026-12-09T09:20:00Z", "updated_at": "2026-12-09T09:22:00Z",
+       "head_branch": "main", "display_title": "v2.5.0", "actor": {"login": "me"},
+       "html_url": "https://github.com/acme/shop/actions/runs/702"}
+    ],
+    "acme/docs": [
+      {"id": 800, "name": "Pages", "workflow_id": 9, "event": "push", "status": "completed", "conclusion": "success", "run_attempt": 1,
+       "created_at": "2026-12-09T07:00:00Z", "run_started_at": "2026-12-09T07:00:00Z", "updated_at": "2026-12-09T07:02:00Z",
+       "head_branch": "main", "display_title": "Guide: paying by card", "actor": {"login": "sun"},
+       "html_url": "https://github.com/acme/docs/actions/runs/800"}
+    ]
+  },
+  "run": {
+    "700": {"id": 700, "name": "CI", "workflow_id": 1, "event": "push", "status": "completed", "conclusion": "failure", "run_attempt": 1,
+            "created_at": "2026-12-09T09:00:00Z", "run_started_at": "2026-12-09T09:00:00Z", "updated_at": "2026-12-09T09:02:00Z",
+            "head_branch": "main", "display_title": "Round totals once per cart", "actor": {"login": "lin"},
+            "html_url": "https://github.com/acme/shop/actions/runs/700"}
+  }
+}

@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
-use ut_plugin_kit::text::{one_line, shortened};
+use ut_plugin_kit::text::{by_count, one_line, shortened};
 
 use crate::edit::{Change, Listed};
 use crate::listing::{Bounds, Entry, Kind};
@@ -1164,7 +1164,7 @@ impl Plugin {
         match entry.kind {
             Kind::Folder => {
                 let (inside, all) = listing::read(path, self.hidden()).unwrap_or_default();
-                let _ = writeln!(text, "{all} {}", words.entries);
+                let _ = writeln!(text, "{all} {}", by_count(all, words.entry, words.entries));
                 for one in inside.iter().take(200) {
                     let _ = writeln!(
                         text,
@@ -1211,7 +1211,7 @@ impl Plugin {
             fields.push(json!({"label": words.free, "value": format!("{} / {}", size_text(free), size_text(whole))}));
         }
         let (inside, all) = listing::read(&place.path, false).unwrap_or_default();
-        let mut text = format!("{all} {}\n", words.entries);
+        let mut text = format!("{all} {}\n", by_count(all, words.entry, words.entries));
         for one in inside.iter().take(50) {
             let _ = writeln!(
                 text,

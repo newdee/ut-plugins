@@ -406,16 +406,16 @@ impl Plugin {
             bail!("{}: {failed}", self.words.cannot_reach);
         }
         let words = self.words;
-        let shown = state.containers.iter().filter(|container| {
-            let kept = match filter {
-                None => container.running(),
-                Some(name) if name == words.filters[0] => container.running(),
-                Some(name) if name == words.filters[1] => true,
-                Some(name) if name == words.filters[2] => !container.running(),
-                Some(project) => container.project.as_deref() == Some(project),
-            };
-            // Its project's name too: a search for the project finds its containers.
-            kept && query.as_ref().is_none_or(|query| {
+        let keeps = |container: &Container, filter: Option<&str>| match filter {
+            None => container.running(),
+            Some(name) if name == words.filters[0] => container.running(),
+            Some(name) if name == words.filters[1] => true,
+            Some(name) if name == words.filters[2] => !container.running(),
+            Some(project) => container.project.as_deref() == Some(project),
+        };
+        // Its project's name too: a search for the project finds its containers.
+        let found = |container: &Container| {
+            query.as_ref().is_none_or(|query| {
                 container.name.to_lowercase().contains(query)
                     || container.image.to_lowercase().contains(query)
                     || (self.grouped()
@@ -424,7 +424,28 @@ impl Plugin {
                             .as_ref()
                             .is_some_and(|project| project.to_lowercase().contains(query)))
             })
-        });
+        };
+        let shown = state
+            .containers
+            .iter()
+            .filter(|container| keeps(container, filter) && found(container));
+        // How many containers each filter (a Compose project's too) keeps of those the query
+        // finds (UnifyTerm 0.32 shows them beside the filters); the projects' rows are not
+        // counted.
+        let counts: serde_json::Map<String, Value> = words
+            .filters
+            .iter()
+            .copied()
+            .chain(self.projects.iter().map(String::as_str))
+            .map(|name| {
+                let kept = state
+                    .containers
+                    .iter()
+                    .filter(|container| keeps(container, Some(name)) && found(container))
+                    .count();
+                (name.to_owned(), json!(kept))
+            })
+            .collect();
         let mut rows = Vec::new();
         let mut projects: Vec<&str> = Vec::new();
         for container in shown {
@@ -440,7 +461,7 @@ impl Plugin {
             }
             rows.push(row);
         }
-        Ok(json!({"rows": rows}))
+        Ok(json!({"rows": rows, "counts": counts}))
     }
 
     /// A container's row.

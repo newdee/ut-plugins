@@ -440,12 +440,15 @@ fn a_probe_tells_ssh_from_silence_refusal_and_unknown_names() {
     let mut agents = fixture.agents();
     let (error, text) = tool(&mut agents, "hosts", json!({"filter": "reachable"}));
     assert!(!error, "{text}");
-    assert!(text.starts_with("1 hosts from "), "{text}");
+    assert!(text.starts_with("1 host from "), "{text}");
     assert!(
         text.contains("- up (group config): deploy@127.0.0.1:"),
         "{text}"
     );
     assert!(text.contains("last probe: OpenSSH_9.6p1"), "{text}");
+    let (error, text) = tool(&mut agents, "hosts", json!({}));
+    assert!(!error, "{text}");
+    assert!(text.starts_with("5 hosts from "), "{text}");
 }
 
 #[test]

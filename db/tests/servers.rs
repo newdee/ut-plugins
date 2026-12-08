@@ -840,7 +840,7 @@ fn a_statement_past_the_catalog_time_runs_its_own_time(
     let began = Instant::now();
     let answer = statement(&mut client, &change.replace("{t}", &name), "may change")
         .expect("changed in 6 s");
-    assert!(first(&answer).starts_with("1 rows changed"), "{answer:?}");
+    assert!(first(&answer).starts_with("1 row changed"), "{answer:?}");
     assert!(began.elapsed() >= Duration::from_secs(6));
     statement(
         &mut client,

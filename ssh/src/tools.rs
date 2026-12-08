@@ -136,7 +136,12 @@ fn hosts(plugin: &Plugin, arguments: &Value) -> Result<String> {
         text.push('\n');
     }
     let mut head = format!(
-        "{matched} hosts from {}",
+        "{matched} {} from {}",
+        ut_plugin_kit::text::by_count(
+            usize::try_from(matched).unwrap_or(usize::MAX),
+            "host",
+            "hosts"
+        ),
         clean(&plugin.config_file().display().to_string())
     );
     if shown < matched {

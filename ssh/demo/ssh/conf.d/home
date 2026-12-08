@@ -1,0 +1,9 @@
+Host nas
+    HostName 192.0.2.30
+    User admin
+    IdentityFile backup_rsa
+
+Host pi
+    HostName 192.0.2.31
+    User pi
+    Port 2222

@@ -1,0 +1,7 @@
+{
+  "100.64.0.2": "pong from birch (100.64.0.2) via 192.0.2.10:41641 in 12ms",
+  "100.64.0.3": "pong from cedar (100.64.0.3) via DERP(fra) in 31ms",
+  "100.64.0.5": "pong from ember (100.64.0.5) via 192.0.2.20:41641 in 9ms",
+  "100.64.0.7": "pong from grove-nas (100.64.0.7) via 192.0.2.30:41641 in 4ms",
+  "100.64.0.8": "pong from harbor-ci (100.64.0.8) via DERP(sin) in 88ms"
+}

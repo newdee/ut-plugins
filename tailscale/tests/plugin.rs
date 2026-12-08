@@ -144,7 +144,8 @@ impl Fixture {
     }
 }
 
-fn rows(
+/// The machines' rows, asked once.
+fn rows_once(
     client: &mut Client,
     filter: Option<&str>,
     query: Option<&str>,
@@ -157,6 +158,49 @@ fn rows(
             cursor: None,
         })
         .map(|list| list.rows)
+}
+
+/// The machines' rows, asked again while the first read is still going, as UnifyTerm asks again:
+/// on a busy machine the first read may take longer than one answer waits.
+fn rows(
+    client: &mut Client,
+    filter: Option<&str>,
+    query: Option<&str>,
+) -> anyhow::Result<Vec<Row>> {
+    let until = Instant::now() + WAIT;
+    loop {
+        match rows_once(client, filter, query) {
+            Err(error)
+                if format!("{error:#}").contains("Reading Tailscale") && Instant::now() < until =>
+            {
+                client.notices(Duration::from_millis(200));
+            }
+            asked => return asked,
+        }
+    }
+}
+
+/// `rows/list` as the plugin answers it, the filters' counts too (UnifyTerm 0.32's; the client
+/// here is older and leaves them out).
+struct RowsAsSent;
+
+impl unifyterm_plugin::wire::Call for RowsAsSent {
+    const METHOD: &'static str = "rows/list";
+    type Params = ItemsListParams;
+    type Answer = Value;
+}
+
+/// The counts beside the filters, with `query`.
+fn counts(client: &mut Client, query: Option<&str>) -> Value {
+    client
+        .call::<RowsAsSent>(&ItemsListParams {
+            view: "machines".into(),
+            filter: None,
+            query: query.map(str::to_owned),
+            cursor: None,
+        })
+        .expect("listed")["counts"]
+        .clone()
 }
 
 fn ids(rows: &[Row]) -> Vec<&str> {
@@ -345,6 +389,18 @@ fn unifyterm_0_26_shows_the_machines_this_one_first() {
         ids(&rows(&mut client, None, Some("kai@")).expect("rows")),
         ["n2"]
     );
+    // The counts beside the filters, as sent: the machines each filter shows.
+    assert_eq!(
+        counts(&mut client, None),
+        json!({"All": 6, "Online": 4, "Offline": 2})
+    );
+    for query in [Some("MACOS"), Some("100.64.0.5"), Some("found by nothing")] {
+        let counts = counts(&mut client, query);
+        for filter in ["All", "Online", "Offline"] {
+            let shown = rows(&mut client, Some(filter), query).expect("rows").len();
+            assert_eq!(counts[filter], shown, "{filter} {query:?}: {counts}");
+        }
+    }
 
     let stats = client
         .call::<GetStats>(&StatsGetParams {
@@ -571,7 +627,7 @@ fn ping_ssh_and_the_admin_console() {
     );
     assert!(
         fixture.calls().iter().any(|call| call
-            == r#"["ping","--c","1","--timeout","5s","--until-direct=false","100.64.0.2"]"#),
+            == r#"["ping","--c","1","--timeout","5s","--until-direct=false","--","100.64.0.2"]"#),
         "{:?}",
         fixture.calls()
     );
@@ -579,7 +635,7 @@ fn ping_ssh_and_the_admin_console() {
     let tab = serde_json::to_value(ssh.tab).expect("JSON");
     assert_eq!(
         tab,
-        json!({"title": "cedar", "command": ["ssh", "cedar.example.ts.net"]})
+        json!({"title": "cedar", "command": ["ssh", "--", "cedar.example.ts.net"]})
     );
     fixture.host.acted();
     let opened = act(&mut client, "web", Some("n4")).expect("web");
@@ -606,7 +662,7 @@ fn ping_ssh_and_the_admin_console() {
     let tab = serde_json::to_value(ssh.tab).expect("JSON");
     assert_eq!(
         tab["command"],
-        json!(["tailscale", "ssh", "birch.example.ts.net"])
+        json!(["tailscale", "ssh", "--", "birch.example.ts.net"])
     );
     client.shutdown();
 }
@@ -746,7 +802,7 @@ fn a_slow_tailscale_is_given_up_on_before_unifyterm_gives_up() {
     std::fs::write(fixture.ts().join("slow"), "7000").expect("slow");
     let mut client = fixture.start(&json!({}), StartedFor::Window, "0.26.0");
     let began = Instant::now();
-    let first = rows(&mut client, None, None);
+    let first = rows_once(&mut client, None, None);
     assert!(
         began.elapsed() < Duration::from_secs(10),
         "{:?}",

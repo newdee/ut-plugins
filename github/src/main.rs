@@ -343,7 +343,10 @@ impl GitHub {
             .filter(|query| !query.is_empty());
         let read = self.board_read(ASKED_WITHIN)?;
         let now = chrono::Utc::now().timestamp_millis();
-        Ok(json!({"rows": board::rows(&read, filter, query.as_deref(), now, self.words)}))
+        Ok(json!({
+            "rows": board::rows(&read, filter, query.as_deref(), now, self.words),
+            "counts": board::counts(&read, query.as_deref(), self.words)
+        }))
     }
 
     fn board_row(&self, params: &Value) -> Result<Value> {

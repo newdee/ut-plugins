@@ -376,6 +376,9 @@ pub enum Filter {
 }
 
 impl Filter {
+    /// Every filter, in the order of `words.board_filters`.
+    const ALL: [Self; 3] = [Self::All, Self::Failed, Self::Going];
+
     pub fn named(name: Option<&str>, words: &Words) -> Self {
         match words
             .board_filters
@@ -394,6 +397,11 @@ impl Filter {
             Self::Failed => run.state() == State::Failure,
             Self::Going => matches!(run.state(), State::Queued | State::Running),
         }
+    }
+
+    /// Whether the repositories that could not be read are shown: where failures are looked for.
+    fn shows_unread(self) -> bool {
+        self != Self::Going
     }
 }
 
@@ -435,12 +443,9 @@ pub fn rows(
     now: i64,
     words: &Words,
 ) -> Vec<Value> {
-    let found = |texts: &[&str]| {
-        query.is_none_or(|query| texts.iter().any(|text| text.to_lowercase().contains(query)))
-    };
     let mut rows = Vec::new();
-    if filter != Filter::Going {
-        for (repo, _) in read.unread.iter().filter(|(repo, _)| found(&[repo])) {
+    if filter.shows_unread() {
+        for (repo, _) in read.unread.iter().filter(|(repo, _)| found(query, &[repo])) {
             rows.push(json!({
                 "id": format!("unread:{repo}"),
                 "cells": {"repo": repo, "state": {"text": words.unreadable, "color": "red"}},
@@ -450,7 +455,7 @@ pub fn rows(
     }
     for run in &read.runs {
         let name = run_label(run, false, words);
-        if !filter.keeps(run) || !found(&[&run.repo, &name, &run.head_branch, &run.display_title]) {
+        if !filter.keeps(run) || !run_found(run, &name, query) {
             continue;
         }
         let state = run.state();
@@ -478,6 +483,47 @@ pub fn rows(
         rows.push(row);
     }
     rows
+}
+
+/// Whether the query (lowercased) finds one of `texts`.
+fn found(query: Option<&str>, texts: &[&str]) -> bool {
+    query.is_none_or(|query| texts.iter().any(|text| text.to_lowercase().contains(query)))
+}
+
+/// Whether the query finds a run: in its repository, its workflow's name (`name`), its branch or
+/// its title.
+fn run_found(run: &Run, name: &str, query: Option<&str>) -> bool {
+    found(
+        query,
+        &[&run.repo, name, &run.head_branch, &run.display_title],
+    )
+}
+
+/// How many rows each filter keeps of those the query finds, by the filter's name (UnifyTerm 0.32
+/// shows them beside the filters): the rows each filter gives.
+pub fn counts(read: &Read, query: Option<&str>, words: &Words) -> serde_json::Map<String, Value> {
+    Filter::ALL
+        .iter()
+        .zip(words.board_filters)
+        .map(|(filter, name)| {
+            let unread = if filter.shows_unread() {
+                read.unread
+                    .iter()
+                    .filter(|(repo, _)| found(query, &[repo]))
+                    .count()
+            } else {
+                0
+            };
+            let runs = read
+                .runs
+                .iter()
+                .filter(|run| {
+                    filter.keeps(run) && run_found(run, &run_label(run, false, words), query)
+                })
+                .count();
+            (name.to_owned(), json!(unread + runs))
+        })
+        .collect()
 }
 
 /// The numbers above the table (UnifyTerm 0.25): failed, running, queued, and the repositories.
@@ -713,6 +759,23 @@ mod tests {
         assert_eq!(shown(Filter::Failed, None), ["unread:o/b", "o/a/runs/3"]);
         assert_eq!(shown(Filter::Going, None), ["o/a/runs/4", "o/a/runs/5"]);
         assert_eq!(shown(Filter::All, Some("dev")), ["o/a/runs/3"]);
+        // The counts beside the filters: each the rows that filter gives (the unread repository
+        // where failures are looked for).
+        for query in [None, Some("dev"), Some("o/b"), Some("found by nothing")] {
+            let counts = counts(&read, query, words);
+            assert_eq!(counts.len(), 3, "one for each filter");
+            for (filter, name) in Filter::ALL.iter().zip(words.board_filters) {
+                assert_eq!(
+                    counts[name],
+                    shown(*filter, query).len(),
+                    "{name} {query:?}"
+                );
+            }
+        }
+        assert_eq!(
+            Value::Object(counts(&read, None, words)),
+            json!({"All": 6, "Failed": 2, "Running": 2})
+        );
         let all = rows(&read, Filter::All, None, 1_000_000, words);
         assert_eq!(
             all[1]["cells"]["state"],

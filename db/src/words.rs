@@ -76,15 +76,19 @@ pub struct Words {
     pub key: &'static str,
     pub rows_counted: &'static str,
     pub rows_n: &'static str,
+    pub rows_one: &'static str,
     pub more_rows: &'static str,
     pub no_preview: &'static str,
     // Notes.
     pub refreshing: &'static str,
     pub previewing: &'static str,
     pub counted: &'static str,
+    pub counted_one: &'static str,
     pub running_on: &'static str,
     pub done_note: &'static str,
+    pub done_note_one: &'static str,
     pub affected: &'static str,
+    pub affected_one: &'static str,
     pub writes_turned_on: &'static str,
     pub writes_turned_off: &'static str,
     pub added: &'static str,
@@ -219,14 +223,18 @@ pub static EN: Words = Words {
     key: "key",
     rows_counted: "Rows (counted)",
     rows_n: "{n} rows",
+    rows_one: "{n} row",
     more_rows: " (more rows than kept)",
     no_preview: "Press v on a table to preview it",
     refreshing: "Reading the connections again",
     previewing: "Previewing {table}",
     counted: "{table}: {n} rows",
+    counted_one: "{table}: {n} row",
     running_on: "Running on {name}…",
     done_note: "{n} rows · {took}",
+    done_note_one: "{n} row · {took}",
     affected: "{n} rows changed · {took}",
+    affected_one: "{n} row changed · {took}",
     writes_turned_on: "{name}: writes on",
     writes_turned_off: "{name}: read-only",
     added: "Added; reading it",
@@ -349,14 +357,18 @@ pub static ZH: Words = Words {
     key: "主键",
     rows_counted: "行数（统计）",
     rows_n: "{n} 行",
+    rows_one: "{n} 行",
     more_rows: "（行数多于保留的）",
     no_preview: "在表上按 v 预览",
     refreshing: "重新读取连接",
     previewing: "预览 {table}",
     counted: "{table}：{n} 行",
+    counted_one: "{table}：{n} 行",
     running_on: "在 {name} 上运行…",
     done_note: "{n} 行 · {took}",
+    done_note_one: "{n} 行 · {took}",
     affected: "改了 {n} 行 · {took}",
+    affected_one: "改了 {n} 行 · {took}",
     writes_turned_on: "{name}：写入已打开",
     writes_turned_off: "{name}：只读",
     added: "已添加；正在读取",
@@ -408,3 +420,45 @@ pub static ZH: Words = Words {
     declined: "用户拒绝了：语句没有在 {name} 上运行",
     cannot_ask: "这里无法询问用户，所以语句没有在 {name} 上运行",
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ut_plugin_kit::text::{by_count, fill};
+
+    #[test]
+    fn one_row_is_said_as_one() {
+        let said = |words: &Words, n: usize| {
+            let values = [
+                ("n", n.to_string()),
+                ("table", "t".to_owned()),
+                ("took", "1 ms".to_owned()),
+            ];
+            let values: Vec<(&str, &str)> = values.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            [
+                (words.rows_one, words.rows_n),
+                (words.counted_one, words.counted),
+                (words.done_note_one, words.done_note),
+                (words.affected_one, words.affected),
+            ]
+            .map(|(one, many)| fill(by_count(n, one, many), &values))
+        };
+        assert_eq!(
+            said(&EN, 1),
+            ["1 row", "t: 1 row", "1 row · 1 ms", "1 row changed · 1 ms"]
+        );
+        assert_eq!(
+            said(&EN, 2),
+            [
+                "2 rows",
+                "t: 2 rows",
+                "2 rows · 1 ms",
+                "2 rows changed · 1 ms"
+            ]
+        );
+        assert_eq!(said(&EN, 0)[0], "0 rows");
+        // Chinese has one form.
+        assert_eq!(said(&ZH, 1)[0], "1 行");
+        assert_eq!(said(&ZH, 2)[3], "改了 2 行 · 1 ms");
+    }
+}

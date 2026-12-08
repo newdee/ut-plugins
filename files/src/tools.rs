@@ -139,7 +139,8 @@ fn list(plugin: &Plugin, arguments: &Value) -> Result<String> {
     };
     let folder = folder_of(plugin, arguments)?;
     let (entries, all) = listing::read(&folder, hidden).with_context(|| clean_path(&folder))?;
-    let mut text = format!("{all} entries in {}", clean_path(&folder));
+    let entries_word = ut_plugin_kit::text::by_count(all, "entry", "entries");
+    let mut text = format!("{all} {entries_word} in {}", clean_path(&folder));
     if all > LIST_MOST {
         let _ = write!(text, " (the first {LIST_MOST} listed)");
     }

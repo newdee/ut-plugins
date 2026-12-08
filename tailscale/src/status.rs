@@ -294,6 +294,9 @@ pub enum Filter {
 }
 
 impl Filter {
+    /// Every filter, in the order of `words.filters`.
+    const ALL: [Self; 3] = [Self::All, Self::Online, Self::Offline];
+
     pub fn named(name: Option<&str>, words: &Words) -> Self {
         match words.filters.iter().position(|word| Some(*word) == name) {
             Some(1) => Self::Online,
@@ -336,15 +339,7 @@ pub fn rows(
         .machines
         .iter()
         .filter(|machine| filter.keeps(machine))
-        .filter(|machine| {
-            query.is_none_or(|query| {
-                [&machine.name, &machine.dns, &machine.os, &machine.owner]
-                    .into_iter()
-                    .chain(&machine.ips)
-                    .chain(&machine.tags)
-                    .any(|text| text.to_lowercase().contains(query))
-            })
-        })
+        .filter(|machine| found(machine, query))
         .map(|machine| {
             let (tag, tone) = state(machine, now, words);
             let mut row = json!({
@@ -365,6 +360,39 @@ pub fn rows(
                 row["tone"] = json!(tone);
             }
             row
+        })
+        .collect()
+}
+
+/// Whether the query (lowercased) finds the machine: in its name, DNS name, system, owner, an
+/// address or a tag.
+fn found(machine: &Machine, query: Option<&str>) -> bool {
+    query.is_none_or(|query| {
+        [&machine.name, &machine.dns, &machine.os, &machine.owner]
+            .into_iter()
+            .chain(&machine.ips)
+            .chain(&machine.tags)
+            .any(|text| text.to_lowercase().contains(query))
+    })
+}
+
+/// How many machines each filter keeps of those the query finds, by the filter's name (UnifyTerm
+/// 0.32 shows them beside the filters): the rows each filter gives.
+pub fn counts(
+    status: &Status,
+    query: Option<&str>,
+    words: &Words,
+) -> serde_json::Map<String, Value> {
+    Filter::ALL
+        .iter()
+        .zip(words.filters)
+        .map(|(filter, name)| {
+            let kept = status
+                .machines
+                .iter()
+                .filter(|machine| filter.keeps(machine) && found(machine, query))
+                .count();
+            (name.to_owned(), json!(kept))
         })
         .collect()
 }
@@ -679,6 +707,18 @@ mod tests {
         assert_eq!(ids(Filter::Offline, None), ["n5"]);
         assert_eq!(ids(Filter::All, Some("tag:serv")), ["n4"]);
         assert_eq!(ids(Filter::All, Some("100.64.0.1")), ["n0"]);
+        for query in [
+            None,
+            Some("tag:serv"),
+            Some("f"),
+            Some("nothing finds this"),
+        ] {
+            let counts = counts(&read, query, words);
+            assert_eq!(counts.len(), 3, "one for each filter");
+            for (filter, name) in Filter::ALL.iter().zip(words.filters) {
+                assert_eq!(counts[name], ids(*filter, query).len(), "{name} {query:?}");
+            }
+        }
         let all = rows(&read, Filter::All, None, now, words);
         assert_eq!(all[1]["cells"]["connection"], "relay fra");
         assert_eq!(all[2]["cells"]["connection"], "direct");

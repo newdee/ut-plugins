@@ -1,0 +1,7 @@
+[mcp_servers.notes]
+command = "@FAKE_MCP@"
+args = ["--era", "legacy", "--tools", "2"]
+
+[mcp_servers.broken-db]
+command = "@FAKE_MCP@"
+args = ["--crash"]

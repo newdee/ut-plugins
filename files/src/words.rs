@@ -77,6 +77,7 @@ pub struct Words {
     pub given_count: &'static str,
     // The status line and notes.
     pub entries: &'static str,
+    pub entry: &'static str,
     pub waiting_line: &'static str,
     pub walk_cut: &'static str,
     pub start_missing: &'static str,
@@ -211,6 +212,7 @@ static ENGLISH: Words = Words {
     waiting: "Changes waiting",
     given_count: "Given to agents",
     entries: "entries",
+    entry: "entry",
     waiting_line: "changes waiting: = does them",
     walk_cut: "the walk under it stopped early (20,000 files or 5 s): what it found so far",
     start_missing: "The start folder is not there",
@@ -342,6 +344,7 @@ static CHINESE: Words = Words {
     waiting: "待执行改动",
     given_count: "交给 agent",
     entries: "项",
+    entry: "项",
     waiting_line: "项改动待执行：按 = 执行",
     walk_cut: "往下查找提前停止（2 万个文件或 5 秒）：只列出已找到的",
     start_missing: "起始文件夹不存在",

@@ -254,6 +254,40 @@ fn rows(client: &mut Client, filter: Option<&str>) -> Vec<Row> {
         .rows
 }
 
+/// `rows/list` as the plugin answers it, the filters' counts too (UnifyTerm 0.32's; the client
+/// here is older and leaves them out).
+struct RowsAsSent;
+
+impl unifyterm_plugin::wire::Call for RowsAsSent {
+    const METHOD: &'static str = "rows/list";
+    type Params = ItemsListParams;
+    type Answer = Value;
+}
+
+/// Each filter's count, with `query`, is the number of rows that filter gives with it.
+fn assert_counts_are_rows(client: &mut Client, filters: &[&str], query: Option<&str>) {
+    let mut page = |filter: Option<&str>| {
+        client
+            .call::<RowsAsSent>(&ItemsListParams {
+                view: "servers".into(),
+                filter: filter.map(str::to_owned),
+                query: query.map(str::to_owned),
+                cursor: None,
+            })
+            .expect("rows")
+    };
+    let counts = page(None)["counts"].clone();
+    assert_eq!(
+        counts.as_object().map(serde_json::Map::len),
+        Some(filters.len()),
+        "one for each filter: {counts}"
+    );
+    for filter in filters {
+        let rows = page(Some(filter))["rows"].as_array().map_or(0, Vec::len);
+        assert_eq!(counts[*filter], rows, "{filter} {query:?}: {counts}");
+    }
+}
+
 fn cell(row: &Row, id: &str) -> String {
     match row.cells.get(id) {
         Some(Value::String(text)) => text.clone(),
@@ -488,8 +522,28 @@ fn machine(fixture: &Fixture) {
     );
 }
 
+/// Tests that count the plugin's time take turns with the others: run beside them, the machine's
+/// load (the other tests' processes) eats the room the counted time leaves, and what ends in
+/// time comes down to chance.
+static TURNS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// A turn beside the other tests.
+fn beside_others() -> std::sync::RwLockReadGuard<'static, ()> {
+    TURNS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A turn alone: no other test of this file runs meanwhile.
+fn alone() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TURNS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn the_agents_servers_are_found_once_each_with_where_they_are_from() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     machine(&fixture);
     let mut client = fixture.window();
@@ -551,6 +605,20 @@ fn the_agents_servers_are_found_once_each_with_where_they_are_from() {
         filtered,
         ["stranger · project".to_owned(), ids[6].to_owned()]
     );
+    // The counts beside the filters: the unreadable file is in All and Needs you.
+    for query in [
+        None,
+        Some("docs"),
+        Some("cursor"),
+        Some("mcp.json"),
+        Some("found by nothing"),
+    ] {
+        assert_counts_are_rows(
+            &mut client,
+            &["All", "Ready", "Needs you", "Not probed"],
+            query,
+        );
+    }
     let numbers = client
         .call::<GetStats>(&StatsGetParams {
             view: "servers".into(),
@@ -571,6 +639,7 @@ fn the_agents_servers_are_found_once_each_with_where_they_are_from() {
 
 #[test]
 fn a_probe_asks_each_era_and_keeps_what_the_server_says() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(
         &json!({
@@ -686,6 +755,7 @@ impl Fixture {
 
 #[test]
 fn http_servers_of_both_eras_and_one_that_wants_a_sign_in() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let legacy = fixture.web("legacy", &["--era", "legacy"]);
     let modern = fixture.web("modern", &["--era", "modern", "--events"]);
@@ -736,6 +806,7 @@ fn http_servers_of_both_eras_and_one_that_wants_a_sign_in() {
 
 #[test]
 fn failures_say_why_and_never_show_a_secret() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let mut leak = fixture.stdio("leak", &["--leak", "LEAK_KEY"]);
     leak["env"] = json!({"LEAK_KEY": SECRET});
@@ -823,6 +894,7 @@ fn failures_say_why_and_never_show_a_secret() {
 
 #[test]
 fn probe_all_skips_what_may_not_run_and_leaves_no_process() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     machine(&fixture);
     // A server that starts a child of its own: ended with it.
@@ -879,6 +951,7 @@ fn probe_all_skips_what_may_not_run_and_leaves_no_process() {
 
 #[test]
 fn a_probe_cut_short_by_the_end_leaves_no_process() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let pid_file = fixture.path("logs").join("child.pid");
     let reaper = Reaper(pid_file.clone());
@@ -902,6 +975,7 @@ fn a_probe_cut_short_by_the_end_leaves_no_process() {
 
 #[test]
 fn a_changed_configuration_makes_the_description_old_and_a_failure_keeps_it() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(&json!({"docs": fixture.stdio("docs", &[])}), &[]);
     let mut client = fixture.window();
@@ -936,6 +1010,7 @@ fn a_changed_configuration_makes_the_description_old_and_a_failure_keeps_it() {
 
 #[test]
 fn a_probe_stays_with_its_server_when_another_takes_its_id() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(&json!({}), &[]);
     let desktop = fixture
@@ -975,6 +1050,7 @@ fn a_probe_stays_with_its_server_when_another_takes_its_id() {
 
 #[test]
 fn agents_read_the_servers_and_their_tools_and_never_start_one() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     machine(&fixture);
     let mut agents = fixture.start(&json!({}), StartedFor::Tools, NEW);
@@ -1106,6 +1182,7 @@ fn add(
 
 #[test]
 fn your_own_servers_are_added_probed_and_removed() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(&json!({}), &[]);
     let web = fixture.web("mine", &["--era", "legacy", "--token", "tok-999"]);
@@ -1212,6 +1289,7 @@ fn your_own_servers_are_added_probed_and_removed() {
 
 #[test]
 fn the_window_speaks_chinese() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     machine(&fixture);
     let mut client = fixture.start(&json!({"locale": "zh-CN"}), StartedFor::Window, NEW);
@@ -1253,6 +1331,7 @@ fn calls_in(fixture: &Fixture, name: &str) -> usize {
 
 #[test]
 fn calls_go_only_to_servers_the_person_opened_and_give_what_came_back() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let web = fixture.web("web", &["--era", "modern", "--callables"]);
     let old_web = fixture.web("old_web", &["--era", "legacy", "--callables"]);
@@ -1367,6 +1446,7 @@ fn calls_go_only_to_servers_the_person_opened_and_give_what_came_back() {
 
 #[test]
 fn a_call_with_no_answer_in_time_is_cancelled_and_leaves_no_process() {
+    let _turn = alone();
     // Both eras: in the legacy one the greeting takes the first id, so the call's is another.
     for era in ["modern", "legacy"] {
         let fixture = Fixture::new();
@@ -1435,6 +1515,7 @@ fn a_call_with_no_answer_in_time_is_cancelled_and_leaves_no_process() {
 
 #[test]
 fn a_unifyterm_that_waits_longer_gives_a_call_its_time_and_counts_what_may_have_been_done() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let docs = fixture.stdio(
         "docs",
@@ -1574,6 +1655,7 @@ fn call_answering_secrets(
 
 #[test]
 fn the_person_is_asked_before_a_tool_that_may_destroy() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(
         &json!({"docs": fixture.stdio("docs", &["--era", "legacy", "--callables"])}),
@@ -1631,6 +1713,7 @@ fn the_person_is_asked_before_a_tool_that_may_destroy() {
 
 #[test]
 fn calls_over_http_carry_the_headers_and_end_the_session() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let web = fixture.web("web", &["--era", "modern", "--callables"]);
     let old_web = fixture.web("old_web", &["--era", "legacy", "--callables"]);
@@ -1687,6 +1770,7 @@ fn calls_over_http_carry_the_headers_and_end_the_session() {
 
 #[test]
 fn a_changed_server_is_closed_to_calls_until_the_person_opens_it_again() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let docs = |extra: &[&str]| {
         let mut args = vec!["--era", "legacy", "--callables"];
@@ -1803,6 +1887,7 @@ fn through_ut_mcp_of_unifyterm_0_30_the_person_is_asked_sends_are_counted_and_a_
     use unifyterm_plugin::manifest::Agents;
     use unifyterm_plugin::sent::Journal;
     use unifyterm_plugin::tools::Toolbox;
+    let _turn = beside_others();
 
     let fixture = Fixture::new();
     // 12 s: past the 10 s UnifyTerm gives a tool that declares no wait.
@@ -1890,6 +1975,7 @@ fn through_ut_mcp_mcp_call_is_offered_only_to_send_and_needs_a_way_to_ask() {
     use unifyterm_plugin::manifest::Agents;
     use unifyterm_plugin::sent::Journal;
     use unifyterm_plugin::tools::Toolbox;
+    let _turn = beside_others();
 
     let fixture = Fixture::new();
     let window = opened_docs(&fixture, "0");
@@ -1928,6 +2014,7 @@ fn through_ut_mcp_mcp_call_is_offered_only_to_send_and_needs_a_way_to_ask() {
 
 #[test]
 fn a_call_over_http_with_no_answer_in_time_is_closed_and_answered_in_time() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let web = fixture.web(
         "web",
@@ -1974,6 +2061,7 @@ fn a_call_over_http_with_no_answer_in_time_is_closed_and_answered_in_time() {
 
 #[test]
 fn a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call() {
+    let _turn = alone();
     let fixture = Fixture::new();
     let web = fixture.web(
         "old_web",
@@ -2010,6 +2098,7 @@ fn a_session_end_that_never_answers_holds_neither_a_probe_nor_a_call() {
 
 #[test]
 fn servers_gone_from_every_file_leave_the_open_list_at_the_next_c() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let docs = fixture.stdio("docs", &["--era", "legacy", "--callables"]);
     let notes = fixture.stdio("notes", &["--era", "legacy", "--callables"]);
@@ -2040,6 +2129,7 @@ fn servers_gone_from_every_file_leave_the_open_list_at_the_next_c() {
 
 #[test]
 fn a_damaged_list_of_open_servers_opens_none() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(
         &json!({"docs": fixture.stdio("docs", &["--era", "legacy", "--callables"])}),
@@ -2068,6 +2158,7 @@ fn a_damaged_list_of_open_servers_opens_none() {
 
 #[test]
 fn the_same_world_gives_agents_the_same_bytes() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let web = fixture.web("web", &["--era", "modern", "--callables"]);
     let old_web = fixture.web("old_web", &["--era", "legacy", "--callables"]);
@@ -2107,6 +2198,7 @@ fn the_same_world_gives_agents_the_same_bytes() {
 
 #[test]
 fn a_server_on_this_machine_is_reached_past_any_proxy() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     let web = fixture.web("web", &["--era", "modern", "--callables"]);
     fixture.claude(&json!({"web": {"type": "http", "url": web.url()}}), &[]);
@@ -2136,6 +2228,7 @@ fn a_server_on_this_machine_is_reached_past_any_proxy() {
 
 #[test]
 fn a_server_closed_while_an_agents_run_lives_is_closed_to_it_at_once() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(
         &json!({"docs": fixture.stdio("docs", &["--era", "legacy", "--callables"])}),
@@ -2163,6 +2256,7 @@ fn a_server_closed_while_an_agents_run_lives_is_closed_to_it_at_once() {
 
 #[test]
 fn a_server_you_add_is_called_by_an_agents_run_started_before() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(&json!({}), &[]);
     let web = fixture.web(
@@ -2208,6 +2302,7 @@ fn a_server_you_add_is_called_by_an_agents_run_started_before() {
 
 #[test]
 fn reading_your_servers_secrets_is_in_a_calls_time() {
+    let _turn = alone();
     let fixture = Fixture::new();
     fixture.claude(&json!({}), &[]);
     let web = fixture.web(
@@ -2251,6 +2346,7 @@ fn reading_your_servers_secrets_is_in_a_calls_time() {
 
 #[test]
 fn a_name_two_servers_answer_to_is_refused_not_guessed() {
+    let _turn = beside_others();
     let fixture = Fixture::new();
     fixture.claude(
         &json!({"Docs": fixture.stdio("one", &["--era", "legacy", "--callables"]),

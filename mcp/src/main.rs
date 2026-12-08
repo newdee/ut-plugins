@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
-use ut_plugin_kit::text::{one_line, shortened};
+use ut_plugin_kit::text::{by_count, one_line, shortened};
 
 use crate::client::{Context, Failure, Probed};
 use crate::configs::{Agent, Folders, Found, Reach, Server, Style, Trust, Unread};
@@ -374,22 +374,26 @@ impl Plugin {
         let calls = self.kept_calls();
         let probing = self.probing().clone();
         let mut rows = Vec::new();
+        // How many rows each filter keeps of those the query finds (UnifyTerm 0.32 shows them
+        // beside the filters), by the filters' order.
+        let mut counts = [0_usize; 4];
         for server in &servers {
             let probe = kept::of(&probes, server);
             let state = self.state(server, probe, probing.contains(&server.id));
-            let keep = match filter {
-                1 => state.ready,
-                2 => state.attention,
-                3 => state.unprobed,
-                _ => true,
-            };
             let agents = self.agents_of(server);
             let found = query.as_ref().is_none_or(|query| {
                 [&server.name, &agents, &server.reach().shown()]
                     .into_iter()
                     .any(|text| text.to_lowercase().contains(query))
             });
-            if !keep || !found {
+            if !found {
+                continue;
+            }
+            let kept_by = [true, state.ready, state.attention, state.unprobed];
+            for (count, kept) in counts.iter_mut().zip(kept_by) {
+                *count += usize::from(kept);
+            }
+            if !kept_by[filter] {
                 continue;
             }
             let mut tag = json!({"text": state.text});
@@ -419,29 +423,48 @@ impl Plugin {
             }
             rows.push(row);
         }
+        // A file that cannot be read is in All and Needs you.
+        let unread = self.unread_rows(&unread, query.as_deref());
+        counts[0] += unread.len();
+        counts[2] += unread.len();
         if matches!(filter, 0 | 2) {
-            for (n, file) in unread.iter().enumerate() {
-                let name = file
-                    .file
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let agent = file.agent.name(words.you);
-                let found = query.as_ref().is_none_or(|query| {
-                    [&name, agent]
-                        .iter()
-                        .any(|text| text.to_lowercase().contains(query))
-                });
-                if found {
-                    rows.push(json!({
-                        "id": format!("{UNREAD_PREFIX}{n}"),
-                        "cells": {"name": name, "state": {"text": words.unreadable, "color": "red"},
-                                  "transport": "", "agents": agent}
-                    }));
-                }
+            rows.extend(unread);
+        }
+        let counts: serde_json::Map<String, Value> = words
+            .filters
+            .iter()
+            .zip(counts)
+            .map(|(name, count)| ((*name).to_owned(), json!(count)))
+            .collect();
+        Ok(json!({"rows": rows, "counts": counts}))
+    }
+
+    /// The rows of the agents' files that could not be read that the query (lowercased) finds,
+    /// each by its place among all of them.
+    fn unread_rows(&self, unread: &[Unread], query: Option<&str>) -> Vec<Value> {
+        let words = self.words;
+        let mut rows = Vec::new();
+        for (n, file) in unread.iter().enumerate() {
+            let name = file
+                .file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let agent = file.agent.name(words.you);
+            let found = query.is_none_or(|query| {
+                [&name, agent]
+                    .iter()
+                    .any(|text| text.to_lowercase().contains(query))
+            });
+            if found {
+                rows.push(json!({
+                    "id": format!("{UNREAD_PREFIX}{n}"),
+                    "cells": {"name": name, "state": {"text": words.unreadable, "color": "red"},
+                              "transport": "", "agents": agent}
+                }));
             }
         }
-        Ok(json!({"rows": rows}))
+        rows
     }
 
     /// The agents a server is set up in, by name.
@@ -740,7 +763,9 @@ impl Plugin {
                         }
                     });
                 }
-                Ok(json!({"note": words.probing_many.replace("{n}", &count.to_string())}))
+                Ok(
+                    json!({"note": by_count(count, words.probing_many_one, words.probing_many).replace("{n}", &count.to_string())}),
+                )
             }
             other => bail!("no action {other:?}"),
         }

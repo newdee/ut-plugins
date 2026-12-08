@@ -56,6 +56,9 @@ namespace = "payments"
 web = "https://cloud.temporal.io"
 ```
 
+To show the plugin without a Temporal server (made-up workflows, a stuck one among them), see
+[demo/](demo/).
+
 ## What it does
 
 | In UnifyTerm | What the plugin does |

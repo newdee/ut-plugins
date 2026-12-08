@@ -1,6 +1,7 @@
 //! A tailscale for the tests: `fake_tailscale --fake-dir DIR ARGS…`. `status --json` prints
-//! DIR/status.json as it is; `ping … <address>` prints the line DIR/ping.json gives that address
-//! (none: no answer, exit 1; a pong `via DERP` exits 1, as tailscale's does, unless
+//! DIR/status.json as it is; `ping [flags] [--] <address>` (flags read as tailscale reads them:
+//! an unknown one fails, exit 2) prints the line DIR/ping.json gives that address (none: no
+//! answer, exit 1; a pong `via DERP` exits 1, as tailscale's does, unless
 //! `--until-direct=false`). DIR/down makes every call fail as when the daemon is not running;
 //! DIR/slow holds milliseconds to wait first. Each call is added to DIR/calls.jsonl, one line a
 //! call, written whole.
@@ -44,7 +45,15 @@ fn main() {
                 std::process::exit(1);
             }
         },
-        ["ping", .., address] => {
+        ["ping", rest @ ..] => {
+            let address = match ping_address(rest) {
+                Ok(address) => address,
+                Err(said) => {
+                    eprintln!("{said}");
+                    std::process::exit(2);
+                }
+            };
+            let address = &address;
             let pings: Value = std::fs::read_to_string(dir.join("ping.json"))
                 .ok()
                 .and_then(|text| serde_json::from_str(&text).ok())
@@ -66,6 +75,37 @@ fn main() {
             eprintln!("fake_tailscale: unknown call {args:?}");
             std::process::exit(2);
         }
+    }
+}
+
+/// `ping`'s one address, its flags read as Go's `flag` reads them (as tailscale does): up to `--`
+/// or the first word that is not a flag; a word read as a flag it does not have is an error.
+fn ping_address<'a>(words: &[&'a str]) -> Result<&'a str, String> {
+    let mut rest = words.iter();
+    let mut left: Vec<&str> = Vec::new();
+    while let Some(&word) = rest.next() {
+        if word == "--" {
+            left.extend(rest.by_ref());
+            break;
+        }
+        if !word.starts_with('-') || word == "-" {
+            left.push(word);
+            left.extend(rest.by_ref());
+            break;
+        }
+        let flag = word.trim_start_matches('-');
+        match flag.split_once('=').map_or(flag, |(name, _)| name) {
+            "c" | "timeout" if !flag.contains('=') => {
+                rest.next()
+                    .ok_or_else(|| format!("flag needs an argument: {word}"))?;
+            }
+            "c" | "timeout" | "until-direct" | "verbose" | "tsmp" | "icmp" | "peerapi" => {}
+            _ => return Err(format!("flag provided but not defined: {word}")),
+        }
+    }
+    match left.as_slice() {
+        [address] => Ok(address),
+        _ => Err("usage: tailscale ping <hostname-or-IP>".to_owned()),
     }
 }
 

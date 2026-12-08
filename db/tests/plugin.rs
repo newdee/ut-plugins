@@ -572,7 +572,7 @@ fn statements_read_only_unless_writes_are_on_and_chosen() {
     )
     .expect("ran");
     assert!(
-        cell(&rows[0], "c0").starts_with("1 rows changed"),
+        cell(&rows[0], "c0").starts_with("1 row changed"),
         "{rows:?}"
     );
     // Still read only when that is chosen.

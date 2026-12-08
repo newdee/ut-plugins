@@ -461,7 +461,7 @@ fn details_show_text_with_numbers_controls_as_symbols_and_binary_as_hex() {
     );
     let (fields, text) = details(&mut client, "files", &fixture.id("docs"));
     assert_eq!(fields.get("Kind").map(String::as_str), Some("folder"));
-    assert_eq!(text, "1 entries\n📝 guide.md\n");
+    assert_eq!(text, "1 entry\n📝 guide.md\n");
     let gone = client
         .call::<GetRow>(&RowGetParams {
             view: "files".into(),
@@ -854,7 +854,7 @@ fn agents_read_what_the_window_shows_and_what_is_given_and_write_nothing() {
     );
     let (_, text) = tool(&mut agents, "list", json!({"path": "docs", "hidden": true}));
     assert!(
-        text.starts_with("1 entries in ") && text.contains("guide.md"),
+        text.starts_with("1 entry in ") && text.contains("guide.md"),
         "{text}"
     );
     let (_, text) = tool(&mut agents, "search", json!({"text": "8080"}));

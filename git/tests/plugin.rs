@@ -240,6 +240,43 @@ fn rows(client: &mut Client, filter: Option<&str>, query: Option<&str>) -> Vec<R
         .rows
 }
 
+/// `rows/list` as the plugin answers it, the filters' counts too (UnifyTerm 0.32's; the client
+/// here is older and leaves them out).
+struct RowsAsSent;
+
+impl unifyterm_plugin::wire::Call for RowsAsSent {
+    const METHOD: &'static str = "rows/list";
+    type Params = ItemsListParams;
+    type Answer = Value;
+}
+
+/// Each filter's count, with `query`, is the number of repositories that filter shows with it
+/// (rows with no parent: a branch's row is under its repository's).
+fn assert_counts_are_repositories(client: &mut Client, query: Option<&str>) {
+    let filters = ["Unfinished", "All", "Not pushed", "Behind"];
+    let counts = client
+        .call::<RowsAsSent>(&ItemsListParams {
+            view: "repos".into(),
+            filter: None,
+            query: query.map(str::to_owned),
+            cursor: None,
+        })
+        .expect("listed")["counts"]
+        .clone();
+    assert_eq!(
+        counts.as_object().map(serde_json::Map::len),
+        Some(filters.len()),
+        "one for each filter: {counts}"
+    );
+    for filter in filters {
+        let repositories = rows(client, Some(filter), query)
+            .iter()
+            .filter(|row| row.parent.is_none())
+            .count();
+        assert_eq!(counts[filter], repositories, "{filter} {query:?}: {counts}");
+    }
+}
+
 /// Waits until a window's run has read once, as a person sees the rows before pressing a key:
 /// on a busy machine the first round may take longer than one answer waits.
 fn first_read(client: &mut Client) {
@@ -294,6 +331,7 @@ fn act(client: &mut Client, action: &str, view: &str, items: &[String]) -> anyho
 #[allow(clippy::too_many_lines)]
 fn unifyterm_0_26_shows_the_repositories_with_work_left_first() {
     use unifyterm_plugin::manifest::{Component, Tree};
+    let _turn = beside_others();
     let world = World::new();
     let (mut client, host) = world.start("0.26.0", StartedFor::Window, &json!({}));
     let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
@@ -391,6 +429,10 @@ fn unifyterm_0_26_shows_the_repositories_with_work_left_first() {
         ["branches not pushed", "  feature not pushed"],
         "a branch found is given under its repository"
     );
+    // The counts beside the filters: repositories, not the branches under them.
+    for query in [None, Some("FEAT"), Some("behind"), Some("found by nothing")] {
+        assert_counts_are_repositories(&mut client, query);
+    }
 
     let stats = client
         .call::<GetStats>(&StatsGetParams {
@@ -527,6 +569,21 @@ fn unifyterm_0_26_shows_the_repositories_with_work_left_first() {
     host.acted();
     act(&mut client, "web", "repos", &[world.id("local")]).expect("ran");
     assert_eq!(host.opens(), ["https://github.com/acme/local/tree/main"]);
+    // A remote whose name looks like an option (a repository's config is anyone's) is a name.
+    let local = world.root().join("local");
+    git(&local, &["remote", "remove", "origin"]);
+    git(&local, &["remote", "remove", "fork"]);
+    git(
+        &local,
+        &[
+            "config",
+            "remote.--push.url",
+            "git@github.com:acme/dash.git",
+        ],
+    );
+    host.acted();
+    act(&mut client, "web", "repos", &[world.id("local")]).expect("ran");
+    assert_eq!(host.opens(), ["https://github.com/acme/dash/tree/main"]);
 
     // Fetch: what someone else pushed (twice since `clean` was made) is seen as behind.
     world.push_elsewhere("Pushed again");
@@ -570,6 +627,7 @@ fn unifyterm_0_26_shows_the_repositories_with_work_left_first() {
 
 #[test]
 fn unifyterm_0_24_gets_a_flat_table_and_plain_changes() {
+    let _turn = beside_others();
     let world = World::new();
     let (mut client, _) = world.start("0.24.0", StartedFor::Window, &json!({}));
     let view = &client.manifest.views[0];
@@ -612,6 +670,7 @@ fn unifyterm_0_24_gets_a_flat_table_and_plain_changes() {
 
 #[test]
 fn a_run_for_tools_reads_when_asked() {
+    let _turn = beside_others();
     let world = World::new();
     let (old, _) = world.start("0.21.0", StartedFor::Window, &json!({}));
     assert_eq!(
@@ -627,6 +686,7 @@ fn a_run_for_tools_reads_when_asked() {
 
 #[test]
 fn no_git_and_no_repositories_are_said() {
+    let _turn = beside_others();
     let world = World::new();
     let (mut client, _) = world.start(
         "0.26.0",
@@ -666,6 +726,7 @@ fn no_git_and_no_repositories_are_said() {
 
 #[test]
 fn a_big_diff_is_cut_at_a_file_s_start_and_said() {
+    let _turn = beside_others();
     let world = World::new();
     let big = world.root().join("big");
     std::fs::create_dir_all(&big).expect("made");
@@ -712,6 +773,7 @@ fn a_big_diff_is_cut_at_a_file_s_start_and_said() {
 
 #[test]
 fn a_fetch_asks_nothing_on_the_terminal_and_a_failure_is_named() {
+    let _turn = beside_others();
     let world = World::new();
     let remote = world.root().join("remote-ssh");
     std::fs::create_dir_all(&remote).expect("made");
@@ -760,6 +822,25 @@ fn a_fetch_asks_nothing_on_the_terminal_and_a_failure_is_named() {
     client.shutdown();
 }
 
+/// Tests that count on a round's time take turns with the others: run beside them, the machine's
+/// load (other tests' git, 8 at once each) eats the room the counted time leaves, and what ends
+/// in time comes down to chance.
+static TURNS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/// A turn beside the other tests.
+fn beside_others() -> std::sync::RwLockReadGuard<'static, ()> {
+    TURNS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A turn alone: no other test of this file runs meanwhile.
+fn alone() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TURNS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn slow_git() -> PathBuf {
     Path::new(env!("CARGO_BIN_EXE_unifyterm-git"))
         .parent()
@@ -769,7 +850,7 @@ fn slow_git() -> PathBuf {
 }
 
 /// A run for tools over repositories named `names` under a folder of their own, read with
-/// `examples/slow_git.rs`: the status of those named `slow…` takes 5 s.
+/// `examples/slow_git.rs`: the status of those named `slow…` takes 4 s.
 fn slow_world(names: &[String]) -> (tempfile::TempDir, Client) {
     let folder = tempfile::tempdir().expect("a folder");
     let root = folder.path().join("root");
@@ -803,9 +884,10 @@ fn slow_world(names: &[String]) -> (tempfile::TempDir, Client) {
 
 #[test]
 fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
-    // 16 repositories whose status takes 5 s, read 8 at once, in a run for tools (8 s an answer):
-    // the first 8 are read; the other 8 begin with 3 s left, less than a fair 4, and are not taken
-    // as unreadable but read first by the next answer.
+    let _turn = alone();
+    // 16 repositories whose status takes 4 s, read 8 at once, in a run for tools (8 s an answer):
+    // the first 8 are read; the other 8 begin with less than a fair 4 s left, and are not taken as
+    // unreadable but read first by the next answer.
     let names: Vec<String> = (0..16).map(|n| format!("slow{n:02}")).collect();
     let (_folder, mut client) = slow_world(&names);
     let mut all_rows = || {
@@ -842,6 +924,7 @@ fn a_round_the_time_runs_out_on_is_made_up_by_the_next() {
 
 #[test]
 fn a_row_asked_first_leaves_its_own_git_time() {
+    let _turn = alone();
     // In a run for tools, a row's details asked before any read: the read takes half the
     // answer's time at most, so the row's own git still has the rest.
     let mut names = vec!["a-quick".to_owned()];

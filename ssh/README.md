@@ -44,6 +44,9 @@ ssh_add = "/usr/bin/ssh-add"
 locale = "zh-CN"       # over UnifyTerm's language
 ```
 
+To show the plugin without your own SSH config and keys (a made-up folder, a pretend `ssh`),
+see [demo/](demo/).
+
 ## What it does
 
 | In UnifyTerm | What the plugin does |

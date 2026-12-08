@@ -349,46 +349,69 @@ impl Plugin {
         let kept = self.known()?;
         let mut rows = Vec::new();
         for repo in &kept.repos {
-            if !wanted.keeps(repo) {
+            let Some(branches) = self.shown(repo, wanted, query.as_deref()) else {
                 continue;
-            }
-            let branches: Vec<&Branch> = match (self.grouped(), repo.status()) {
-                (true, Some(status)) => status
-                    .branches
-                    .iter()
-                    .filter(|branch| wanted.keeps_branch(branch))
-                    .collect(),
-                _ => Vec::new(),
             };
-            let (repo_found, branches) = match &query {
-                None => (true, branches),
-                Some(query) => {
-                    let found = repo.name.to_lowercase().contains(query)
-                        || repo
-                            .status()
-                            .and_then(|status| status.branch.as_deref())
-                            .is_some_and(|branch| branch.to_lowercase().contains(query));
-                    if found {
-                        (true, branches)
-                    } else {
-                        // A branch's name found: the branch, under its repository.
-                        let found: Vec<&Branch> = branches
-                            .into_iter()
-                            .filter(|branch| branch.name.to_lowercase().contains(query))
-                            .collect();
-                        (!found.is_empty(), found)
-                    }
-                }
-            };
-            if !repo_found {
-                continue;
-            }
             rows.push(self.repo_row(repo));
             for branch in branches {
                 rows.push(self.branch_row(repo, branch));
             }
         }
-        Ok(json!({ "rows": rows }))
+        // How many repositories each filter keeps of those the query finds (UnifyTerm 0.32 shows
+        // them beside the filters); the branch rows under them are not counted.
+        let counts: serde_json::Map<String, Value> = words
+            .filters
+            .iter()
+            .map(|name| {
+                let wanted = Wanted::of(Some(name), words);
+                let shown = kept
+                    .repos
+                    .iter()
+                    .filter(|repo| self.shown(repo, wanted, query.as_deref()).is_some())
+                    .count();
+                ((*name).to_owned(), json!(shown))
+            })
+            .collect();
+        Ok(json!({ "rows": rows, "counts": counts }))
+    }
+
+    /// Whether `repo` is shown with `wanted` and `query` (lowercased), and the branch rows under
+    /// it: those the filter keeps (when grouped); with a query that finds a branch's name but not
+    /// the repository's, those it finds.
+    fn shown<'r>(
+        &self,
+        repo: &'r Repo,
+        wanted: Wanted,
+        query: Option<&str>,
+    ) -> Option<Vec<&'r Branch>> {
+        if !wanted.keeps(repo) {
+            return None;
+        }
+        let branches: Vec<&Branch> = match (self.grouped(), repo.status()) {
+            (true, Some(status)) => status
+                .branches
+                .iter()
+                .filter(|branch| wanted.keeps_branch(branch))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let Some(query) = query else {
+            return Some(branches);
+        };
+        let found = repo.name.to_lowercase().contains(query)
+            || repo
+                .status()
+                .and_then(|status| status.branch.as_deref())
+                .is_some_and(|branch| branch.to_lowercase().contains(query));
+        if found {
+            return Some(branches);
+        }
+        // A branch's name found: the branch, under its repository.
+        let found: Vec<&Branch> = branches
+            .into_iter()
+            .filter(|branch| branch.name.to_lowercase().contains(query))
+            .collect();
+        (!found.is_empty()).then_some(found)
     }
 
     fn repo_row(&self, repo: &Repo) -> Value {
@@ -766,7 +789,8 @@ impl Plugin {
             .find(|&&name| name == "origin")
             .or_else(|| names.first())?;
         let url = git
-            .run(path, &["remote", "get-url", remote], ASKED_WITHIN)
+            // The name is the repository's config's word: after `--`, never read as an option.
+            .run(path, &["remote", "get-url", "--", remote], ASKED_WITHIN)
             .ok()?;
         repo::web_page(&url, branch)
     }

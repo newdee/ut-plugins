@@ -49,6 +49,9 @@ registries = [
 ]
 ```
 
+To show the plugin without a Nacos server (a pretend registry on this machine, a pretend
+grpcurl), see [demo/](demo/).
+
 ## What it does
 
 | In UnifyTerm | What the plugin does |

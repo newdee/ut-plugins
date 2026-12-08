@@ -1,0 +1,7 @@
+# Made-up hosts for the demo: every name and address here is made up. 127.0.0.1:2201-2203
+# answer while banners.ps1 runs; 192.0.2.x (kept for examples) never answer.
+Include conf.d/*
+
+Host git
+    HostName git.example.com
+    User git

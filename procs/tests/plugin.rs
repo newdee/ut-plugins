@@ -107,6 +107,57 @@ fn rows(client: &mut Client, filter: Option<&str>, query: Option<&str>) -> Vec<R
         .rows
 }
 
+/// `rows/list` as the plugin answers it, the filters' counts too (UnifyTerm 0.32's; the client
+/// here is older and leaves them out).
+struct RowsAsSent;
+
+impl unifyterm_plugin::wire::Call for RowsAsSent {
+    const METHOD: &'static str = "rows/list";
+    type Params = ItemsListParams;
+    type Answer = Value;
+}
+
+/// The counts beside `view`'s filters, with `query`.
+fn counts(client: &mut Client, view: &str, query: Option<&str>) -> Value {
+    client
+        .call::<RowsAsSent>(&ItemsListParams {
+            view: view.into(),
+            filter: None,
+            query: query.map(str::to_owned),
+            cursor: None,
+        })
+        .expect("listed")["counts"]
+        .clone()
+}
+
+/// Each filter's count, with `query`, is the number of rows that filter gives with it: read
+/// from one sample (the counts the same before and after the rows; the machine changes between
+/// samples, so a change reads again).
+fn assert_counts_are_rows(client: &mut Client, view: &str, filters: &[&str], query: Option<&str>) {
+    for _ in 0..5 {
+        let before = counts(client, view, query);
+        let given: Vec<usize> = filters
+            .iter()
+            .map(|filter| rows_in(client, view, Some(filter), query).len())
+            .collect();
+        if counts(client, view, query) != before {
+            continue;
+        }
+        let counted: Vec<u64> = filters
+            .iter()
+            .map(|filter| before[*filter].as_u64().unwrap_or(u64::MAX))
+            .collect();
+        let given: Vec<u64> = given.into_iter().map(|n| n as u64).collect();
+        assert_eq!(counted, given, "{view} {query:?}: {before}");
+        assert_eq!(
+            before.as_object().map(serde_json::Map::len),
+            Some(filters.len())
+        );
+        return;
+    }
+    panic!("{view}: the sample changed between each try");
+}
+
 /// The row of a process, once it is in the table.
 fn row_of(client: &mut Client, pid: u32) -> Row {
     let until = Instant::now() + WAIT;
@@ -667,6 +718,29 @@ fn the_processes_are_a_table_the_busiest_first() {
         line_of(&mine, &busy_row.id),
         "anything more is the line above it"
     );
+    // The counts beside the filters count the processes found, not the line above them. Busy
+    // or not is the machine's (one spinning thread is a small share of many cores): as the
+    // Busy filter's own rows say.
+    for spin in [&busy, &idle] {
+        let pid = spin.pid().to_string();
+        let busy_rows = rows(&mut client, Some("Busy"), Some(&pid))
+            .iter()
+            .filter(|row| row.cells["pid"] == spin.pid())
+            .count();
+        assert_eq!(
+            counts(&mut client, "processes", Some(&pid)),
+            json!({"All": 1, "Mine": 1, "Busy": busy_rows}),
+            "{pid}"
+        );
+    }
+    assert_eq!(
+        counts(
+            &mut client,
+            "processes",
+            Some("surely-no-such-process-name")
+        ),
+        json!({"All": 0, "Mine": 0, "Busy": 0})
+    );
     assert_eq!(
         rows(
             &mut client,
@@ -879,29 +953,8 @@ fn odd_ids_and_every_process_listed_quickly() {
     client.shutdown();
 }
 
-/// A port no one holds now, for TCP nor for UDP (spin binds both), tried at random in the dynamic
-/// range (49152 to 65535). Not the port the system gives for TCP: Windows gives them in turn, and
-/// reserves UDP ports in blocks of 100 (Hyper-V, WSL), so 100 ports in turn could all be reserved.
-/// Both are let go.
-fn free_port() -> u16 {
-    use std::hash::{BuildHasher as _, RandomState};
-    const FIRST: u16 = 49152;
-    const TRIES: u64 = 1000;
-    let random = RandomState::new();
-    for attempt in 0..TRIES {
-        let offset = u16::try_from(random.hash_one(attempt) % u64::from(u16::MAX - FIRST + 1))
-            .expect("in the range");
-        let port = FIRST + offset;
-        let tcp = std::net::TcpListener::bind(("127.0.0.1", port));
-        if tcp.is_ok() && std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
-            return port;
-        }
-    }
-    panic!("no port free for both TCP and UDP in {TRIES} tries")
-}
-
-/// The connection `spin` makes to `listener`, within the wait. A spin that ends first (it could not
-/// bind its port) fails the test with how it ended, instead of the test waiting for ever.
+/// The connection `spin` makes to `listener`, within the wait. A spin that ends first (it found no
+/// port, or could not connect) fails the test with how it ended, instead of the test waiting for ever.
 fn connection_from(
     listener: &std::net::TcpListener,
     spin: &mut Spin,
@@ -989,19 +1042,31 @@ fn the_connections_and_the_listening_name_their_processes_and_end_them() {
     // The test is UnifyTerm's side: it listens, and a process of its own connects to it.
     let ours = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
     let ours_port = ours.local_addr().expect("its address").port();
-    let port = free_port();
     let mut spin = Spin(
         Command::new(spin_program())
             .args([
                 "listen",
                 "60",
                 "ut-procs-net-secret",
-                &port.to_string(),
                 &ours_port.to_string(),
             ])
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .expect("spin started"),
     );
+    // The port the spin found free and holds (TCP and UDP), said first on its output.
+    let port: u16 = {
+        use std::io::BufRead as _;
+        let out = spin.0.stdout.take().expect("its output");
+        let mut line = String::new();
+        std::io::BufReader::new(out)
+            .read_line(&mut line)
+            .expect("read");
+        line.trim()
+            .strip_prefix("port ")
+            .and_then(|port| port.parse().ok())
+            .unwrap_or_else(|| panic!("the spin said {line:?}"))
+    };
     let (accepted, spin_end) = connection_from(&ours, &mut spin);
     let spin_end = spin_end.port();
     let mut client = start_as(StartedFor::Window, "0.23.0");
@@ -1141,6 +1206,14 @@ fn the_connections_and_the_listening_name_their_processes_and_end_them() {
         found(&mut client, "All", "surely-no-such-process"),
         Vec::<String>::new()
     );
+    let listening = ["All", "TCP", "UDP", "Mine", "Open"];
+    for query in [
+        None,
+        Some(port_text.as_str()),
+        Some("surely-no-such-process"),
+    ] {
+        assert_counts_are_rows(&mut client, "listening", &listening, query);
+    }
 
     // The connections: the spin's to the test, and the test's end of it.
     let theirs = format!("tcp:127.0.0.1:{spin_end}-127.0.0.1:{ours_port}");
@@ -1172,6 +1245,10 @@ fn the_connections_and_the_listening_name_their_processes_and_end_them() {
         Vec::<&str>::new(),
         "the machine speaking to itself is not outside"
     );
+    let connections = ["All", "Established", "Mine", "Outside"];
+    for query in [None, Some(spin_pid.as_str())] {
+        assert_counts_are_rows(&mut client, "connections", &connections, query);
+    }
 
     // Its details: the ends, the process, its path; never its command line.
     let details = client

@@ -312,7 +312,10 @@ impl Plugin {
             .filter(|query| !query.is_empty());
         let status = self.now(ASKED_WITHIN)?;
         let now = chrono::Utc::now().timestamp_millis();
-        Ok(json!({"rows": status::rows(&status, filter, query.as_deref(), now, self.words)}))
+        Ok(json!({
+            "rows": status::rows(&status, filter, query.as_deref(), now, self.words),
+            "counts": status::counts(&status, query.as_deref(), self.words)
+        }))
     }
 
     fn row(&self, params: &Value) -> Result<Value> {
@@ -373,6 +376,8 @@ impl Plugin {
                         "--timeout",
                         PING_TIMEOUT,
                         "--until-direct=false",
+                        // The address is the tailnet's word: after `--`, never read as an option.
+                        "--",
                         address,
                     ],
                     None,
@@ -392,8 +397,9 @@ impl Plugin {
                 let Some(host) = machine.host() else {
                     bail!("{}", words.no_address);
                 };
+                // The name is the tailnet's word: after `--`, never read as an option.
                 let mut command = self.ssh.clone();
-                command.push(host.to_owned());
+                command.extend(["--".to_owned(), host.to_owned()]);
                 Ok(json!({"tab": {"title": machine.name, "command": command}}))
             }
             "web" => {

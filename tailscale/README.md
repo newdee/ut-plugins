@@ -45,18 +45,21 @@ locale = "zh-CN"                     # over UnifyTerm's language
 # tailscale = "/usr/local/bin/tailscale"   # the tailscale command
 ```
 
+To show the plugin without your tailnet (made-up machines, nothing asked of Tailscale), see
+[demo/](demo/).
+
 ## What it does
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| Machines | A table: machine (its MagicDNS name), state, system, address (its first Tailscale address), connection, owner (or its tags), last seen. This machine first, then those online by name, then those offline, the last seen first. Filters: All, Online, Offline. A search finds a machine by name, MagicDNS name, system, any of its addresses, owner or tag. It also stands in the side column. |
+| Machines | A table: machine (its MagicDNS name), state, system, address (its first Tailscale address), connection, owner (or its tags), last seen. This machine first, then those online by name, then those offline, the last seen first. Filters: All, Online, Offline. A search finds a machine by name, MagicDNS name, system, any of its addresses, owner or tag. It also stands in the side column. With UnifyTerm 0.32, the number of machines beside each filter too. |
 | States | this machine (blue), online (green), offline (the row faint), key expired (red, the row red: it cannot connect until it logs in again). |
 | Connection | `direct`, or `relay fra` (through Tailscale's relay in that region) for a machine online; empty for this machine and those offline. |
 | Numbers (UnifyTerm 0.25) | Above the table: online, offline, direct, relayed, keys expired; of every machine but this one (keys expired: of every one), whatever the filter. |
 | Details | State, MagicDNS name, every address, system, owner, tags, connection (with the address it is reached at), last seen, added, key expires, exit node (offered, or in use), subnet routes, bytes received and sent. What is not known is left out. |
 | Notes | A machine that went online or offline, once two reads in a row agree (a moment's change is not news): "birch is offline". More than three going the same way at once: one note, "5 machines are offline", naming them. The first read after the plugin starts is taken as it is, and so is a machine new to the tailnet; this machine is never told. Nothing is told while Tailscale is stopped or cannot be read. |
 | `p` Ping | `tailscale ping` the machine once (through a relay too), within 5 seconds: the answer, such as `pong from cedar (100.64.0.3) via DERP(fra) in 31ms`, or "No answer". |
-| `c` SSH | Opens a tab running `ssh <its MagicDNS name>` (the `ssh` setting's command); UnifyTerm asks first. |
+| `c` SSH | Opens a tab running `ssh -- <its MagicDNS name>` (the `ssh` setting's command; the name after `--`, never read as an option); UnifyTerm asks first. |
 | `w` Admin console | Opens the machine's page in Tailscale's admin console. |
 | `R` Read again | Reads the status now. |
 | The line at the top | "Connected · your tailnet"; or why it could not read: "Tailscale is stopped: run tailscale up", "Tailscale needs you to log in: run tailscale up", or what `tailscale` said. |
