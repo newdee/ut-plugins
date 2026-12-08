@@ -134,6 +134,38 @@
       }
     },
     {
+      "name": "files",
+      "title": "Files",
+      "description": "Your folders in UnifyTerm: walk them with the keys, see each file's text beside it, edit a folder as text and sync (as mini.files), copy, move and trash many files at once, open a terminal or an editor where you are; agents read the folder you show and the files you give them",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/files",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.0/unifyterm-files-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "3df1d1c666abeca72fd6c0e1c94e32b86be5f0f7feed5c9082a92745c1ff0351"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.0/unifyterm-files-0.1.0-aarch64-apple-darwin",
+          "sha256": "9db1001de28c1f40a6e112f079e1d87ec1749c065b2e91e8841eec40e4587f98"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.0/unifyterm-files-0.1.0-x86_64-apple-darwin",
+          "sha256": "8d7c4623f73611bc9a08833b76edae0cb79727ac3c0fd0f4af0023b917bc445d"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.1.0/unifyterm-files-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "60b9809bbb5c8409542f7a4e2ce1f65b47217d204beea626b38e30629f31f50a"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "文件",
+          "description": "在 UnifyTerm 里管理文件夹：用键盘走，旁边直接看文件内容；像 mini.files 一样把文件夹当文本编辑再同步；一次复制、移动、删到回收站多个文件；在当前位置开终端或编辑器；agent 能读到你正在看的文件夹和你交给它的文件"
+        }
+      }
+    },
+    {
       "name": "git",
       "title": "Git",
       "description": "The Git repositories under your folders in UnifyTerm: which have changes not committed, commits not pushed, stashes, and their changes as a diff, through git",
