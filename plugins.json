@@ -169,27 +169,27 @@
       "name": "git",
       "title": "Git",
       "description": "The Git repositories under your folders in UnifyTerm: which have changes not committed, commits not pushed, stashes, and their changes as a diff, through git",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/git",
       "needs": [
         "git"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.1/unifyterm-git-0.1.1-x86_64-unknown-linux-musl",
-          "sha256": "5506006615e518293a3059b32eade55a554837da7ab152b556f940698a74a05d"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "11b0dab29ce922265d5cff56dabd9ba55c0593cd85a3c72343e038ac600cef59"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.1/unifyterm-git-0.1.1-aarch64-apple-darwin",
-          "sha256": "7c4e401e07cddbf4a18147160f9cba35879ba6542e287028a074180d4e61a536"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-aarch64-apple-darwin",
+          "sha256": "4ef09a3a65c7a68824dd3c19ccf2459f524950af60d821d24ae83c5169a18e8b"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.1/unifyterm-git-0.1.1-x86_64-apple-darwin",
-          "sha256": "1b6d0cc1a25d678dfc52efd5dc4b9d612c0ce61619bcc8437f2c5c4a82dd4b13"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-x86_64-apple-darwin",
+          "sha256": "57b0aef9ec3e41d069bd90eb69253186e52892011bef01e8ba1c1be05fb305e1"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.1.1/unifyterm-git-0.1.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "79ac137d89e5a64947fdf0231d2110a57cc5352fc56a6ff4ffb4e84ed40884e9"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "b70bb188943cebf36c4284fa411d9603329630c4dde6be6c76455f8268ebd84a"
         }
       },
       "translations": {
