@@ -365,25 +365,25 @@
       "name": "ssh",
       "title": "SSH",
       "description": "The hosts of your ~/.ssh/config grouped by file: connect in a UnifyTerm tab, check which answer, start and stop the tunnels the config declares, see your keys and which the agent holds; agents read the hosts and tunnels; your SSH files are never written",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/ssh",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.1/unifyterm-ssh-0.1.1-x86_64-unknown-linux-musl",
-          "sha256": "8955c8b5a3dbf9c214cbc4d1dd5ea6c2c1d9e3dafb332b6a015a44e29320ba98"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-x86_64-unknown-linux-musl",
+          "sha256": "5b8e367b607c4766b2386435dd60c460ced58a169e2853fec89102868b75944a"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.1/unifyterm-ssh-0.1.1-aarch64-apple-darwin",
-          "sha256": "ae8ad96cac0feae3490cb2f4cbf953f2bafaecd04c22de151ee09e00087cb091"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-aarch64-apple-darwin",
+          "sha256": "9798783dc3dbdf0771f74b6ea50547e18c77bf3f69417fdd0236720ca061b914"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.1/unifyterm-ssh-0.1.1-x86_64-apple-darwin",
-          "sha256": "7c4b8347515d27aa95bad9c3d6ad9962842d7ac09938ab2f4d89e8c1a82e6ffe"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-x86_64-apple-darwin",
+          "sha256": "5ab406b41a64fdfbd45c5e1f8119ba78a88d1fd1987271d29100ed6e76f05569"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.1/unifyterm-ssh-0.1.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "1f432bfe2870dad1707c8c14430337e9877069899d695300dbd8891fc458a1ef"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-x86_64-pc-windows-msvc.exe",
+          "sha256": "4a7efa12209612cf4ba0086766b392b843bfa0ba0a55675bd443089576335ec1"
         }
       },
       "translations": {
