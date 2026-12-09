@@ -5,25 +5,25 @@
       "name": "db",
       "title": "Databases",
       "description": "PostgreSQL, MySQL and SQLite in UnifyTerm: browse schemas, preview tables a page at a time, run statements, keep a history; read-only by default at the server; agents query, and change data only when you turn writes on and say yes to each statement",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/db",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.1/unifyterm-db-0.1.1-x86_64-unknown-linux-musl",
-          "sha256": "0a8db669fcb54fd911dcae09bb094d80dc3666f35d4b05e75c2e0dcd12d57c6f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.2/unifyterm-db-0.1.2-x86_64-unknown-linux-musl",
+          "sha256": "d3e187e8c7c42265084b28d92cb497eb219f1692fd9785bc7b15222c9f7df7ec"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.1/unifyterm-db-0.1.1-aarch64-apple-darwin",
-          "sha256": "527ca8254e727597f650209168a65b03586bb260270c837332bfaed266a0868a"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.2/unifyterm-db-0.1.2-aarch64-apple-darwin",
+          "sha256": "7de9dc552336bfab887fc4e57138dcc346497d48756a31ec537176a4344646ca"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.1/unifyterm-db-0.1.1-x86_64-apple-darwin",
-          "sha256": "9f8ea9f87973ea59f6ad14d9bf1a282b14da6979a5b17d5586890ee7800c7843"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.2/unifyterm-db-0.1.2-x86_64-apple-darwin",
+          "sha256": "05e0c16aadce74322041d47025e62711ed0cf1a10c842b3fc342e02bf1bc2441"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.1/unifyterm-db-0.1.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "03a78197f6a26bd48be4de02bb4ee25019607dd6deca2bd18e11b809bafc2c46"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.1.2/unifyterm-db-0.1.2-x86_64-pc-windows-msvc.exe",
+          "sha256": "4ddfb284152f1bfa3abcd192b7c7262d98e54eb4a4a118e08425ad7b698f0f48"
         }
       },
       "translations": {
