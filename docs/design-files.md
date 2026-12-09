@@ -55,6 +55,7 @@ characters shown as their symbols, never run.
   - Columns: name (an icon, the name, `/` after a folder; grows), size (bytes; empty for a
     folder), changed (time), git (a tag: `M` changed, `A` new, `?` not tracked, `!` ignored;
     empty outside a repository).
+  - Paths: every path written by a person or an agent (`start`, the copy and move form, agents' paths), and folders and places kept by an older version, are taken in the system's separators: on Windows `/` becomes `\` (0.2.1), so what is shown and compared has one form.
   - The name cell (also *Places*' name and *Found*'s file): UnifyTerm 0.38 and later get a text
     cell `{"text", "icon", "iconColor"}`, so the icon has a color of its own and sorting and the
     search read the name alone. A Nerd Font icon is colored by the kind it marks (folders blue,

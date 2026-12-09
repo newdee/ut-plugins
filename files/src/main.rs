@@ -422,22 +422,48 @@ pub fn shown_safe(path: &Path, home: &Path) -> String {
     preview::safe(&shown(path, home))
 }
 
+/// A path in the system's separators. Windows takes `/` as `\`, and a name never holds either, so
+/// `C:/Users/a\docs` is `C:\Users\a\docs`: one form, shown and compared, whoever wrote it (a
+/// setting, a form, an agent, a file kept by an older version). Elsewhere `/` is the only one.
+#[cfg(windows)]
+pub fn native(path: &Path) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .map(|unit| {
+            if unit == u16::from(b'/') {
+                u16::from(b'\\')
+            } else {
+                unit
+            }
+        })
+        .collect();
+    PathBuf::from(std::ffi::OsString::from_wide(&wide))
+}
+
+/// A path in the system's separators: elsewhere than Windows, `/` is the only one.
+#[cfg(not(windows))]
+pub fn native(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
 /// A path as a person or an agent writes it: `~` is the home folder; a relative one is under
-/// `base`.
+/// `base`. In the system's separators ([`native`]).
 pub fn expanded(text: &str, home: &Path, base: &Path) -> PathBuf {
     let text = text.trim();
     if text == "~" {
-        return home.to_path_buf();
+        return native(home);
     }
     if let Some(rest) = text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\")) {
-        return home.join(rest);
+        return native(&home.join(rest));
     }
     let given = Path::new(text);
-    if given.is_absolute() {
+    native(&if given.is_absolute() {
         given.to_path_buf()
     } else {
         base.join(given)
-    }
+    })
 }
 
 /// A program setting: none when not set, why not when set wrong.
@@ -453,7 +479,7 @@ fn program_setting(hello: &Hello, key: &str) -> std::result::Result<Option<Progr
 impl Plugin {
     fn greeted(hello: &Hello, peer: Peer) -> Self {
         let words = Words::of(hello.chinese());
-        let home = places::home();
+        let home = native(&places::home());
         let data = hello.data_dir.clone();
         let window = hello.started_for == StartedFor::Window;
         let kept: Shown = data
@@ -470,7 +496,7 @@ impl Plugin {
             .map(|start| expanded(start, &home, &home));
         let mut start_problem = None;
         let folder = match (&kept.folder, &named) {
-            (Some(folder), _) if folder.is_dir() => folder.clone(),
+            (Some(folder), _) if folder.is_dir() => native(folder),
             (_, Some(named)) if named.is_dir() => named.clone(),
             (_, Some(named)) => {
                 start_problem = Some(format!(
@@ -507,9 +533,11 @@ impl Plugin {
         });
         let hidden = kept.hidden.unwrap_or_else(|| hello.flag("hidden", false));
         let load = |file: &str| data.as_ref().map(|dir| dir.join(file));
-        let theirs: Theirs = load(places::PLACES_FILE)
+        let mut theirs: Theirs = load(places::PLACES_FILE)
             .map(|path| ut_plugin_kit::state::load(&path))
             .unwrap_or_default();
+        // Kept by an older version as typed: in the form rows are named and removed by.
+        theirs.places = theirs.places.iter().map(|place| native(place)).collect();
         let recent: Recent = load(RECENT_FILE)
             .map(|path| ut_plugin_kit::state::load(&path))
             .unwrap_or_default();
@@ -851,8 +879,9 @@ impl Plugin {
     }
 
     /// Shows `folder` in the files view: changes waiting for another folder are let go.
-    fn go(&self, folder: PathBuf) -> Result<Option<String>> {
+    fn go(&self, folder: &Path) -> Result<Option<String>> {
         let words = self.words;
+        let folder = native(folder);
         if !folder.is_dir() {
             bail!(
                 "{}: {}",
@@ -1400,7 +1429,7 @@ impl Plugin {
                 if !path.is_dir() {
                     bail!("{}", words.not_a_folder_keys);
                 }
-                let dropped = self.go(path)?;
+                let dropped = self.go(&path)?;
                 Ok(Self::opened(dropped, &self.first_row()))
             }
             "up" | "up_h" => {
@@ -1411,7 +1440,7 @@ impl Plugin {
                 else {
                     bail!("{}", words.at_top);
                 };
-                let dropped = self.go(parent.to_path_buf())?;
+                let dropped = self.go(parent)?;
                 Ok(Self::opened(dropped, &folder.display().to_string()))
             }
             "hidden" => {
@@ -1508,7 +1537,7 @@ impl Plugin {
             "find" => self.find(params),
             "place_open" => {
                 let path = PathBuf::from(rpc::text(params, "item")?);
-                let dropped = self.go(path)?;
+                let dropped = self.go(&path)?;
                 Ok(Self::opened(dropped, &self.first_row()))
             }
             "place_add" => {
@@ -1546,7 +1575,7 @@ impl Plugin {
                 let item = rpc::text(params, "item")?;
                 let path = PathBuf::from(item.rsplit_once(SEP).map_or(item, |(path, _)| path));
                 let folder = path.parent().context(words.gone)?.to_path_buf();
-                let dropped = self.go(folder)?;
+                let dropped = self.go(&folder)?;
                 Ok(Self::opened(dropped, &path.display().to_string()))
             }
             other => bail!("no action {other:?}"),
@@ -2048,6 +2077,41 @@ mod tests {
             expanded("~", home, Path::new("/x")),
             PathBuf::from("/home/a")
         );
+    }
+
+    #[test]
+    fn paths_are_in_the_system_s_separators_whoever_wrote_them() {
+        let as_text = |path: PathBuf| path.display().to_string();
+        if cfg!(windows) {
+            assert_eq!(
+                as_text(native(Path::new(r"C:/Users/a\docs/x.md"))),
+                r"C:\Users\a\docs\x.md"
+            );
+            assert_eq!(
+                as_text(native(Path::new("//srv/share/a"))),
+                r"\\srv\share\a"
+            );
+            let home = Path::new(r"C:\Users\a");
+            assert_eq!(
+                as_text(expanded("~/projects/one", home, home)),
+                r"C:\Users\a\projects\one"
+            );
+            assert_eq!(as_text(expanded("C:/srv/data", home, home)), r"C:\srv\data");
+            assert_eq!(
+                as_text(expanded("sub/dir", home, Path::new("D:/x"))),
+                r"D:\x\sub\dir"
+            );
+            assert_eq!(
+                as_text(expanded("~", Path::new("C:/Users/a"), home)),
+                r"C:\Users\a"
+            );
+        } else {
+            assert_eq!(
+                as_text(native(Path::new(r"/srv/a\b"))),
+                r"/srv/a\b",
+                "a name may hold \\ here"
+            );
+        }
     }
 
     #[test]

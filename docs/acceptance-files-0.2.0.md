@@ -30,3 +30,12 @@ What the new plugin test holds, against UnifyTerm 0.38's own types:
 - 0.37 host: one string per name (`\u{f07b} docs/`), Markdown numbered as before; `file` still sent (not read there).
 
 Review (one pass, the diff): no finding. Checked: every caller of the old `entry_row` (2), every name cell with an icon (3: files, places, found); the details path for files only, folders and broken links unchanged; an older host gets the same text as 0.1.3 for every kind but pictures and PDFs, where only the unread `file` is added.
+
+## 0.2.1: paths in Windows' own separators (2026-12-09)
+
+unifyterm's window check of 0.2.0 in UnifyTerm 0.39 (#396): icon colors right (folders blue, `.ps1` green, `.json` yellow, `.pdf` red, `.png` magenta, `.md` and `.txt` the words' color); JSON laid out and colored, Markdown drawn, a PDF's first page and a PNG shown, the facts kept above each. One finding: on Windows the details' path mixed separators (`C:/Users/.../files-fx\pictures`) when `start` was written with `/`.
+
+- Kind: shared, not one corner. Every path a person or an agent writes keeps its `/` on Windows, and each `join` adds `\`: the setting `start`, the copy and move form, agents' paths (`expanded`), and folders and places an older version kept.
+- Kind of fix: one shared rule at the entry, `native()` (on Windows each `/` becomes `\`; a name never holds either; elsewhere the path is as given), used by `expanded`, `go` (every change of folder), the folder and the places read at start, and the home folder.
+- Could it break what worked: on Linux and macOS `native` returns the path as given, so nothing changes there (a name may hold `\` there; unit test). On Windows a path already in `\` is unchanged; `Path` compares by parts, so the existing `expanded` tests hold as they were.
+- Tests, Windows: files unit 39/39 (new `paths_are_in_the_system_s_separators_whoever_wrote_them`: mixed, UNC, `~/`, absolute, relative to a `D:/` base, `~` with a `/` home), plugin 43/43 (new `a_start_written_with_slashes_is_shown_in_the_system_s_separators`: rows' ids and the details' path in `\`, a copy into a folder typed with `/`). The new plugin test failed once on its own fault: the copy runs on a thread and the test looked before it ended; it now waits for the copy, as the other copy tests do. clippy and fmt clean. CI runs Linux and macOS on the push.

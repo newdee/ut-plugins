@@ -2093,3 +2093,39 @@ fn unifyterm_0_38_draws_icons_in_their_colors_and_shows_pictures_markdown_and_js
         Some(fixture.id("pic.PNG"))
     );
 }
+
+#[test]
+fn a_start_written_with_slashes_is_shown_in_the_system_s_separators() {
+    let fixture = Fixture::new();
+    let root = fixture.root.path().display().to_string().replace('\\', "/");
+    let mut client = fixture.start(&json!({"start": root}), StartedFor::Window);
+    let other = if cfg!(windows) { '/' } else { '\\' };
+    let listed = rows(&mut client, "files", None);
+    assert!(
+        listed.iter().any(|row| row.id == fixture.id("docs")),
+        "{listed:?}"
+    );
+    for row in &listed {
+        assert!(!row.id.contains(other), "{}", row.id);
+    }
+    let details = client
+        .call::<GetRow>(&RowGetParams {
+            view: "files".into(),
+            id: fixture.id("docs/guide.md"),
+        })
+        .expect("details");
+    let path = &details.fields[0].value;
+    assert_eq!(path, &fixture.id("docs/guide.md"));
+    assert!(!path.contains(other), "{path}");
+    // A folder typed in the copy form, with slashes: copied there, in the system's form.
+    let into = format!("{root}/src");
+    run(
+        &mut client,
+        "copy",
+        Some(&fixture.id("notes.txt")),
+        Some(&[("path", &into)]),
+    )
+    .expect("copied");
+    // Done on a thread, as big trees are.
+    until("the copy", || fixture.path("src/notes.txt").is_file());
+}

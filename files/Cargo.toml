@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-files"
 description = "Files in UnifyTerm: walk folders with the keys, see a file's text beside it, edit a folder as text (as mini.files) and sync, copy, move and trash many at once; agents read what you give them."
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
