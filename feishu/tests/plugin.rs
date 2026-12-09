@@ -232,7 +232,7 @@ fn the_host_takes_it_whole_in_either_language() {
     let fixture = Fixture::new(&world());
     let client = fixture.start("zh-CN");
     let manifest = &client.manifest;
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

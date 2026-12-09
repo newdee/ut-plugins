@@ -90,7 +90,7 @@ plain-text password it writes on Windows.
   off), the state (connected with the server's version, failing and why, not opened), when.
   - Keys: `w` writes on or off (the action has `confirm`), `t` a terminal on it (below), `R`
     close and read again.
-  - `t` opens a UnifyTerm tab running the engine's own client when it is on PATH (`psql`, `mysql`,
+  - `T` (0.1.2; `t` before, UnifyTerm's tree key) opens a UnifyTerm tab running the engine's own client when it is on PATH (`psql`, `mysql`,
     `sqlite3`), with host, port, user and database as options and every value after its option
     (a database or user name starting with `-` is refused). No password is passed: the client asks
     in the tab. (Built: `sqlite3 -readonly` while writes are off; `w` and `t` also work on a
@@ -102,7 +102,7 @@ plain-text password it writes on Windows.
     size is also an estimate, from the catalog's page counts, which take no lock.)
   - Details: the columns (name, type, null, default, key), indexes, foreign keys, and the row
     count when the person asks (`c`: `SELECT count(*)`, read-only, within the query time).
-  - Keys: `Enter` details, `v` preview, `f` preview with a filter (a form: `where`, `order`), `R`
+  - Keys: `Enter` details, `v` preview, `V` preview with a filter (0.1.2; `f` before, the next filter everywhere) (a form: `where`, `order`), `R`
     read again.
   - Bounds: 50 schemas, 2,000 tables a connection; more are cut with a note.
 - **View `rows`**: the preview. Its columns are the table's (the plugin sends `manifest/changed`
@@ -116,7 +116,7 @@ plain-text password it writes on Windows.
   - Cells: text, cut at 200 characters in the table; `NULL` shown faint; bytes as `\x` hex, cut;
     numbers right-aligned. Details: the whole row, each value up to 64 KiB.
 - **View `result`**: the last statement's result, columns from the result (`manifest/changed`).
-  - `q` runs a statement (a form: `connection` (a choice), `sql` (multiline), `run`). Rows: at most
+  - `r` (0.1.2; `q` before, leave everywhere) runs a statement (a form: `connection` (a choice), `sql` (multiline), `run`). Rows: at most
     500 kept; a changing statement shows the rows affected. The status line says the time taken.
   - Query time: the setting `query_seconds` (default 30, 1 to 300): PostgreSQL `statement_timeout`,
     MySQL `max_execution_time` and the socket's read time, SQLite interrupted by a progress check.

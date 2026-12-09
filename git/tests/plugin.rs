@@ -334,7 +334,7 @@ fn unifyterm_0_26_shows_the_repositories_with_work_left_first() {
     let _turn = beside_others();
     let world = World::new();
     let (mut client, host) = world.start("0.26.0", StartedFor::Window, &json!({}));
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

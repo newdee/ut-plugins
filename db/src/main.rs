@@ -554,13 +554,13 @@ impl Plugin {
             "views": views,
             "actions": [
                 {"id": "preview", "title": words.preview, "key": "v", "on": "item", "views": [TABLES]},
-                {"id": "filter", "title": words.filter, "key": "f", "on": "item", "views": [TABLES, ROWS],
+                {"id": "filter", "title": words.filter, "key": "V", "on": "item", "views": [TABLES, ROWS],
                  "input": {"form": {"title": words.filter_title, "submit": words.preview, "fields": [
                      {"id": "where", "label": "WHERE", "kind": "text", "hint": words.where_hint},
                      {"id": "order", "label": "ORDER BY", "kind": "text", "hint": words.order_hint}
                  ]}}},
                 {"id": "count", "title": words.count, "key": "c", "on": "item", "views": [TABLES]},
-                {"id": "query", "title": words.query, "key": "q", "on": "view", "views": all_views,
+                {"id": "query", "title": words.query, "key": "r", "on": "view", "views": all_views,
                  "input": {"form": {"title": words.query_title, "submit": words.run, "fields": [
                      connection_field,
                      {"id": "sql", "label": "SQL", "kind": "multiline", "required": true, "hint": words.sql_hint},
@@ -570,7 +570,7 @@ impl Plugin {
                 {"id": "again", "title": words.again, "key": "a", "on": "item", "views": [HISTORY]},
                 {"id": "writes", "title": words.writes_switch, "key": "w", "on": "item",
                  "views": connection_views, "confirm": words.writes_confirm},
-                {"id": "terminal", "title": words.terminal, "key": "t", "on": "item", "views": connection_views},
+                {"id": "terminal", "title": words.terminal, "key": "T", "on": "item", "views": connection_views},
                 {"id": "refresh", "title": words.refresh, "key": "R", "on": "view", "views": connection_views}
             ],
             "tools": tools::offered()

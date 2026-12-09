@@ -307,7 +307,7 @@ fn unifyterm_0_26_shows_the_machines_this_one_first() {
     use unifyterm_plugin::manifest::Component;
     let fixture = Fixture::new(&world());
     let mut client = fixture.start(&json!({}), StartedFor::Window, "0.26.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

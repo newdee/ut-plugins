@@ -33,6 +33,8 @@ serde_json = "1"
 ut-plugin-kit = { path = "../kit" }
 
 [dev-dependencies]
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
 # UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
 unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.26.2" }
 tempfile = "3"

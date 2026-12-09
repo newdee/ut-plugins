@@ -3429,7 +3429,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unifyterm-db"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3444,6 +3444,7 @@ dependencies = [
  "tokio-postgres-rustls",
  "unifyterm-plugin 0.30.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3459,6 +3460,7 @@ dependencies = [
  "unifyterm-secrets 0.30.0",
  "ureq",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3472,6 +3474,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.26.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3485,6 +3488,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.26.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3504,6 +3508,7 @@ dependencies = [
  "unicode-normalization",
  "unifyterm-plugin 0.36.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3515,6 +3520,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.26.2",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3528,6 +3534,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.26.2",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3586,6 +3593,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-history"
+version = "0.37.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.37.0#d94a1b3743572345932b009de7d4b5784db8a874"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "regex",
+ "rusqlite",
+]
+
+[[package]]
 name = "unifyterm-ics"
 version = "0.3.0"
 dependencies = [
@@ -3599,11 +3617,12 @@ dependencies = [
  "unifyterm-plugin 0.26.0",
  "unifyterm-secrets 0.26.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
 name = "unifyterm-mcp"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3616,6 +3635,7 @@ dependencies = [
  "unifyterm-secrets 0.30.0",
  "ureq",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3697,6 +3717,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-plugin"
+version = "0.37.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.37.0#d94a1b3743572345932b009de7d4b5784db8a874"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "unifyterm-process 0.37.0",
+ "unifyterm-rich 0.37.0",
+ "unifyterm-secrets 0.37.0",
+ "ureq",
+]
+
+[[package]]
 name = "unifyterm-process"
 version = "0.26.0"
 source = "git+https://github.com/newdee/unifyterm?tag=v0.26.0#81ed2ae4f1fb0cfdee5465e2545a199ad2f105b6"
@@ -3738,6 +3773,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-process"
+version = "0.37.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.37.0#d94a1b3743572345932b009de7d4b5784db8a874"
+dependencies = [
+ "log",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "unifyterm-procs"
 version = "0.8.0"
 dependencies = [
@@ -3750,6 +3794,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.26.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3808,6 +3853,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-rich"
+version = "0.37.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.37.0#d94a1b3743572345932b009de7d4b5784db8a874"
+dependencies = [
+ "ego-tree",
+ "pulldown-cmark",
+ "scraper",
+ "url",
+]
+
+[[package]]
 name = "unifyterm-rss"
 version = "0.5.0"
 dependencies = [
@@ -3821,6 +3877,7 @@ dependencies = [
  "unifyterm-plugin 0.26.0",
  "url",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3904,8 +3961,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-secrets"
+version = "0.37.0"
+source = "git+https://github.com/newdee/unifyterm?tag=v0.37.0#d94a1b3743572345932b009de7d4b5784db8a874"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "chacha20poly1305",
+ "getrandom 0.4.3",
+ "keyring",
+ "rusqlite",
+ "unifyterm-history 0.37.0",
+ "unifyterm-process 0.37.0",
+]
+
+[[package]]
 name = "unifyterm-ssh"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3916,6 +3989,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.30.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3928,6 +4002,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.26.2",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -3942,6 +4017,7 @@ dependencies = [
  "tempfile",
  "unifyterm-plugin 0.32.0",
  "ut-plugin-kit",
+ "ut-testkit",
 ]
 
 [[package]]
@@ -4017,6 +4093,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "ut-testkit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "unifyterm-plugin 0.37.0",
 ]
 
 [[package]]

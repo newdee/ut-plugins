@@ -180,7 +180,7 @@ server (a tool that only reads must not run a command).
   input schema, hints. With `tool`, that tool alone. `mcp_servers` over 4 MiB leaves out the
   instructions and tool names, and says so.
 
-A server never probed says so, and says the person probes it with `p`. UnifyTerm wraps every tool's
+A server never probed says so, and says the person probes it with `p`; one probed whose probes never answered says that instead (0.3.1), never "never probed". UnifyTerm wraps every tool's
 answer as other people's words; the descriptions are exactly that.
 
 No `"agents": "read"` on the table: the two tools give more (the schemas) and the same rows.

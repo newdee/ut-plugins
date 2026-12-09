@@ -594,6 +594,8 @@ impl Plugin {
         }
         let mut text = String::new();
         match good {
+            // Probed and never answered is not never probed.
+            None if probe.is_some() => text.push_str(words.never_answered),
             None => text.push_str(words.never_described),
             Some((good, good_at)) => {
                 let current = probe.is_some_and(|probe| {

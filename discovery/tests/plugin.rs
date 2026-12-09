@@ -633,7 +633,7 @@ fn the_manifest_offers_the_tree_the_registries_and_two_tools_that_only_read() {
             .iter()
             .all(|tool| tool["readOnly"] == true)
     );
-    let clashes = unifyterm_plugin::keys::taken_in(&client.manifest);
+    let clashes = ut_testkit::taken_in(&client.manifest);
     assert!(clashes.is_empty(), "{clashes:?}");
     // No registry: one says so in the details of nothing; the table is empty.
     assert_eq!(

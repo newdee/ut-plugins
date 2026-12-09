@@ -446,11 +446,11 @@ impl Plugin {
                 {"id": "connect", "title": words.connect, "key": "c", "on": "item", "views": [HOSTS]},
                 {"id": "probe", "title": words.probe, "key": "p", "on": "item", "many": true, "views": [HOSTS]},
                 {"id": "probe_all", "title": words.probe_all, "key": "P", "on": "view", "views": [HOSTS]},
-                {"id": "quick", "title": words.quick, "key": "o", "on": "view", "views": [HOSTS],
+                {"id": "quick", "title": words.quick, "key": "C", "on": "view", "views": [HOSTS],
                  "input": {"form": {"title": words.quick_title, "submit": words.quick_submit, "fields": [
                      {"id": "host", "label": words.quick_field, "kind": "text", "required": true, "hint": words.quick_hint}
                  ]}}},
-                {"id": "start", "title": words.start, "key": "s", "on": "item", "views": [TUNNELS]},
+                {"id": "start", "title": words.start, "key": "u", "on": "item", "views": [TUNNELS]},
                 {"id": "stop", "title": words.stop, "key": "x", "on": "item", "views": [TUNNELS]},
                 {"id": "refresh", "title": words.refresh, "key": "R", "on": "view", "views": [HOSTS, TUNNELS, KEYS]}
             ],

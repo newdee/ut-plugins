@@ -335,6 +335,11 @@ fn customers_names(fixture: &Fixture) -> Vec<String> {
 fn the_manifest_offers_five_views_and_four_tools() {
     let fixture = Fixture::new();
     let client = fixture.window();
+    assert_eq!(
+        ut_testkit::taken_in(&client.manifest),
+        Vec::<String>::new(),
+        "no action's key is taken first"
+    );
     let manifest = serde_json::to_value(&client.manifest).expect("JSON");
     let views: Vec<&str> = manifest["views"]
         .as_array()
@@ -447,6 +452,11 @@ fn a_preview_pages_in_key_order_and_takes_a_filter() {
     assert_eq!((open.view.as_str(), open.item.as_str()), ("rows", "r0"));
     // The rows view now has the table's columns.
     let _ = client.notices(Duration::from_millis(300));
+    assert_eq!(
+        ut_testkit::taken_in(&client.manifest),
+        Vec::<String>::new(),
+        "no action's key is taken first"
+    );
     let manifest = serde_json::to_value(&client.manifest).expect("JSON");
     let columns: Vec<&str> = manifest["views"][2]["columns"]
         .as_array()
@@ -787,6 +797,7 @@ fn agents_read_and_change_data_only_through_the_three_gates() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn connections_are_added_checked_and_never_make_a_file() {
     let fixture = Fixture::new();
     let mut client = fixture.start(&json!({}), StartedFor::Window, NEW);
@@ -869,6 +880,11 @@ fn connections_are_added_checked_and_never_make_a_file() {
     assert_ne!(rows, [] as [unifyterm_plugin::types::Row; 0]);
     // The form names the new connection.
     let _ = client.notices(Duration::from_millis(300));
+    assert_eq!(
+        ut_testkit::taken_in(&client.manifest),
+        Vec::<String>::new(),
+        "no action's key is taken first"
+    );
     let manifest = serde_json::to_value(&client.manifest).expect("JSON");
     let query = manifest["actions"]
         .as_array()

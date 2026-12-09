@@ -57,9 +57,9 @@ see [demo/](demo/).
 | `c` Connect | A UnifyTerm tab running `ssh -- ALIAS`; UnifyTerm asks you first. |
 | `p` Probe | On a host: probes it. On a group: probes its hosts. On marked rows: probes them. Eight at a time, in the background. |
 | `P` Probe all | Probes every host. |
-| `o` Quick connect | A form: `user@host:port` (user and port may be left out); a tab running `ssh -p PORT -l USER -- HOST`. Not kept. |
+| `C` Quick connect | A form: `user@host:port` (user and port may be left out); a tab running `ssh -p PORT -l USER -- HOST`. Not kept. |
 | Tunnels | Each host with `LocalForward`, `RemoteForward` or `DynamicForward`: its forwards, its state (stopped, starting, running, ended with what `ssh` said last), since when. |
-| `s` Start, `x` Stop | Starts `ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -- ALIAS`, or ends it. Keys and the agent only: a tunnel that needs a password ends at once, and says so; start that one from a tab. A forward that cannot bind ends it at once too. |
+| `u` Start, `x` Stop | Starts `ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -- ALIAS`, or ends it. Keys and the agent only: a tunnel that needs a password ends at once, and says so; start that one from a tab. A forward that cannot bind ends it at once too. |
 | Keys | Each `*.pub` in your SSH folder: type, bits, the SHA256 fingerprint (computed from the public key, as `ssh-keygen -l` shows it), comment, whether the agent holds it (`ssh-add -l`), and the hosts whose `IdentityFile` it is. |
 | `R` Read again | Reads the config, the keys and the agent now; otherwise every 10 s. |
 

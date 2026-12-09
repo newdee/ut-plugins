@@ -478,7 +478,7 @@ fn the_manifest_offers_four_views_six_tools_and_no_taken_keys() {
         );
         assert_eq!(tool["readOnly"] == true, !sends, "{tool}");
     }
-    let taken = unifyterm_plugin::keys::taken_in(&client.manifest);
+    let taken = ut_testkit::taken_in(&client.manifest);
     assert!(taken.is_empty(), "no action key is UnifyTerm's: {taken:?}");
     let actions = manifest["actions"].as_array().expect("actions");
     for id in ["signal", "cancel", "terminate"] {

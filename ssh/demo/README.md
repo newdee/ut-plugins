@@ -19,7 +19,7 @@ name `fake_ssh` (the pretend `ssh` and `ssh-add` of the tests). Nothing logs in 
 Warning: while the settings name the made-up folder and `fake_ssh`, the plugin shows nothing of
 your own hosts. Remove the settings to go back. The details of a host show the path of the file
 it is written in: put the copy at a path that shows nothing of you, for example `C:/demo/ssh` or
-`/tmp/ssh-demo/ssh`. `c` (Connect) and `o` (Quick connect) open a tab running `fake_ssh`, which
+`/tmp/ssh-demo/ssh`. `c` (Connect) and `C` (Quick connect) open a tab running `fake_ssh`, which
 only says "nothing to do".
 
 1. Build the pretend ssh: `cargo build --example fake_ssh -p unifyterm-ssh`.
@@ -43,6 +43,6 @@ only says "nothing to do".
    ```
 
 5. Restart the plugin (or UnifyTerm). `P` probes every host (a few seconds; the 192.0.2.x ones
-   last). In Tunnels, `s` on `db-tunnel` starts it (running, green) and `x` stops it. Keys shows
+   last). In Tunnels, `u` on `db-tunnel` starts it (running, green) and `x` stops it. Keys shows
    the fingerprints and which keys the agent holds.
 6. To start again, remove the plugin's `probes.json` and `tunnels.json` (in its data folder).

@@ -62,12 +62,12 @@ user with the demo on 2026-12-07.
   - Keys: `c` connect (a `tab` running `ssh -- ALIAS`; an action's key is a typed character, so
     not `Enter`, which opens the details), `p` probe (a host, a group, or the marked rows), `P`
     probe all (8 at a time),
-    `o` quick connect (a form: `user@host:port`; a tab running `ssh -p PORT -l USER -- HOST`,
+    `C` quick connect (0.1.2; `o` before, the tree's fold) (a form: `user@host:port`; a tab running `ssh -p PORT -l USER -- HOST`,
     with `-F` as every `ssh` the plugin runs when the setting `folder` is given), `R`
     read the config again.
 - **View `tunnels`**: each host with forwards: the forwards (`L 5432 → db:5432`, `D 1080`), the
   state (stopped, starting, running, ended with what `ssh` said), since when.
-  - Keys: `s` start (`ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -- ALIAS`: keys and the
+  - Keys: `u` start (0.1.2; `s` before, a table's sort since UnifyTerm 0.37) (`ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -- ALIAS`: keys and the
     agent only, a forward that cannot bind ends it at once), `x` stop.
   - The plugin's run ending ends every tunnel it started; none outlives it. UnifyTerm's
     `shutdown`: the plugin ends each `ssh -N` and writes them stopped. A plugin that ends with no

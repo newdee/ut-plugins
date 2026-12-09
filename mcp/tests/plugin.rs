@@ -547,7 +547,7 @@ fn the_agents_servers_are_found_once_each_with_where_they_are_from() {
     let fixture = Fixture::new();
     machine(&fixture);
     let mut client = fixture.window();
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(|clash| format!("{clash:?}"))
         .collect();
@@ -801,6 +801,12 @@ fn http_servers_of_both_eras_and_one_that_wants_a_sign_in() {
     );
     assert_eq!(probe(&mut client, "keyed"), "ready");
     assert_eq!(probe(&mut client, "locked"), "needs sign-in");
+    // It answered, asking for a sign-in: probed, and still nothing brought back.
+    let (_, text) = details(&mut client, "locked");
+    assert!(
+        text.starts_with("No probe has brought back what the server is"),
+        "{text}"
+    );
     client.shutdown();
 }
 
@@ -998,12 +1004,23 @@ fn a_changed_configuration_makes_the_description_old_and_a_failure_keeps_it() {
         &json!({"docs": fixture.stdio("docs", &["--tools", "5", "--crash"])}),
         &[],
     );
-    // Another configuration: it starts afresh.
+    // Another configuration: it starts afresh. Probed and never answered is not never probed
+    // (UnifyTerm 2026-12-09: the details said both "Probed …" and "Never probed").
     assert_eq!(probe(&mut client, "docs"), "failed");
+    let (fields, text) = details(&mut client, "docs");
+    assert!(fields.contains_key("Probed"), "{fields:?}");
+    assert!(
+        text.starts_with("No probe has brought back what the server is"),
+        "another configuration: {text}"
+    );
+    assert!(!text.contains("Never probed"), "{text}");
+    // Its configuration changes again: still probed before, still never answered.
+    fixture.claude(&json!({"docs": fixture.stdio("docs", &["--crash"])}), &[]);
+    assert_eq!(states(&mut client)["docs"], "changed since probed");
     let (_, text) = details(&mut client, "docs");
     assert!(
-        text.starts_with("Never probed."),
-        "another configuration: {text}"
+        text.starts_with("No probe has brought back what the server is"),
+        "changed again: {text}"
     );
     client.shutdown();
 }

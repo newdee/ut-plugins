@@ -1897,7 +1897,7 @@ fn h_goes_up_a_folder_on_unifyterm_0_36_and_is_not_offered_before() {
     // UnifyTerm 0.36's own check: h is the plugin's on the list. Only on the row of views is it
     // UnifyTerm's (the view before), as it should be; `on: view` keeps h going up from an empty
     // folder, which has no row for `on: item`.
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

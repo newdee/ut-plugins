@@ -220,7 +220,7 @@ fn unifyterm_0_23_draws_the_machine_and_the_process_at_the_cursor_below_the_tabl
     let busy = Spin::start("busy", "ut-procs-test-below");
     let other = Spin::start("sleep", "ut-procs-test-below-other");
     let mut client = start_as(StartedFor::Window, "0.23.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -306,7 +306,7 @@ fn unifyterm_0_16_charts_the_machine_and_a_process_beside_it() {
     let busy = Spin::start("busy", "ut-procs-test-chart");
     let mut client = start_as(StartedFor::Window, "0.16.0");
     let manifest = client.manifest.clone();
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -563,7 +563,7 @@ fn the_processes_are_a_table_the_busiest_first() {
     let mut client = start(StartedFor::Window);
     let manifest = client.manifest.clone();
     let view = &manifest.views[0];
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -1070,7 +1070,7 @@ fn the_connections_and_the_listening_name_their_processes_and_end_them() {
     let (accepted, spin_end) = connection_from(&ours, &mut spin);
     let spin_end = spin_end.port();
     let mut client = start_as(StartedFor::Window, "0.23.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -1446,7 +1446,7 @@ fn unifyterm_0_25_draws_the_processes_as_a_tree_under_the_machines_numbers() {
     use unifyterm_plugin::manifest::{Component, Follows, Tree};
     let spin = Spin::start("idle", "ut-procs-test-tree");
     let mut client = start_as(StartedFor::Window, "0.25.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -1581,7 +1581,7 @@ fn chart_rules(client: &Client) -> Vec<(String, Option<String>, Option<f64>)> {
 #[test]
 fn unifyterm_0_26_colors_the_cpu_and_memory_by_rules() {
     let mut client = start_as(StartedFor::Window, "0.26.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

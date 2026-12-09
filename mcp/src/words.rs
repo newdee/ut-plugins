@@ -66,6 +66,8 @@ pub struct Words {
     pub not_kept: &'static str,
     // Details' text.
     pub never_described: &'static str,
+    /// Probed (this configuration or one before), but no probe brought a description back.
+    pub never_answered: &'static str,
     /// `{at}`: when.
     pub old_description: &'static str,
     pub instructions: &'static str,
@@ -195,6 +197,7 @@ static ENGLISH: Words = Words {
     secret_gone: "UnifyTerm no longer has this server's address: remove it and add it again",
     not_kept: "The probe could not be kept",
     never_described: "Never probed. Press p to ask the server what it is and what tools it has.",
+    never_answered: "No probe has brought back what the server is and what tools it has yet. Press p to probe again.",
     old_description: "From the probe of {at} (the last probe did not answer, or the configuration changed since).",
     instructions: "Instructions (the server's own words):",
     no_instructions: "The server gives none.",
@@ -308,6 +311,7 @@ static CHINESE: Words = Words {
     secret_gone: "UnifyTerm 里已经没有这个服务的地址：请删掉再重新添加",
     not_kept: "探测结果没能保存",
     never_described: "还没探测过。按 p 询问这个服务是做什么的、有哪些工具。",
+    never_answered: "还没有一次探测拿回这个服务是做什么的、有哪些工具。按 p 再探测。",
     old_description: "来自 {at} 的探测（最近一次探测没有回答，或者之后配置改过）。",
     instructions: "使用说明（服务自己写的）：",
     no_instructions: "服务没有提供。",

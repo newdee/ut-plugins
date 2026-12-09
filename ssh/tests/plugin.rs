@@ -306,6 +306,11 @@ fn three_files(fixture: &Fixture, up: u16, silent: u16, refused: u16) {
 fn the_manifest_offers_three_views_and_two_tools_that_only_read() {
     let fixture = Fixture::new();
     let client = fixture.window();
+    assert_eq!(
+        ut_testkit::taken_in(&client.manifest),
+        Vec::<String>::new(),
+        "no action's key is taken first"
+    );
     let manifest = serde_json::to_value(&client.manifest).expect("JSON");
     let views: Vec<&str> = manifest["views"]
         .as_array()
@@ -338,8 +343,8 @@ fn the_manifest_offers_three_views_and_two_tools_that_only_read() {
         .collect();
     assert_eq!(keys["connect"], "c");
     assert_eq!(keys["probe"], "p");
-    assert_eq!(keys["quick"], "o");
-    assert_eq!(keys["start"], "s");
+    assert_eq!(keys["quick"], "C");
+    assert_eq!(keys["start"], "u");
     // Before 0.25 the table is flat: no numbers and no tree.
     let old = fixture.start(&fixture.settings(), StartedFor::Window, "0.24.0", "en");
     let manifest = serde_json::to_value(&old.manifest).expect("JSON");

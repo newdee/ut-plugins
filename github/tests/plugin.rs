@@ -324,7 +324,7 @@ fn the_notifications_and_the_pull_requests_are_two_views_with_their_actions() {
     let fixture = Fixture::new(&world());
     let mut client = fixture.start();
     let manifest = client.manifest.clone();
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -1370,7 +1370,7 @@ fn unifyterm_0_26_opens_a_pull_request_s_actions_as_a_timeline() {
     let fixture = Fixture::new(&actions_world());
     let mut client = fixture.start_at(&json!({}), StartedFor::Window, None, "0.26.0");
     let manifest = client.manifest.clone();
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

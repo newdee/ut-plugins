@@ -493,7 +493,7 @@ fn unifyterm_0_23_draws_the_container_at_the_cursor_below_the_table() {
     use unifyterm_plugin::manifest::{Component, Follows, Tree};
     let fixture = Fixture::new(&world());
     let mut client = fixture.start_as(StartedFor::Window, "0.23.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -628,7 +628,7 @@ fn unifyterm_0_25_puts_the_containers_under_their_projects_under_their_numbers()
     const SHOP: &str = "compose:shop";
     let fixture = Fixture::new(&world());
     let mut client = fixture.start_as(StartedFor::Window, "0.25.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -909,7 +909,7 @@ fn unifyterm_0_16_charts_each_container_s_cpu_and_memory_with_its_changes_marked
     let fixture = Fixture::new(&first);
     let mut client = fixture.start_as(StartedFor::Window, "0.16.0");
     let manifest = client.manifest.clone();
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -1892,7 +1892,7 @@ fn chart_rules(client: &Client) -> Vec<(String, Option<String>, Option<f64>)> {
 fn unifyterm_0_26_colors_the_cpu_by_rules_with_a_last_minute_and_the_logs_volume() {
     let fixture = Fixture::new(&world());
     let mut client = fixture.start_as(StartedFor::Window, "0.26.0");
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -2184,7 +2184,7 @@ fn unifyterm_0_26_draws_each_container_s_last_hour_as_a_timeline() {
             ("timeline_logs", Some("v"))
         ]
     );
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

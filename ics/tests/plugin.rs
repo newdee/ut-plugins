@@ -304,7 +304,7 @@ fn a_week_holds_the_repeats_the_answers_and_the_whole_days() {
         manifest.views.len() == 1 && manifest.views[0].components.is_empty(),
         "before 0.21: no components, no calendars view"
     );
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -418,7 +418,7 @@ fn a_calendar_added_keeps_its_link_sealed_and_can_be_removed() {
         .map(|a| a.id.clone())
         .collect();
     assert_eq!(actions, ["refresh", "add", "remove"]);
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -1054,7 +1054,7 @@ fn unifyterm_0_21_lists_adds_recolors_and_removes_calendars_in_their_own_view() 
         left_out.is_empty(),
         "UnifyTerm leaves nothing out: {left_out:?}"
     );
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();

@@ -349,7 +349,7 @@ fn the_feeds_articles_are_listed_newest_first_and_unread() {
     let fixture = Fixture::new();
     let mut client = fixture.start();
     let filters = client.manifest.views[0].filters.clone();
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
@@ -909,7 +909,7 @@ fn action_ids(client: &Client) -> Vec<String> {
 }
 
 fn no_key_taken(client: &Client) {
-    let clashes: Vec<String> = unifyterm_plugin::keys::taken_in(&client.manifest)
+    let clashes: Vec<String> = ut_testkit::taken_in(&client.manifest)
         .iter()
         .map(ToString::to_string)
         .collect();
