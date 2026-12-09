@@ -301,25 +301,25 @@
       "name": "procs",
       "title": "Processes",
       "description": "The machine's processes as a table, the busiest first (UnifyTerm 0.15), the CPU, memory, network and disks as charts (0.16), the connections and listening ports with their processes, (0.25) the processes as a tree under the machine's numbers, and (0.26) CPU and memory colored by their value with each process's last minute of CPU",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/procs",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.7.1/unifyterm-procs-0.7.1-x86_64-unknown-linux-musl",
-          "sha256": "c2f7c717aa7ffb6f5de05e508cfd61b0f0a866afb378de5439c0581c075ae042"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-x86_64-unknown-linux-musl",
+          "sha256": "d0b107c997a1f990da39fdc00b0f565d407fcb96b51859ce60823e7a0e368b6f"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.7.1/unifyterm-procs-0.7.1-aarch64-apple-darwin",
-          "sha256": "8b0a88e67038de7fd3751da4c2ee71c2673fe928d305fb05c05572c0281318e0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-aarch64-apple-darwin",
+          "sha256": "14e8ca015512b91fe3c0b33d90469286bfea7c48565ff967ffac5754192c5b1e"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.7.1/unifyterm-procs-0.7.1-x86_64-apple-darwin",
-          "sha256": "6e6bed0d42c48545d10e96d0a571ec34edf097da45a5a8ee6ac5ea9645d21bea"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-x86_64-apple-darwin",
+          "sha256": "4bd607a3c17304615404795ccd12d649717d7b4b87a94207ca9648a7bc53a0b0"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.7.1/unifyterm-procs-0.7.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "231ff3c293763214652f7e66c9b5be6d75c9c8327906ab856c859c2ab5d3229f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "a2c6685f8219a39075702a4c7b8a7cea36cd1aa413a58d72a03f5b70cee0a83e"
         }
       },
       "translations": {
