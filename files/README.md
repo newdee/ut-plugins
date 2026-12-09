@@ -13,7 +13,7 @@ folder the edit was not checked against.
 
 ## Needs
 
-- UnifyTerm 0.30.0 or later. With 0.32, the number of rows beside each filter; with 0.35, `x` opens files through UnifyTerm (below); with 0.36, `h` goes up a folder and the icons follow the font (below).
+- UnifyTerm 0.30.0 or later. With 0.32, the number of rows beside each filter; with 0.35, `x` opens files through UnifyTerm (below); with 0.36, `h` goes up a folder and the icons follow the font (below); with 0.38, each icon in its own color, and pictures, PDFs, Markdown and JSON shown in the details.
 - `git` on PATH for the git column (optional).
 - macOS: the trash goes through Finder, so Finder's Put Back works; the first time, macOS may
   ask whether UnifyTerm may control Finder (System Settings › Privacy & Security › Automation).
@@ -50,9 +50,9 @@ locale = "zh-CN"           # over UnifyTerm's language
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| Files | The folder: folders first, then files, by name (case left out). Columns: name (an icon, the name, `/` after a folder), size, changed, git (`M` changed, `A` added, `?` untracked, `!` ignored). Hidden entries (a leading dot; Windows' hidden or system attribute) and ignored ones are faint. At most 5,000 rows. |
+| Files | The folder: folders first, then files, by name (case left out). Columns: name (an icon, the name, `/` after a folder; with UnifyTerm 0.38 a Nerd Font icon has the color of its kind: folders blue, Rust red, pictures magenta, scripts green), size, changed, git (`M` changed, `A` added, `?` untracked, `!` ignored). Hidden entries (a leading dot; Windows' hidden or system attribute) and ignored ones are faint. At most 5,000 rows. |
 | Filters | *Here*: the folder. *Recent*: the files under it, newest first. *Large*: the files under it, largest first. Under it: at most 200 shown, 20,000 files looked at, 5 s; `.git`, `node_modules`, `target` and hidden folders are skipped; the status line says when the walk stopped early. |
-| Details | Kind, size, changed, permissions, where a link points, git state; then a file's text with line numbers (the first 256 KiB, at most 2,000 lines), a binary file's first 512 bytes in hex, or a folder's entries. |
+| Details | Kind, size, changed, permissions, where a link points, git state; then a file's text with line numbers (the first 256 KiB, at most 2,000 lines), a binary file's first 512 bytes in hex, or a folder's entries. With UnifyTerm 0.38: a picture (PNG, JPEG, GIF, WebP, BMP) or a PDF's first page is shown itself, and Markdown and JSON are drawn as such (whole, within the same bounds). |
 | Numbers (UnifyTerm 0.25) | Entries, size of the files here, changes waiting, paths given to agents. |
 | `l` / `h` or `-` | Into a folder / up a folder, the cursor on the folder you left. `h` with UnifyTerm 0.36 or later (before, `h` is UnifyTerm's), also from an empty folder; on the row of views `h` stays UnifyTerm's view before, which `?` notes. |
 | `.` | Show or hide hidden entries. |

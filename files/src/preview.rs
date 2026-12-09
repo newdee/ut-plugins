@@ -24,12 +24,66 @@ pub enum Shown {
     Binary { hex: String },
 }
 
+/// What UnifyTerm 0.38 shows of a file itself, by its extension (case aside).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rich {
+    /// A picture or a PDF: its path is given, and UnifyTerm draws it.
+    File,
+    /// Its text, drawn as Markdown.
+    Markdown,
+    /// Its text, laid out and colored as JSON.
+    Json,
+}
+
+impl Rich {
+    pub fn of(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "pdf" => Some(Self::File),
+            "md" | "markdown" => Some(Self::Markdown),
+            "json" => Some(Self::Json),
+            _ => None,
+        }
+    }
+
+    /// The details' `format`; none for a file shown by its path.
+    pub fn format(self) -> Option<&'static str> {
+        match self {
+            Self::File => None,
+            Self::Markdown => Some("markdown"),
+            Self::Json => Some("json"),
+        }
+    }
+}
+
 pub fn of_file(path: &Path) -> std::io::Result<Shown> {
+    Ok(of_bytes(&read_most(path)?))
+}
+
+fn read_most(path: &Path) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(TEXT_MOST + 1)
         .read_to_end(&mut bytes)?;
-    Ok(of_bytes(&bytes))
+    Ok(bytes)
+}
+
+/// A file's whole text as it is written, with no line numbers, for UnifyTerm to draw: none when
+/// it is binary, unreadable, or longer than what is read (a cut Markdown or JSON file is not
+/// drawn as one). Each line is made safe as [`safe`] makes it.
+pub fn whole_text(path: &Path) -> Option<String> {
+    whole_of_bytes(&read_most(path).ok()?)
+}
+
+fn whole_of_bytes(bytes: &[u8]) -> Option<String> {
+    if bytes.len() as u64 > TEXT_MOST || bytes[..bytes.len().min(SNIFF)].contains(&0) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(bytes);
+    let lines: Vec<String> = text.split('\n').map(safe).collect();
+    // A file ending with a break has no empty line after it, as in [`of_bytes`].
+    let count = lines.len() - usize::from(lines.last().is_some_and(String::is_empty));
+    (count <= LINES_MOST).then(|| lines.join("\n"))
 }
 
 /// The bytes read of a file (at most [`TEXT_MOST`] and one more, to know it was cut).
@@ -127,6 +181,41 @@ mod tests {
         assert_eq!(text, "  1  one\n  2      two\u{241b}[31m red\n  3  three\n");
         assert!(!text.contains('\u{1b}'), "no escape reaches the terminal");
         assert_eq!(safe("a\u{202e}b\u{7f}"), "a\u{fffd}b\u{2421}");
+    }
+
+    #[test]
+    fn rich_kinds_are_by_extension_and_whole_text_is_never_cut() {
+        let of = |name: &str| Rich::of(Path::new(name));
+        assert_eq!(of("a.PNG"), Some(Rich::File));
+        assert_eq!(of("doc.pdf"), Some(Rich::File));
+        assert_eq!(of("README.md"), Some(Rich::Markdown));
+        assert_eq!(of("package.json"), Some(Rich::Json));
+        for plain in ["notes.txt", "Makefile", "x.svg", "a.jsonc", ".md"] {
+            assert_eq!(of(plain), None, "{plain}");
+        }
+        assert_eq!(Rich::File.format(), None);
+        assert_eq!(Rich::Markdown.format(), Some("markdown"));
+        assert_eq!(Rich::Json.format(), Some("json"));
+
+        assert_eq!(
+            whole_of_bytes(b"# One\r\n\n\tx\x1b[0m\n").as_deref(),
+            Some("# One\n\n    x\u{241b}[0m\n"),
+            "no numbers; controls shown, never sent"
+        );
+        assert_eq!(whole_of_bytes(b"").as_deref(), Some(""));
+        assert_eq!(whole_of_bytes(b"{\x00}"), None, "binary");
+        let most = "x\n".repeat(LINES_MOST);
+        assert!(
+            whole_of_bytes(most.as_bytes()).is_some(),
+            "as many lines as shown"
+        );
+        assert_eq!(
+            whole_of_bytes(format!("{most}x").as_bytes()),
+            None,
+            "one more"
+        );
+        let big = vec![b'a'; usize::try_from(TEXT_MOST).expect("small") + 1];
+        assert_eq!(whole_of_bytes(&big), None, "more than is read");
     }
 
     #[test]

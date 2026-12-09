@@ -244,6 +244,51 @@ pub fn icon(entry: &Entry, icons: Icons) -> &'static str {
     }
 }
 
+/// The color of a Nerd Font icon, drawn apart from the name's words (UnifyTerm 0.38): by the kind
+/// it marks, so a folder of many kinds is read at a glance. An emoji has colors of its own: none.
+const NERD_COLORS: &[(&str, &str)] = &[
+    ("\u{f07b}", "blue"),    // folder
+    ("\u{f015}", "blue"),    // home
+    ("\u{f0c1}", "cyan"),    // link
+    ("\u{f127}", "red"),     // broken link
+    ("\u{f0a0}", "cyan"),    // drive, disk image
+    ("\u{e73e}", "blue"),    // readme, markdown
+    ("\u{f0219}", "yellow"), // license
+    ("\u{f308}", "blue"),    // docker
+    ("\u{e702}", "red"),     // git
+    ("\u{e615}", "cyan"),    // settings
+    ("\u{e73c}", "yellow"),  // python
+    ("\u{e628}", "blue"),    // typescript
+    ("\u{e74e}", "yellow"),  // javascript
+    ("\u{e7a8}", "red"),     // rust
+    ("\u{e627}", "cyan"),    // go
+    ("\u{e61e}", "blue"),    // c
+    ("\u{e61d}", "blue"),    // c++
+    ("\u{f489}", "green"),   // shell
+    ("\u{e60b}", "yellow"),  // json
+    ("\u{e736}", "red"),     // html, xml
+    ("\u{e749}", "magenta"), // css
+    ("\u{f1c5}", "magenta"), // picture
+    ("\u{f1c6}", "red"),     // archive
+    ("\u{f1c3}", "green"),   // table
+    ("\u{f1c0}", "magenta"), // database
+    ("\u{f1c1}", "red"),     // pdf
+    ("\u{eae8}", "green"),   // program
+    ("\u{e738}", "red"),     // java
+    ("\u{f1c9}", "blue"),    // other code
+    ("\u{f1c7}", "cyan"),    // audio
+    ("\u{f1c8}", "magenta"), // video
+];
+
+/// An icon's own color; none (the words' color) for an emoji and the plain kinds (text, a lock,
+/// a file of no known kind).
+fn icon_color(icon: &str) -> Option<&'static str> {
+    NERD_COLORS
+        .iter()
+        .find(|(glyph, _)| *glyph == icon)
+        .map(|(_, color)| *color)
+}
+
 /// Nerd Font icons by whole name (case aside).
 const NERD_BY_NAME: &[(&[&str], &str)] = &[
     (&["readme"], "\u{e73e}"),
@@ -907,9 +952,7 @@ impl Plugin {
                 entries
                     .iter()
                     .filter(|entry| matches(&entry.name))
-                    .map(|entry| {
-                        Self::entry_row(entry, git::of(&states, &entry.name), None, self.icons)
-                    })
+                    .map(|entry| self.entry_row(entry, git::of(&states, &entry.name), None))
                     .collect()
             }
             by => {
@@ -920,7 +963,7 @@ impl Plugin {
                     .iter()
                     .filter_map(|entry| {
                         let rel = rel_of(entry)?;
-                        matches(&rel).then(|| Self::entry_row(entry, None, Some(&rel), self.icons))
+                        matches(&rel).then(|| self.entry_row(entry, None, Some(&rel)))
                     })
                     .collect()
             }
@@ -976,15 +1019,27 @@ impl Plugin {
         copy
     }
 
-    fn entry_row(
-        entry: &Entry,
-        state: Option<git::State>,
-        rel: Option<&str>,
-        icons: Icons,
-    ) -> Value {
+    /// A name with its icon. UnifyTerm 0.38 and later: a text cell whose icon is drawn in a color
+    /// of its own, and sorting and the search read the name alone. Before: one string (an older
+    /// UnifyTerm draws an object cell as nothing).
+    fn named(&self, icon: &'static str, name: &str) -> Value {
+        if !self.hello.host_at_least(0, 38) {
+            return json!(format!("{icon} {name}"));
+        }
+        let mut cell = json!({"text": name, "icon": icon});
+        if let Some(color) = icon_color(icon) {
+            cell["iconColor"] = json!(color);
+        }
+        cell
+    }
+
+    fn entry_row(&self, entry: &Entry, state: Option<git::State>, rel: Option<&str>) -> Value {
         let name = preview::safe(rel.unwrap_or(&entry.name));
         let mut cells = json!({
-            "name": format!("{} {name}{}", icon(entry, icons), if entry.folder() { "/" } else { "" }),
+            "name": self.named(
+                icon(entry, self.icons),
+                &format!("{name}{}", if entry.folder() { "/" } else { "" }),
+            ),
             "changed": entry.changed,
         });
         if entry.kind == Kind::File {
@@ -1021,7 +1076,7 @@ impl Plugin {
                     places::From::Drive => icons.pick("💽", "\u{f0a0}"),
                 };
                 let mut cells = json!({
-                    "name": format!("{icon} {}", preview::safe(&place.name)),
+                    "name": self.named(icon, &preview::safe(&place.name)),
                     "path": shown_safe(&place.path, &self.home),
                 });
                 if let Some((free, whole)) = place.space
@@ -1055,7 +1110,7 @@ impl Plugin {
                     .map_or(self.icons.pick("📄", "\u{f15b}"), |entry| {
                         icon(entry, self.icons)
                     });
-                let mut cells = json!({"file": format!("{shown_icon} {}", preview::safe(&rel))});
+                let mut cells = json!({"file": self.named(shown_icon, &preview::safe(&rel))});
                 let id = match &hit.line {
                     Some((line, text)) => {
                         cells["line"] = json!(line);
@@ -1161,6 +1216,7 @@ impl Plugin {
         if let Some(asked) = self.sync_question() {
             let _ = write!(text, "{asked}\n{}\n\n", words.sync_hint);
         }
+        let (mut format, mut file) = (None, None);
         match entry.kind {
             Kind::Folder => {
                 let (inside, all) = listing::read(path, self.hidden()).unwrap_or_default();
@@ -1179,27 +1235,57 @@ impl Plugin {
                 }
             }
             Kind::Broken => {}
-            Kind::File => match preview::of_file(path) {
-                Ok(preview::Shown::Text {
-                    text: shown_text,
-                    cut,
-                }) => {
-                    text.push_str(&shown_text);
-                    if cut {
-                        let _ = write!(text, "\n{}", words.preview_cut);
+            Kind::File => {
+                // UnifyTerm 0.38 shows a picture or a PDF itself and draws Markdown and JSON;
+                // not while a sync question is said, which the picture would hide.
+                let rich = text.is_empty().then(|| preview::Rich::of(path)).flatten();
+                // The whole text in place of the numbered one: only for a host that draws it.
+                let whole = rich
+                    .and_then(preview::Rich::format)
+                    .filter(|_| self.hello.host_at_least(0, 38))
+                    .and_then(|_| preview::whole_text(path));
+                if let Some(whole) = whole {
+                    format = rich.and_then(preview::Rich::format);
+                    text = whole;
+                } else {
+                    // An older host does not read `file`, and shows the text under it as before.
+                    if rich == Some(preview::Rich::File) && path.is_absolute() {
+                        file = Some(path.display().to_string());
                     }
+                    self.numbered(path, &mut text);
                 }
-                Ok(preview::Shown::Binary { hex }) => {
-                    let _ = write!(text, "{}\n{hex}", words.binary);
-                }
-                Err(error) => {
-                    let _ = write!(text, "{}: {error}", words.unreadable);
-                }
-            },
+            }
         }
-        Ok(
-            json!({"title": format!("{} {}", icon(&entry, self.icons), preview::safe(&name)), "fields": fields, "text": text}),
-        )
+        let mut details = json!({"title": format!("{} {}", icon(&entry, self.icons), preview::safe(&name)), "fields": fields, "text": text});
+        if let Some(format) = format {
+            details["format"] = json!(format);
+        }
+        if let Some(file) = file {
+            details["file"] = json!(file);
+        }
+        Ok(details)
+    }
+
+    /// A file's text with line numbers, or its first bytes in hex, put after `text`.
+    fn numbered(&self, path: &Path, text: &mut String) {
+        let words = self.words;
+        match preview::of_file(path) {
+            Ok(preview::Shown::Text {
+                text: shown_text,
+                cut,
+            }) => {
+                text.push_str(&shown_text);
+                if cut {
+                    let _ = write!(text, "\n{}", words.preview_cut);
+                }
+            }
+            Ok(preview::Shown::Binary { hex }) => {
+                let _ = write!(text, "{}\n{hex}", words.binary);
+            }
+            Err(error) => {
+                let _ = write!(text, "{}: {error}", words.unreadable);
+            }
+        }
     }
 
     fn place_details(&self, place: &Place) -> Value {
@@ -2075,6 +2161,24 @@ mod tests {
             let chars: Vec<char> = icon.chars().collect();
             assert!(chars.len() == 1 && private(chars[0]), "{icon:?}");
         }
+        // Each color is one UnifyTerm knows, of an icon this plugin shows; an emoji has none.
+        let shown: std::collections::BTreeSet<&str> = NERD_BY_NAME
+            .iter()
+            .chain(NERD_BY_EXT)
+            .map(|(_, icon)| *icon)
+            .chain(["\u{f0c1}", "\u{f07b}", "\u{f127}", "\u{f015}", "\u{f0a0}"])
+            .collect();
+        let usual = ["red", "green", "yellow", "blue", "magenta", "cyan"];
+        let mut colored = std::collections::BTreeSet::new();
+        for (icon, color) in NERD_COLORS {
+            assert!(shown.contains(icon), "{icon:?} is shown");
+            assert!(usual.contains(color), "{color}");
+            assert!(colored.insert(*icon), "{icon:?} twice");
+        }
+        assert_eq!(icon_color("\u{f07b}"), Some("blue"));
+        assert_eq!(icon_color("\u{e7a8}"), Some("red"));
+        assert_eq!(icon_color("\u{f15b}"), None, "a file of no known kind");
+        assert_eq!(icon_color("📁"), None);
         // An extension in two kinds would make the second never used.
         let mut seen = std::collections::BTreeSet::new();
         for (exts, _) in NERD_BY_EXT {

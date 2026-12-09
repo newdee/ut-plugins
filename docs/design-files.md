@@ -55,6 +55,12 @@ characters shown as their symbols, never run.
   - Columns: name (an icon, the name, `/` after a folder; grows), size (bytes; empty for a
     folder), changed (time), git (a tag: `M` changed, `A` new, `?` not tracked, `!` ignored;
     empty outside a repository).
+  - The name cell (also *Places*' name and *Found*'s file): UnifyTerm 0.38 and later get a text
+    cell `{"text", "icon", "iconColor"}`, so the icon has a color of its own and sorting and the
+    search read the name alone. A Nerd Font icon is colored by the kind it marks (folders blue,
+    Rust red, pictures magenta, shell scripts green; text and unknown kinds: the words' color);
+    an emoji has its own colors, so none is sent. Before 0.38 the cell is one string, icon and
+    name, since an older UnifyTerm draws an object cell as nothing.
   - Rows: folders first, then files, each by name (case left out). Hidden entries only with
     `.`. At most 5,000 rows; more are counted in the status line.
   - Filters: *Here* (the folder), *Recent* (files under it, newest first), *Large* (files under
@@ -70,6 +76,15 @@ characters shown as their symbols, never run.
       2,000 lines; text not UTF-8 is shown with the replacement character; tabs as 4 spaces;
       control characters as their symbols (U+2400 block);
     - another file: its first 512 bytes in hex.
+    - UnifyTerm 0.38 shows some files itself (`row/get`'s `format` and `file`):
+      - a picture (`png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`) or a PDF (its first page): its full
+        path in `file`, and the text above stays in `text`, shown when the file cannot be (and by
+        an older UnifyTerm, which does not read `file`);
+      - Markdown (`md`, `markdown`) and JSON (`json`), to a host at least 0.38 only: the whole
+        text with no line numbers (made safe as above) and `format` `markdown` or `json`. A file
+        cut by the bounds above, binary or unreadable keeps the numbered text, with no format.
+      - Not while a sync question is shown in the details: the picture would hide it, and the
+        question would break the JSON.
   - Keys (each an action; UnifyTerm's own `j k g G s S / f F [ ] q ?`, `Space`, `Esc` stay):
     - `l` into a folder (the cursor on its first entry); on a file, refused, saying `x` or `e`.
     - `-` up a folder, the cursor on the folder left.

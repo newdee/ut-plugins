@@ -1986,3 +1986,110 @@ fn icons_follow_unifyterm_s_font_unless_the_settings_say_which() {
         );
     }
 }
+
+#[test]
+fn unifyterm_0_38_draws_icons_in_their_colors_and_shows_pictures_markdown_and_json() {
+    use unifyterm_plugin::types::{Color, TextCell};
+    let fixture = Fixture::new();
+    std::fs::write(fixture.path("data.json"), "{\"b\": 1,\n\t\"a\": [2]}\n").expect("made");
+    std::fs::write(fixture.path("pic.PNG"), b"\x89PNG\r\n\x1a\n\x00made-up").expect("made");
+    std::fs::write(fixture.path("paper.pdf"), b"%PDF-1.7 made-up").expect("made");
+    let big = format!("[{}0]", "1,".repeat(140_000));
+    std::fs::write(fixture.path("big.json"), &big).expect("made");
+    let start = |version: &str| {
+        let mut params = fixture.params(&fixture.settings(), StartedFor::Window);
+        params.host.version = version.into();
+        params.host.nerd_font = Some(true);
+        Client::start(&[plugin()], &params, Host::new("files", None))
+            .expect("started")
+            .0
+    };
+    let details = |client: &mut Client, rel: &str| {
+        client
+            .call::<GetRow>(&RowGetParams {
+                view: "files".into(),
+                id: fixture.id(rel),
+            })
+            .expect("details")
+    };
+    let mut client = start("0.38.0");
+    let listed = rows(&mut client, "files", None);
+    let cells: Vec<TextCell> = listed
+        .iter()
+        .map(|row| serde_json::from_value(row.cells["name"].clone()).expect("a text cell"))
+        .collect();
+    let named = |text: &str| {
+        cells
+            .iter()
+            .find(|cell| cell.text == text)
+            .unwrap_or_else(|| panic!("{text} in {cells:?}"))
+    };
+    // The name alone is the text: sorting and the search read no icon.
+    let docs = named("docs/");
+    assert_eq!(
+        (docs.icon.as_deref(), docs.icon_color),
+        (Some("\u{f07b}"), Some(Color::Blue))
+    );
+    let pdf = named("paper.pdf");
+    assert_eq!(
+        (pdf.icon.as_deref(), pdf.icon_color),
+        (Some("\u{f1c1}"), Some(Color::Red))
+    );
+    let notes = named("notes.txt");
+    assert_eq!(
+        (notes.icon.as_deref(), notes.icon_color),
+        (Some("\u{f15c}"), None),
+        "plain text: the words' color"
+    );
+    let place: TextCell =
+        serde_json::from_value(rows(&mut client, "places", None)[0].cells["name"].clone())
+            .expect("a text cell");
+    assert_eq!(place.icon.as_deref(), Some("\u{f015}"));
+
+    // Markdown and JSON: their whole text, to be drawn; no line numbers.
+    let guide = details(&mut client, "docs/guide.md");
+    assert_eq!(guide.format.as_deref(), Some("markdown"));
+    assert_eq!(guide.text, "# Guide\n\nThe port is 8080.\n");
+    assert_eq!(guide.file, None);
+    let data = details(&mut client, "data.json");
+    assert_eq!(data.format.as_deref(), Some("json"));
+    assert_eq!(data.text, "{\"b\": 1,\n    \"a\": [2]}\n", "tabs as spaces");
+    // Cut by what is read: numbered, as before, and said.
+    let cut = details(&mut client, "big.json");
+    assert_eq!(cut.format, None);
+    assert!(cut.text.starts_with("  1  [1,1,"), "{}", &cut.text[..20]);
+    // A picture and a PDF: UnifyTerm reads them by their full path; the text stays under it.
+    for (rel, fallback) in [
+        ("pic.PNG", "00000000  89 50 4e 47"),
+        ("paper.pdf", "  1  %PDF-1.7"),
+    ] {
+        let shown = details(&mut client, rel);
+        assert_eq!(shown.file, Some(fixture.id(rel)), "{rel}");
+        assert_eq!(shown.format, None);
+        assert!(shown.text.contains(fallback), "{rel}: {}", shown.text);
+    }
+    let plain = details(&mut client, "notes.txt");
+    assert_eq!((plain.format, plain.file), (None, None));
+    assert!(plain.text.starts_with("  1  one\n"), "{}", plain.text);
+    // A sync question waiting: said in the text, which a picture would hide and JSON would break.
+    let edited = edit_text(&mut client).replace(" notes.txt\n", " renamed.txt\n");
+    run(&mut client, "edit", None, Some(&[("text", &edited)])).expect("the form is taken");
+    for rel in ["pic.PNG", "data.json"] {
+        let shown = details(&mut client, rel);
+        assert_eq!((&shown.format, &shown.file), (&None, &None), "{rel}");
+        assert!(shown.text.contains("= does them"), "{rel}: {}", shown.text);
+    }
+    drop(client);
+
+    // Before 0.38: one string per name, numbered text; `file` is sent, and not read there.
+    let mut client = start("0.37.0");
+    let older = names_of(&rows(&mut client, "files", None));
+    assert!(older.contains(&"\u{f07b} docs/".to_owned()), "{older:?}");
+    let guide = details(&mut client, "docs/guide.md");
+    assert_eq!(guide.format, None);
+    assert!(guide.text.starts_with("  1  # Guide\n"), "{}", guide.text);
+    assert_eq!(
+        details(&mut client, "pic.PNG").file,
+        Some(fixture.id("pic.PNG"))
+    );
+}
