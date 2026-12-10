@@ -460,6 +460,38 @@
       }
     },
     {
+      "name": "telegram",
+      "title": "Telegram",
+      "description": "Your Telegram chats with your own account: the unread ones, people, groups, channels and archived ones; read a chat's messages with replies and media lines, preview a photo or file, and reply or answer a message yourself; sign in once with a code, the session kept by UnifyTerm; agents read and leave drafts you send or not, once you say yes",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/telegram",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "8921f22474e6fac3444dde2c709572c6b7f393a4fb6cfbb4499e2810b229b717"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-aarch64-apple-darwin",
+          "sha256": "b7736a3f90b2673feb8ae00e2075c7b658f082fe3d2ea715b4d8153950c7d2af"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-x86_64-apple-darwin",
+          "sha256": "0cbc656944078432431529b964f1914e27762835e01684b9a90184e3c2a9bf2d"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "4a81d122e844bbc4d6149de7c1334b2c277dfaef22f5477bdccce1b7d27356e3"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "Telegram",
+          "description": "用你自己的账号看 Telegram：未读、私聊、群组、频道和已归档；读会话里的消息，带引用和媒体说明，可以预览图片和文件，自己回复或回复某条消息；用验证码登录一次，会话由 UnifyTerm 保管；agent 经你同意后能读和写草稿，发不发由你决定"
+        }
+      }
+    },
+    {
       "name": "temporal",
       "title": "Temporal",
       "description": "Temporal workflows in UnifyTerm: running, failed and timed out ones with counts, why one is stuck (its pending activity and last failure), its history as a timeline, task queues with no worker, signal, cancel and terminate (each asked), read tools for agents, through the temporal command",
