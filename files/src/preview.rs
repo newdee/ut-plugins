@@ -29,6 +29,9 @@ pub enum Shown {
 pub enum Rich {
     /// A picture or a PDF: its path is given, and UnifyTerm draws it.
     File,
+    /// A video (the names `ut view` plays): its path is given, and UnifyTerm 0.40 draws its
+    /// first frame; an older one would try to read it as a picture, so it is not given there.
+    Video,
     /// Its text, drawn as Markdown.
     Markdown,
     /// Its text, laid out and colored as JSON.
@@ -40,6 +43,9 @@ impl Rich {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "pdf" => Some(Self::File),
+            "mp4" | "m4v" | "mkv" | "webm" | "mov" | "avi" | "wmv" | "flv" | "mpg" => {
+                Some(Self::Video)
+            }
             "md" | "markdown" => Some(Self::Markdown),
             "json" => Some(Self::Json),
             _ => None,
@@ -49,7 +55,7 @@ impl Rich {
     /// The details' `format`; none for a file shown by its path.
     pub fn format(self) -> Option<&'static str> {
         match self {
-            Self::File => None,
+            Self::File | Self::Video => None,
             Self::Markdown => Some("markdown"),
             Self::Json => Some("json"),
         }
@@ -188,6 +194,9 @@ mod tests {
         let of = |name: &str| Rich::of(Path::new(name));
         assert_eq!(of("a.PNG"), Some(Rich::File));
         assert_eq!(of("doc.pdf"), Some(Rich::File));
+        assert_eq!(of("clip.MP4"), Some(Rich::Video));
+        assert_eq!(of("talk.webm"), Some(Rich::Video));
+        assert_eq!(Rich::Video.format(), None);
         assert_eq!(of("README.md"), Some(Rich::Markdown));
         assert_eq!(of("package.json"), Some(Rich::Json));
         for plain in ["notes.txt", "Makefile", "x.svg", "a.jsonc", ".md"] {

@@ -86,8 +86,20 @@ characters shown as their symbols, never run.
         cut by the bounds above, binary or unreadable keeps the numbered text, with no format.
       - Not while a sync question is shown in the details: the picture would hide it, and the
         question would break the JSON.
+    - UnifyTerm 0.40 (files 0.3.0): a video (`mp4`, `m4v`, `mkv`, `webm`, `mov`, `avi`, `wmv`,
+      `flv`, `mpg`: the names `ut view` plays) is given in `file` too, and UnifyTerm draws its first
+      frame (it needs ffmpeg, and says how to install it). Only to a host at least 0.40: an older one
+      would read the file as a picture. Its first bytes in hex stay in `text`.
+  - Details width (0.40): *Files* and *Found* ask `detailsShare` 0.5, half the room, since the
+    details are the file itself; *Places* keeps UnifyTerm's 300 px. The person moves the line with
+    `<` and `>` or by dragging it. An older UnifyTerm does not read the field, so it is always sent.
   - Keys (each an action; UnifyTerm's own `j k g G s S / f F [ ] q ?`, `Space`, `Esc` stay):
-    - `l` into a folder (the cursor on its first entry); on a file, refused, saying `x` or `e`.
+    - `l` into a folder (the cursor on its first entry). On a file: with UnifyTerm 0.40 the action's
+      answer is `preview` (its full path), and UnifyTerm shows it whole in place of the view (a PDF's
+      pages turned, a picture, a video played, Markdown, JSON or text); `h` or Esc comes back to the
+      same row. The plugin only names the file: UnifyTerm reads, draws and turns pages. Before 0.40,
+      or a path that is not a file there, refused, saying `x` or `e`. Enter stays UnifyTerm's (it
+      shows and hides the details).
     - `-` up a folder, the cursor on the folder left.
     - `.` hidden entries shown or not (kept).
     - `i` edit the folder (§5). `=` sync the changes (asks first, listing them).

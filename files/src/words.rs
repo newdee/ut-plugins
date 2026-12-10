@@ -30,6 +30,8 @@ pub struct Words {
     pub downloads: &'static str,
     // Actions.
     pub enter: &'static str,
+    /// l from UnifyTerm 0.40: a folder is entered, a file shown whole.
+    pub enter_preview: &'static str,
     pub up: &'static str,
     pub hidden_action: &'static str,
     pub edit: &'static str,
@@ -167,6 +169,7 @@ static ENGLISH: Words = Words {
     documents: "Documents",
     downloads: "Downloads",
     enter: "Open folder",
+    enter_preview: "Open folder or preview file",
     up: "Up a folder",
     hidden_action: "Show or hide hidden",
     edit: "Edit as text",
@@ -299,6 +302,7 @@ static CHINESE: Words = Words {
     documents: "文档",
     downloads: "下载",
     enter: "进入文件夹",
+    enter_preview: "进入文件夹或预览文件",
     up: "上一级",
     hidden_action: "显示或隐藏隐藏项",
     edit: "按文本编辑",

@@ -52,6 +52,8 @@ const RANKED_BOUNDS: Bounds = Bounds {
 /// How long a walk's result is kept before it is walked again.
 const RANKED_KEPT: Duration = Duration::from_secs(10);
 const FOUND_MOST: usize = 500;
+/// The room beside a table its details take, where they show a file (UnifyTerm 0.40).
+const DETAILS_SHARE: f64 = 0.5;
 /// Lines shown above and below a line found.
 const FOUND_SIDE: usize = 5;
 const RECENT_MOST: usize = 10;
@@ -628,7 +630,9 @@ impl Plugin {
         let words = self.words;
         let mut files = json!({
             "id": FILES, "kind": "table", "title": words.files, "filters": words.filters,
-            "details": true, "refresh": 3,
+            // The details are the file itself (a picture, a page): half the room (UnifyTerm 0.40;
+            // an older one does not read it). The person moves the line with < and >.
+            "details": true, "detailsShare": DETAILS_SHARE, "refresh": 3,
             "columns": [
                 {"id": "name", "title": words.name, "kind": "text", "grow": true},
                 {"id": "size", "title": words.size, "kind": "bytes"},
@@ -649,7 +653,7 @@ impl Plugin {
             ]
         });
         let found = json!({
-            "id": FOUND, "kind": "table", "title": words.found, "details": true,
+            "id": FOUND, "kind": "table", "title": words.found, "details": true, "detailsShare": DETAILS_SHARE,
             "columns": [
                 {"id": "file", "title": words.file, "kind": "text", "grow": true},
                 {"id": "line", "title": words.line, "kind": "number"},
@@ -662,6 +666,11 @@ impl Plugin {
             self.snapshot_text()
         };
         let destinations = self.destinations();
+        let enter = if self.hello.host_at_least(0, 40) {
+            words.enter_preview
+        } else {
+            words.enter
+        };
         let mut sync =
             json!({"id": "sync", "title": words.sync, "key": "=", "on": "view", "views": [FILES]});
         if let Some(asked) = self.sync_question() {
@@ -676,7 +685,7 @@ impl Plugin {
             "accent": "yellow",
             "views": [files, places, found],
             "actions": [
-                {"id": "enter", "title": words.enter, "key": "l", "on": "item", "views": [FILES]},
+                {"id": "enter", "title": enter, "key": "l", "on": "item", "views": [FILES]},
                 {"id": "up", "title": words.up, "key": "-", "on": "view", "views": [FILES]},
                 {"id": "hidden", "title": words.hidden_action, "key": ".", "on": "view", "views": [FILES]},
                 {"id": "edit", "title": words.edit, "key": "i", "on": "view", "views": [FILES],
@@ -1277,8 +1286,14 @@ impl Plugin {
                     format = rich.and_then(preview::Rich::format);
                     text = whole;
                 } else {
-                    // An older host does not read `file`, and shows the text under it as before.
-                    if rich == Some(preview::Rich::File) && path.is_absolute() {
+                    // An older host does not read `file`, and shows the text under it as before;
+                    // a video's first frame only from 0.40 (an older one takes it for a picture).
+                    let drawn = match rich {
+                        Some(preview::Rich::File) => true,
+                        Some(preview::Rich::Video) => self.hello.host_at_least(0, 40),
+                        _ => false,
+                    };
+                    if drawn && path.is_absolute() {
                         file = Some(path.display().to_string());
                     }
                     self.numbered(path, &mut text);
@@ -1427,6 +1442,11 @@ impl Plugin {
             "enter" => {
                 let path = PathBuf::from(rpc::text(params, "item")?);
                 if !path.is_dir() {
+                    // UnifyTerm 0.40 shows a file whole in place of the view (pages turned, a
+                    // video played), and `h` comes back; an older one is told what keys do.
+                    if self.hello.host_at_least(0, 40) && path.is_absolute() && path.is_file() {
+                        return Ok(json!({"preview": path.display().to_string()}));
+                    }
                     bail!("{}", words.not_a_folder_keys);
                 }
                 let dropped = self.go(&path)?;

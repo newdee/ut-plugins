@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-files"
 description = "Files in UnifyTerm: walk folders with the keys, see a file's text beside it, edit a folder as text (as mini.files) and sync, copy, move and trash many at once; agents read what you give them."
-version = "0.2.1"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -43,5 +43,5 @@ ut-plugin-kit = { path = "../kit" }
 # The newest UnifyTerm's keys, for the check that no action's key is taken first.
 ut-testkit = { path = "../testkit" }
 # UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
-unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.38.0" }
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
 tempfile = "3"

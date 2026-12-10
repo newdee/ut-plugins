@@ -90,6 +90,7 @@ impl Fixture {
                 version: NEW.into(),
                 os: std::env::consts::OS.into(),
                 nerd_font: None,
+                settings: serde_json::Map::new(),
             },
             data_dir: self.data.path().to_path_buf(),
             settings: settings.clone(),
@@ -2092,6 +2093,87 @@ fn unifyterm_0_38_draws_icons_in_their_colors_and_shows_pictures_markdown_and_js
         details(&mut client, "pic.PNG").file,
         Some(fixture.id("pic.PNG"))
     );
+}
+
+#[test]
+fn unifyterm_0_40_previews_a_file_whole_on_l_draws_a_video_s_frame_and_widens_the_details() {
+    let fixture = Fixture::new();
+    std::fs::write(fixture.path("clip.MP4"), b"\x00\x00\x00\x18ftypmp42made-up").expect("made");
+    std::fs::write(fixture.path("paper.pdf"), b"%PDF-1.7 made-up").expect("made");
+    let start = |version: &str| {
+        let mut params = fixture.params(&fixture.settings(), StartedFor::Window);
+        params.host.version = version.into();
+        Client::start(&[plugin()], &params, Host::new("files", None))
+            .expect("started")
+            .0
+    };
+    let video = |client: &mut Client| {
+        client
+            .call::<GetRow>(&RowGetParams {
+                view: "files".into(),
+                id: fixture.id("clip.MP4"),
+            })
+            .expect("details")
+    };
+    let mut client = start("0.40.0");
+    let shown = manifest(&mut client);
+    for view in shown["views"].as_array().expect("views") {
+        let share = if ["files", "found"].contains(&view["id"].as_str().expect("an id")) {
+            json!(0.5)
+        } else {
+            Value::Null
+        };
+        assert_eq!(view["detailsShare"], share, "{}", view["id"]);
+    }
+    assert_eq!(
+        action(&shown, "enter")["title"],
+        "Open folder or preview file"
+    );
+    // l on a file: UnifyTerm shows it whole, by its full path; on a folder, it is entered.
+    let before = names_of(&rows(&mut client, "files", None));
+    for rel in ["paper.pdf", "clip.MP4", "notes.txt"] {
+        let done = run(&mut client, "enter", Some(&fixture.id(rel)), None).expect("previewed");
+        assert_eq!(done.preview, Some(fixture.id(rel)), "{rel}");
+        assert_eq!((done.open, done.note), (None, None), "{rel}");
+    }
+    assert_eq!(
+        names_of(&rows(&mut client, "files", None)),
+        before,
+        "the folder stays"
+    );
+    let gone = fixture.id("gone.txt");
+    let refused = run(&mut client, "enter", Some(&gone), None).expect_err("no file");
+    assert!(
+        reason(&refused).contains("Not a folder"),
+        "{}",
+        reason(&refused)
+    );
+    let done = run(&mut client, "enter", Some(&fixture.id("docs")), None).expect("entered");
+    assert_eq!(done.preview, None);
+    assert!(done.open.is_some());
+    // A video's first frame, drawn by UnifyTerm; its first bytes stay under it.
+    let clip = video(&mut client);
+    assert_eq!(clip.file, Some(fixture.id("clip.MP4")));
+    assert!(clip.text.contains("00000000  00 00 00 18"), "{}", clip.text);
+    drop(client);
+
+    // 0.39: as before. No preview, no video given (it would be read as a picture); the share is
+    // sent, and an older UnifyTerm does not read it.
+    let mut client = start("0.39.0");
+    assert_eq!(
+        action(&manifest(&mut client), "enter")["title"],
+        "Open folder"
+    );
+    let refused =
+        run(&mut client, "enter", Some(&fixture.id("paper.pdf")), None).expect_err("a file");
+    assert!(
+        reason(&refused).contains("Not a folder"),
+        "{}",
+        reason(&refused)
+    );
+    let clip = video(&mut client);
+    assert_eq!(clip.file, None);
+    assert!(clip.text.contains("00000000  00 00 00 18"), "{}", clip.text);
 }
 
 #[test]
