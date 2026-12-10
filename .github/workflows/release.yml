@@ -69,6 +69,10 @@ jobs:
       # In the runner's own shell, as ci.yml tests: on Windows, Git Bash's perl lacks modules
       # OpenSSL's build needs (a plugin with a vendored OpenSSL failed to build in bash).
       - name: Build
+        env:
+          # musl-tools gives a C compiler only; a cmake build (queues' librdkafka) also asks for
+          # a C++ one. Only its C library is linked into the program.
+          CXX_x86_64_unknown_linux_musl: g++
         run: cargo build --release --locked -p "${{ env.PACKAGE }}" --target "${{ env.TARGET }}"
       - name: The program, named for the release
         shell: bash
