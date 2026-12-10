@@ -565,7 +565,7 @@ impl Plugin {
             "title": words.title,
             "version": env!("CARGO_PKG_VERSION"),
             "icon": "JB",
-            "accent": "orange",
+            "accent": "yellow",
             "views": views,
             "actions": actions,
             "tools": tools::offered(),

@@ -959,6 +959,37 @@ mod tests {
     }
 
     #[test]
+    fn every_manifest_s_accent_is_a_color_unifyterm_knows() {
+        // UnifyTerm reads any other word as no accent (`ut plugin check`: "accent unknown").
+        const COLORS: [&str; 6] = ["red", "green", "yellow", "blue", "magenta", "cyan"];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("the workspace");
+        let mut files = Vec::new();
+        rust_files(root, root, &mut files);
+        let mut accents = Vec::new();
+        for (path, text) in &files {
+            if !path.ends_with("src/main.rs") || path.starts_with("xtask/") {
+                continue;
+            }
+            for (at, found) in text.match_indices("\"accent\": \"") {
+                let after = &text[at + found.len()..];
+                let accent = after.split('"').next().unwrap_or_default();
+                accents.push((path.clone(), accent.to_owned()));
+            }
+        }
+        assert!(
+            accents.len() >= 10,
+            "the plugins' accents found: {accents:?}"
+        );
+        let unknown: Vec<&(String, String)> = accents
+            .iter()
+            .filter(|(_, accent)| !COLORS.contains(&accent.as_str()))
+            .collect();
+        assert_eq!(unknown, Vec::<&(String, String)>::new(), "of {COLORS:?}");
+    }
+
+    #[test]
     fn unsafe_code_is_denied_and_allowed_in_one_place_only() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
