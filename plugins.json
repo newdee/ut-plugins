@@ -36,32 +36,32 @@
     {
       "name": "discovery",
       "title": "Service discovery",
-      "description": "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); agents read the same; nothing is changed",
-      "version": "0.1.1",
+      "description": "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); and the configs of the same registries (Nacos's config center) with each one's content and its changes as diffs; agents read the same; nothing is changed",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/discovery",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-x86_64-unknown-linux-musl",
-          "sha256": "627f0c1fa2894fb3c25923fc84df43adebda3ed0b865ff0379cc0a2477af4191"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "841a5dee7a854d3a4f19a78eab629e3a710593707701ea0f1cf730e69f96edde"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-aarch64-apple-darwin",
-          "sha256": "d0a99e81624fffdcc1925310bd25f8d783b1c423e160e8524b3005f66876b130"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-aarch64-apple-darwin",
+          "sha256": "e131d8d9ebeef711192105ee82414c837d572190b9cdb842cf55ce027c7084fd"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-x86_64-apple-darwin",
-          "sha256": "4fe619bcd75a10e5ef9da6562f18b0c5516e863f3177d9a7b2563d40fee9e47e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-x86_64-apple-darwin",
+          "sha256": "7b8ae47676ec38d8682dcdc2e1ef3cd6599fdb2aea712438f1a79ee37edf4613"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.1.1/unifyterm-discovery-0.1.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "33ae3cdfd19899471be76d7b222a74b19459aa4a1279eeebb601cfd100df90fa"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "003ba8fca5c71bbcde22d93d84a103712659503e872fa8e9deb628cd2e6f942f"
         }
       },
       "translations": {
         "zh": {
           "title": "服务发现",
-          "description": "你的 Nacos 注册中心里的服务，实例列在服务下面：Nacos 的健康、权重和元数据；对 gRPC 实例，查它是否真的能用、有哪些方法（health 和 reflection，通过 grpcurl）；agent 读到同样的内容；插件不改任何东西"
+          "description": "你的 Nacos 注册中心里的服务，实例列在服务下面：Nacos 的健康、权重和元数据；对 gRPC 实例，查它是否真的能用、有哪些方法（health 和 reflection，通过 grpcurl）；以及同一注册中心里的配置（Nacos 配置中心）：每个配置的内容，和它的每次修改（以 diff 显示）；agent 读到同样的内容；插件不改任何东西"
         }
       }
     },
