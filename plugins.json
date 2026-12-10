@@ -396,6 +396,38 @@
       }
     },
     {
+      "name": "queues",
+      "title": "Message queues",
+      "description": "Kafka, RabbitMQ and RocketMQ in one window: topics and queues with their backlog, consumer groups and how far behind they are (a chart of the last hour), the last messages without consuming them; agents read the lag and, when you allow it, peek; nothing is produced, deleted or moved",
+      "version": "0.1.2",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/queues",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/queues-v0.1.2/unifyterm-queues-0.1.2-x86_64-unknown-linux-musl",
+          "sha256": "59fd643af86c3dc412cb2ed03f18411dd0157010db128a41519b93a97ad9598d"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/queues-v0.1.2/unifyterm-queues-0.1.2-aarch64-apple-darwin",
+          "sha256": "b1e2cd5f07c20eb7b15f77c18ac0c7ededb59ae418aca28648b09a2a9ccf6ef9"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/queues-v0.1.2/unifyterm-queues-0.1.2-x86_64-apple-darwin",
+          "sha256": "eba27507aa93158524ded417062f82611a8aadd97367b965eb2f7f04b589d4c4"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/queues-v0.1.2/unifyterm-queues-0.1.2-x86_64-pc-windows-msvc.exe",
+          "sha256": "3723b936e73788cdf23f9a6005652d402b6c49d7ddcd20428d2d5d1ce2e7e17e"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "消息队列",
+          "description": "在一个窗口里看 Kafka、RabbitMQ 和 RocketMQ：主题和队列的积压、消费组落后多少（最近一小时的图）、最近的消息（不消费）；agent 能读落后情况，经你同意后能查看消息；插件从不生产、删除或移动消息"
+        }
+      }
+    },
+    {
       "name": "rss",
       "title": "RSS",
       "description": "RSS, Atom and JSON feeds in UnifyTerm: articles as text, unread first",
