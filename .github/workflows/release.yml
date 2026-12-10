@@ -66,10 +66,13 @@ jobs:
           targets: ${{ matrix.target }}
       - if: contains(matrix.target, 'linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
+      # In the runner's own shell, as ci.yml tests: on Windows, Git Bash's perl lacks modules
+      # OpenSSL's build needs (a plugin with a vendored OpenSSL failed to build in bash).
       - name: Build
+        run: cargo build --release --locked -p "${{ env.PACKAGE }}" --target "${{ env.TARGET }}"
+      - name: The program, named for the release
         shell: bash
         run: |
-          cargo build --release --locked -p "$PACKAGE" --target "$TARGET"
           ext=""
           if [[ "$TARGET" == *windows* ]]; then ext=".exe"; fi
           mkdir dist

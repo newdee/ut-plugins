@@ -5879,6 +5879,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "unifyterm-aws"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde_json",
+ "tempfile",
+ "unifyterm-plugin 0.40.0",
+ "urlencoding",
+ "ut-plugin-kit",
+ "ut-testkit",
+]
+
+[[package]]
 name = "unifyterm-db"
 version = "0.2.0"
 dependencies = [
@@ -6236,7 +6250,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-queues"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

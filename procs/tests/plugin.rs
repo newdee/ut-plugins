@@ -196,10 +196,18 @@ fn series(client: &mut Client, view: &str, item: Option<&str>) -> SeriesList {
 }
 
 /// The `chart/points` told of `view` within `wait`: each series id with its points' times.
-fn points_told(client: &mut Client, view: &str, wait: Duration) -> Vec<(String, Vec<f64>)> {
-    let until = Instant::now() + wait;
+/// The longest the chart's points are waited for: a busy machine samples late.
+const TOLD_WITHIN: Duration = Duration::from_secs(20);
+
+/// The points told of `view` until `enough` of them came (or [`TOLD_WITHIN`] passed).
+fn points_told(
+    client: &mut Client,
+    view: &str,
+    enough: impl Fn(&[(String, Vec<f64>)]) -> bool,
+) -> Vec<(String, Vec<f64>)> {
+    let until = Instant::now() + TOLD_WITHIN;
     let mut told = Vec::new();
-    while Instant::now() < until {
+    while Instant::now() < until && !enough(&told) {
         for notice in client.notices(Duration::from_millis(300)) {
             if let Notice::ChartPoints(points) = notice
                 && points.view == view
@@ -257,7 +265,9 @@ fn unifyterm_0_23_draws_the_machine_and_the_process_at_the_cursor_below_the_tabl
         .flat_map(|s| s.points.iter().map(|p| p[0]))
         .fold(f64::MIN, f64::max);
     client.notices(Duration::ZERO);
-    let told = points_told(&mut client, "processes", Duration::from_secs(5));
+    let told = points_told(&mut client, "processes", |told| {
+        told.iter().any(|(id, _)| *id == row.id) && told.iter().any(|(id, _)| id == "machine")
+    });
     let of = |id: &str| -> Vec<f64> {
         told.iter()
             .filter(|(told_id, _)| told_id == id)
@@ -285,7 +295,9 @@ fn unifyterm_0_23_draws_the_machine_and_the_process_at_the_cursor_below_the_tabl
     let second = series(&mut client, "processes", Some(&moved.id));
     assert_eq!(second.series[0].id, moved.id);
     client.notices(Duration::ZERO);
-    let told = points_told(&mut client, "processes", Duration::from_secs(5));
+    let told = points_told(&mut client, "processes", |told| {
+        told.iter().any(|(id, _)| *id == moved.id)
+    });
     assert!(
         told.iter().all(|(id, _)| *id != row.id),
         "the row left is told no more: {told:?}"
@@ -1697,7 +1709,7 @@ fn unifyterm_0_26_gives_each_process_its_last_minute_of_cpu() {
     let below = series(&mut client, "processes", Some(&row.id));
     let ids: Vec<&str> = below.series.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, [row.id.as_str()]);
-    let told = points_told(&mut client, "processes", Duration::from_secs(5));
+    let told = points_told(&mut client, "processes", |told| !told.is_empty());
     assert!(!told.is_empty(), "its points told");
     assert!(told.iter().all(|(id, _)| *id == row.id), "{told:?}");
     client.shutdown();

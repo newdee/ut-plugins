@@ -1,0 +1,41 @@
+[package]
+name = "unifyterm-aws"
+description = "AWS in UnifyTerm: your machines, alarms and functions over your own AWS CLI profiles; start, stop or reboot a machine when you say so."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "aws"
+title = "AWS"
+description = "Your AWS over your own AWS CLI profiles, in one window: EC2 machines with their state, IPs, status checks and CPU; CloudWatch alarms, ringing ones first; Lambda functions with their invocations, errors and logs as they come; start, stop or reboot a machine and open a Session Manager shell after you confirm; SSO sign-in in a tab; agents read machines, alarms, functions and logs and change nothing; the plugin keeps no keys"
+needs = ["aws"]
+
+[package.metadata.ut-plugin.translations.zh]
+title = "AWS"
+description = "在一个窗口里通过你自己的 AWS CLI profile 看 AWS：EC2 机器的状态、IP、状态检查和 CPU；CloudWatch 告警，正在告警的排在前面；Lambda 函数的调用次数、错误和实时日志；确认后启动、停止或重启机器，打开 Session Manager shell；在标签页里做 SSO 登录；agent 能读机器、告警、函数和日志，但不能改任何东西；插件不保存任何密钥"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-aws"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+urlencoding = "2"
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+tempfile = "3"

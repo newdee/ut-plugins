@@ -1679,3 +1679,13 @@ in the plugin's environment); UnifyTerm's test client starts a plugin with argum
 - After: fmt 0; workspace clippy 0; `cargo test --workspace`: 46 test binaries, 0 failed
   (xtask 13 passed); jobs 14 unit + 18 plugin, telegram 10 unit + 14 plugin passed; `ut plugin
   check` of both release builds clean.
+
+## Before the tags: jobs' accent (2026-12-11)
+
+Building the next plugin, `ut plugin check` said "accent unknown" for jobs 0.1.0: its manifest's
+accent was `orange`, which UnifyTerm reads as no accent (it knows red, green, yellow, blue, magenta,
+cyan). Kind: no check read the accent (`ut plugin check` prints it, and no round treated the line as
+a failure). Fixed: jobs' accent is `yellow`; xtask's new rule
+`every_manifest_s_accent_is_a_color_unifyterm_knows` reads each plugin's accent (it failed on jobs
+before the fix: `[("jobs/src/main.rs", "orange")]`). After: xtask 14 passed, jobs 14 unit + 18 plugin
+passed, `ut plugin check` of jobs' release build: "accent yellow". Commit ad69c90 on main.
