@@ -266,6 +266,38 @@
       }
     },
     {
+      "name": "jobs",
+      "title": "Scheduled jobs",
+      "description": "Your XXL-Job admins in one window: executors and their jobs with schedule, state, last and next run; the runs of the last day, failed ones first to see, each with its trigger message and log; run a job once with a parameter after you confirm; agents read jobs, runs and logs and may run a job only after you say yes",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/jobs",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "ca21ed365ad064eef1e1928f7c496405aea7cd16b14f48801c30e3ec95bf2422"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-aarch64-apple-darwin",
+          "sha256": "432fc15222014a2f59029e14b88771651d94912debd9c61d964f77e29e709e81"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-x86_64-apple-darwin",
+          "sha256": "3a204a9208decf3f5e9fb5b0b478ef559f7bc044c1e3ea353908062577a7c6b1"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "f8cbfc1a9b40aecc0735dcf516a15e356979bc7cae7b19540c047f13f0cc7996"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "定时任务",
+          "description": "在一个窗口里看你的 XXL-Job 调度中心：执行器和任务的调度、状态、上次和下次执行；最近一天的执行记录，失败的一眼可见，每条都有调度信息和日志；确认后可以带参数执行一次任务；agent 能读任务、执行记录和日志，经你同意后才能执行任务"
+        }
+      }
+    },
+    {
       "name": "mcp",
       "title": "MCP servers",
       "description": "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same, and (0.2) call the tools of the servers you open to them, asking you first before a tool that may change things",
