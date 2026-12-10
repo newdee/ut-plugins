@@ -2,6 +2,40 @@
   "format": 1,
   "plugins": [
     {
+      "name": "aws",
+      "title": "AWS",
+      "description": "Your AWS over your own AWS CLI profiles, in one window: EC2 machines with their state, IPs, status checks and CPU; CloudWatch alarms, ringing ones first; Lambda functions with their invocations, errors and logs as they come; start, stop or reboot a machine and open a Session Manager shell after you confirm; SSO sign-in in a tab; agents read machines, alarms, functions and logs and change nothing; the plugin keeps no keys",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/aws",
+      "needs": [
+        "aws"
+      ],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "78d0b2140d5a325cec37ab92a2ff867c1f358710742218a83cbe63d5ee2c053e"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-aarch64-apple-darwin",
+          "sha256": "7a7d7220a0206953842ded9bf1f446fe16d2f0cb98f62995df70b0beec1d013d"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-x86_64-apple-darwin",
+          "sha256": "7d4aa83b4702dbee925c09b7be0d085f6bfbe695ba03db9a1fa397e23f87aaf7"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "5fa4b3c96550b8b4fa6078e22a078a8b3b5f8b386510d5013468737244210519"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "AWS",
+          "description": "在一个窗口里通过你自己的 AWS CLI profile 看 AWS：EC2 机器的状态、IP、状态检查和 CPU；CloudWatch 告警，正在告警的排在前面；Lambda 函数的调用次数、错误和实时日志；确认后启动、停止或重启机器，打开 Session Manager shell；在标签页里做 SSO 登录；agent 能读机器、告警、函数和日志，但不能改任何东西；插件不保存任何密钥"
+        }
+      }
+    },
+    {
       "name": "db",
       "title": "Databases",
       "description": "PostgreSQL, MySQL, SQLite and Redis in UnifyTerm: browse schemas (Redis: databases and keys), preview tables a page at a time, run statements, keep a history; read-only by default at the server; agents query, and change data only when you turn writes on and say yes to each statement",
