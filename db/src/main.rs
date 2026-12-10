@@ -26,7 +26,7 @@ use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{by_count, fill, one_line, shortened};
 
-use crate::engines::{Answer, Bounds, Cell, Mode, Table, Target, Tls};
+use crate::engines::{Answer, Bounds, Cell, Key, Mode, PageAsked, Table, Target, Tls};
 use crate::kept::{Connection, Ran, Writes};
 use crate::sql::Engine;
 use crate::words::Words;
@@ -320,6 +320,7 @@ impl Plugin {
             user: connection.user.clone(),
             password,
             tls,
+            keys: connection.keys.clone(),
         })
     }
 
@@ -522,7 +523,7 @@ impl Plugin {
         let mut views = Vec::new();
         if sources {
             views.push(json!({"id": CONNECTIONS, "kind": "sources", "title": words.connections,
-                "components": [sources::component(&self.fields(), &["address", "database", "user", "password", "tls"], false)]}));
+                "components": [sources::component(&self.fields(), &["address", "database", "user", "password", "tls", "keys"], false)]}));
         }
         views.extend([tables, rows, result, history]);
         let names: Vec<String> = self.connections().into_iter().map(|one| one.name).collect();
@@ -582,13 +583,14 @@ impl Plugin {
         let words = self.words;
         json!([
             {"id": "name", "label": words.name, "kind": "text", "required": true},
-            {"id": "engine", "label": words.engine, "kind": "choice", "choices": ["postgres", "mysql", "sqlite"],
+            {"id": "engine", "label": words.engine, "kind": "choice", "choices": ["postgres", "mysql", "sqlite", "redis"],
              "value": "postgres", "required": true},
             {"id": "address", "label": words.address, "kind": "text", "required": true, "hint": words.address_hint},
             {"id": "database", "label": words.database, "kind": "text", "hint": words.database_hint},
             {"id": "user", "label": words.user, "kind": "text"},
             {"id": "password", "label": words.password, "kind": "secret"},
-            {"id": "tls", "label": "TLS", "kind": "choice", "choices": ["auto", "verify", "off"], "value": "auto"}
+            {"id": "tls", "label": "TLS", "kind": "choice", "choices": ["auto", "verify", "off"], "value": "auto"},
+            {"id": "keys", "label": words.keys, "kind": "text", "hint": words.keys_hint}
         ])
     }
 
@@ -751,10 +753,18 @@ impl Plugin {
 
     fn table_row(&self, connection: &str, table: &Table) -> Value {
         let words = self.words;
+        let comment = match table.expires_in {
+            Some(millis) => fill(words.expires_in, &[("left", &left_text(millis))]),
+            None => shortened(&one_line(&table.comment), CELL_MOST),
+        };
+        let kind = table
+            .kind
+            .clone()
+            .unwrap_or_else(|| (if table.view { words.view } else { words.table }).to_owned());
         let mut cells = json!({
             "name": table.name,
-            "kind": if table.view { words.view } else { words.table },
-            "comment": shortened(&one_line(&table.comment), CELL_MOST),
+            "kind": kind,
+            "comment": comment,
         });
         if let Some(rows) = table.rows {
             cells["rows"] = json!(rows);
@@ -802,32 +812,16 @@ impl Plugin {
         (offset, rows, value): (usize, usize, usize),
         until: Instant,
     ) -> Result<Answer> {
-        let engine = Engine::from_name(&connection.engine).context("engine")?;
         self.with_link(connection, until, |link, room| {
-            let mut sql = format!(
-                "SELECT * FROM {}",
-                link.table_name(&preview.schema, &preview.table)
-            );
-            if !preview.filter.trim().is_empty() {
-                let _ = write!(sql, " WHERE {}", preview.filter.trim());
-            }
-            let order = if preview.order.trim().is_empty() {
-                preview
-                    .keys
-                    .iter()
-                    .map(|key| engine.quoted(key))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            } else {
-                preview.order.trim().to_owned()
-            };
-            if !order.is_empty() {
-                let _ = write!(sql, " ORDER BY {order}");
-            }
-            let _ = write!(sql, " LIMIT {} OFFSET {offset}", rows + 1);
-            link.run(
-                &sql,
-                Mode::ReadOnly,
+            link.page(
+                &PageAsked {
+                    schema: &preview.schema,
+                    table: &preview.table,
+                    filter: &preview.filter,
+                    order: &preview.order,
+                    keys: &preview.keys,
+                    offset,
+                },
                 Bounds {
                     rows,
                     value,
@@ -836,7 +830,6 @@ impl Plugin {
             )
         })
     }
-
     fn result_rows(&self) -> Value {
         match &*guard(&self.last) {
             Some(Last::Done { answer, .. }) if !answer.columns.is_empty() => {
@@ -1118,14 +1111,22 @@ impl Plugin {
     fn table_details(&self, name: &str, schema: &str, table: &str, id: &str) -> Result<Value> {
         let words = self.words;
         let connection = self.connection(name)?;
-        let (columns, indexes, foreign) =
+        let (key, columns, indexes, foreign) =
             self.with_link(&connection, Instant::now() + ASKED_BUDGET, |link, _| {
+                // An engine whose tables are keys (Redis) says what a key is instead.
+                if let Some(key) = link.key(schema, table, DETAIL_VALUE_MOST)? {
+                    return Ok((Some(key), Vec::new(), Vec::new(), Vec::new()));
+                }
                 Ok((
+                    None,
                     link.columns(schema, table)?,
                     link.indexes(schema, table)?,
                     link.foreign_keys(schema, table)?,
                 ))
             })?;
+        if let Some(key) = key {
+            return Ok(self.key_details(name, schema, table, id, &key));
+        }
         let mut text = format!("{}\n", words.columns);
         for column in &columns {
             let _ = write!(text, "  {}  {}", column.name, column.kind);
@@ -1172,6 +1173,37 @@ impl Plugin {
             fields.push(json!({"label": words.rows_counted, "value": count}));
         }
         Ok(json!({"title": table, "fields": fields, "text": text}))
+    }
+
+    /// A key's details: its type, length, time to live, encoding and memory, then its value.
+    fn key_details(&self, name: &str, schema: &str, table: &str, id: &str, key: &Key) -> Value {
+        let words = self.words;
+        let mut fields = vec![
+            json!({"label": words.connection, "value": name}),
+            json!({"label": words.schema_label, "value": schema}),
+            json!({"label": words.kind, "value": key.kind}),
+        ];
+        if let Some(length) = key.length {
+            fields.push(json!({"label": words.length, "value": length.to_string()}));
+        }
+        fields.push(json!({"label": words.time_to_live, "value": key
+            .expires_in
+            .map_or_else(|| words.no_expiry.to_owned(), left_text)}));
+        if !key.encoding.is_empty() {
+            fields.push(json!({"label": words.encoding, "value": key.encoding}));
+        }
+        if let Some(bytes) = key.bytes {
+            fields.push(json!({"label": words.size, "value": size_text(bytes)}));
+        }
+        if let Some(count) = guard(&self.counts).get(id) {
+            fields.push(json!({"label": words.rows_counted, "value": count}));
+        }
+        let mut details = json!({"title": table, "fields": fields, "text": key.value});
+        // UnifyTerm 0.38 lays JSON out and colors it; an older one shows the text as it is.
+        if key.json && self.hello.host_at_least(0, 38) {
+            details["format"] = json!("json");
+        }
+        details
     }
 
     // ---- Actions ----
@@ -1223,11 +1255,9 @@ impl Plugin {
                 let connection = self.connection(name)?;
                 let answer =
                     self.with_link(&connection, Instant::now() + ASKED_BUDGET, |link, room| {
-                        let sql =
-                            format!("SELECT count(*) FROM {}", link.table_name(schema, table));
-                        link.run(
-                            &sql,
-                            Mode::ReadOnly,
+                        link.count(
+                            schema,
+                            table,
                             Bounds {
                                 rows: 1,
                                 value: 100,
@@ -1329,14 +1359,14 @@ impl Plugin {
         order: String,
     ) -> Result<Value> {
         let words = self.words;
-        // A filter and an order are parts of one statement: a `;` outside strings would end it.
-        if [&filter, &order]
-            .iter()
-            .any(|part| sql::words(part).iter().any(|word| word == ";"))
-        {
-            bail!("{}", words.one_statement);
-        }
         let connection = self.connection(name)?;
+        let engine = Engine::from_name(&connection.engine).context("engine")?;
+        // SQL: parts of one statement (a `;` outside strings would end it); Redis: a pattern.
+        match engine.preview_parts(&filter, &order) {
+            Ok(()) => {}
+            Err(sql::PartRefused::OneStatement) => bail!("{}", words.one_statement),
+            Err(sql::PartRefused::NoOrder) => bail!("{}", words.redis_no_order),
+        }
         // The columns and the check of the filter share one time: UnifyTerm waits for the action.
         let until = Instant::now() + ASKED_BUDGET;
         let columns = self.with_link(&connection, until, |link, _| link.columns(schema, table))?;
@@ -1379,7 +1409,8 @@ impl Plugin {
         chosen: usize,
     ) -> Result<Value> {
         let words = self.words;
-        if sql::empty(&sql) {
+        let engine = Engine::from_name(&connection.engine).context("engine")?;
+        if engine.empty(&sql) {
             bail!("{}", words.no_statement);
         }
         let mode = if chosen == 0 {
@@ -1395,7 +1426,7 @@ impl Plugin {
         }
         if mode == Mode::MayChange
             && chosen == 1
-            && let Some(why) = sql::dangerous(&sql)
+            && let Some(why) = engine.dangerous(&sql)
         {
             bail!("{}", fill(words.dangerous_choose, &[("why", why)]));
         }
@@ -1533,6 +1564,7 @@ impl Plugin {
             Engine::Postgres => "psql",
             Engine::Mysql => "mysql",
             Engine::Sqlite => "sqlite3",
+            Engine::Redis => "redis-cli",
         };
         let program = ut_plugin_kit::command::Program::from_setting(None, name, name)
             .map_err(|_| anyhow::anyhow!("{}", fill(words.client_missing, &[("name", name)])))?;
@@ -1578,6 +1610,21 @@ impl Plugin {
                     command.push("-p".to_owned());
                 }
             }
+            Engine::Redis => {
+                let (host, port) = self.target_address(connection, engine)?;
+                let tls = Tls::from_name(&connection.tls).is_some_and(|tls| tls.used_for(&host));
+                option("-h", &host);
+                option("-p", &port.to_string());
+                option("--user", &connection.user);
+                option("-n", connection.database.trim());
+                if tls {
+                    command.push("--tls".to_owned());
+                }
+                if connection.password_secret.is_some() || connection.password_env.is_some() {
+                    // The client asks for the password in the tab.
+                    command.push("--askpass".to_owned());
+                }
+            }
             Engine::Sqlite => {
                 if !self.writes_on(connection) {
                     command.push("-readonly".to_owned());
@@ -1593,11 +1640,7 @@ impl Plugin {
     }
 
     fn target_address(&self, connection: &Connection, engine: Engine) -> Result<(String, u16)> {
-        let default = if engine == Engine::Postgres {
-            5432
-        } else {
-            3306
-        };
+        let default = engine.default_port().unwrap_or_default();
         let (host, port) = engines::host_port(&connection.address, default)?;
         if host.starts_with('-') {
             bail!("{}", self.words.dash_refused);
@@ -1617,6 +1660,7 @@ impl Plugin {
 
     // ---- The connections view ----
 
+    #[allow(clippy::too_many_lines)]
     fn sources_asked(&self, method: &str, params: &Value) -> Result<Value> {
         let words = self.words;
         let asked = Asked::read(params)?;
@@ -1656,6 +1700,11 @@ impl Plugin {
                     }
                     if asked.fields.contains_key("tls") {
                         changed.tls = one_line(asked.text("tls")).trim().to_lowercase();
+                    }
+                    if asked.fields.contains_key("keys") {
+                        one_line(asked.text("keys"))
+                            .trim()
+                            .clone_into(&mut changed.keys);
                     }
                     match asked.fields.get("password") {
                         Some(FieldValue::Secret(name)) => {
@@ -1741,6 +1790,7 @@ impl Plugin {
             password_secret,
             password_env: None,
             tls: one_line(asked.text("tls")).trim().to_lowercase(),
+            keys: one_line(asked.text("keys")).trim().to_owned(),
             from_settings: false,
         };
         check(&connection, words)?;
@@ -1793,6 +1843,7 @@ impl Plugin {
                     ),
                     ("user".to_owned(), FieldValue::Text(connection.user.clone())),
                     ("tls".to_owned(), FieldValue::Text(connection.tls.clone())),
+                    ("keys".to_owned(), FieldValue::Text(connection.keys.clone())),
                 ];
                 if let Some(secret) = &connection.password_secret {
                     fields.push(("password".to_owned(), FieldValue::Secret(secret.clone())));
@@ -1843,14 +1894,17 @@ fn check(connection: &Connection, words: &Words) -> Result<()> {
                 );
             }
         }
-        Engine::Postgres | Engine::Mysql => {
-            let default = if engine == Engine::Postgres {
-                5432
-            } else {
-                3306
-            };
-            engines::host_port(&connection.address, default)
-                .map_err(|_| anyhow::anyhow!("{}", words.not_an_address))?;
+        Engine::Postgres | Engine::Mysql | Engine::Redis => {
+            engines::host_port(
+                &connection.address,
+                engine.default_port().unwrap_or_default(),
+            )
+            .map_err(|_| anyhow::anyhow!("{}", words.not_an_address))?;
+            if engine == Engine::Redis
+                && engines::redis::database_number(&connection.database).is_none()
+            {
+                bail!("{}", words.redis_database);
+            }
         }
     }
     Ok(())
@@ -1884,6 +1938,7 @@ fn named_connections(setting: Option<&Value>, words: &Words) -> (Vec<Connection>
             password_secret: None,
             password_env: Some(text("password_env")).filter(|name| !name.is_empty()),
             tls: text("tls").to_lowercase(),
+            keys: text("keys"),
             from_settings: true,
         };
         if let Err(error) = check(&connection, words) {
@@ -2049,6 +2104,17 @@ fn size_text(bytes: i64) -> String {
     } else {
         format!("{value:.1} {}", UNITS[unit])
     }
+}
+
+/// A time to live as shown: `1h 5m`, `42s` (seconds left out past an hour).
+fn left_text(millis: i64) -> String {
+    let seconds = u64::try_from(millis / 1000).unwrap_or(0);
+    let seconds = if seconds >= 3600 {
+        seconds / 60 * 60
+    } else {
+        seconds
+    };
+    humantime::format_duration(Duration::from_secs(seconds)).to_string()
 }
 
 fn took_text(took: Duration) -> String {

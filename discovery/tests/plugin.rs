@@ -8,11 +8,12 @@ use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use unifyterm_plugin::client::{Client, Refused};
+use unifyterm_plugin::confirm::{Answer, Confirm};
 use unifyterm_plugin::host::Host;
 use unifyterm_plugin::types::{
     ActionRunParams, HostInfo, InitializeParams, ItemsListParams, Row, RowGetParams,
@@ -67,6 +68,14 @@ struct State {
     slow: Duration,
     /// Namespaces it refuses to list (403).
     denied: Vec<String>,
+    /// Configs: (group, data id, type, content); each publish after the first is a change.
+    configs: Vec<(String, String, String, String)>,
+    /// Each config's history, newest first: (id, operation, content before it), by data id.
+    history: BTreeMap<String, Vec<(String, String, String)>>,
+    /// Refuses the configs (403), as a Nacos whose account may read services only.
+    no_configs: bool,
+    /// Says the config list has more pages than the plugin reads (a list past its cut).
+    configs_endless: bool,
 }
 
 struct Nacos {
@@ -151,7 +160,12 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) {
     if target.contains("/service") {
         std::thread::sleep(slow);
     }
-    let text = answer.to_string();
+    // Null: an empty body (2.x asked a config that is not there).
+    let text = if answer.is_null() {
+        String::new()
+    } else {
+        answer.to_string()
+    };
     let _ = write!(
         stream,
         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
@@ -273,7 +287,135 @@ fn answer(
             _ => (200, json!(items)),
         };
     }
+    if method == "GET" && path.contains("/cs/") {
+        if state.no_configs {
+            return (
+                403,
+                json!({"code": 403, "message": "no right to read configs", "data": null}),
+            );
+        }
+        if state.account.is_some() && !state.tokens.contains(&token) {
+            return (
+                403,
+                json!({"code": 403, "message": "token invalid!", "data": null}),
+            );
+        }
+        return config_answer(state, &path, &query).unwrap_or((404, not_found));
+    }
     (404, not_found)
+}
+
+/// Nacos's config paths, as 3.1.1 and 2.5.1 answer them (their shapes captured from real servers).
+#[allow(clippy::too_many_lines)]
+fn config_answer(
+    state: &State,
+    path: &str,
+    query: &BTreeMap<String, String>,
+) -> Option<(u16, Value)> {
+    let v3 = state.version == 3;
+    let wrap = |data: Value| {
+        if v3 {
+            json!({"code": 0, "message": "success", "data": data})
+        } else {
+            data
+        }
+    };
+    let data_id = query.get("dataId").cloned().unwrap_or_default();
+    let group = query
+        .get(if v3 { "groupName" } else { "group" })
+        .cloned()
+        .unwrap_or_default();
+    let listed = |config: &(String, String, String, String)| {
+        if v3 {
+            json!({"id": "1", "namespaceId": "public", "groupName": config.0, "dataId": config.1,
+                   "md5": format!("md5-{}", config.3.len()), "type": config.2, "appName": "shop",
+                   "createTime": 0, "modifyTime": 0})
+        } else {
+            json!({"id": "1", "dataId": config.1, "group": config.0, "content": config.3,
+                   "md5": null, "tenant": "", "appName": "shop", "type": config.2})
+        }
+    };
+    let page = |items: Vec<Value>| {
+        wrap(
+            json!({"totalCount": items.len(), "pageNumber": 1, "pagesAvailable": 1, "pageItems": items}),
+        )
+    };
+    let config_path = if v3 {
+        "/nacos/v3/admin/cs/config"
+    } else {
+        "/nacos/v1/cs/configs"
+    };
+    let history_path = if v3 {
+        "/nacos/v3/admin/cs/history"
+    } else {
+        "/nacos/v1/cs/history"
+    };
+    if (v3 && path == "/nacos/v3/admin/cs/config/list")
+        || (!v3
+            && path == config_path
+            && query.get("search").is_some_and(|search| search == "blur"))
+    {
+        let mut answer = page(state.configs.iter().map(listed).collect());
+        if state.configs_endless {
+            let data = if v3 { &mut answer["data"] } else { &mut answer };
+            data["pagesAvailable"] = json!(1000);
+        }
+        return Some((200, answer));
+    }
+    if path == config_path {
+        let Some(config) = state
+            .configs
+            .iter()
+            .find(|config| config.0 == group && config.1 == data_id)
+        else {
+            // Not there: 3.x answers 404 with its code, 2.x 200 with nothing.
+            return Some(if v3 {
+                (
+                    404,
+                    json!({"code": 20004, "message": "resource not found",
+                           "data": "Config not exist, please publish Config first."}),
+                )
+            } else {
+                (200, Value::Null)
+            });
+        };
+        return Some((
+            200,
+            wrap(
+                json!({"dataId": config.1, (if v3 { "groupName" } else { "group" }): config.0,
+            "content": config.3, "md5": format!("md5-{}", config.3.len()), "type": config.2, "appName": "shop",
+            "createUser": "ops", "modifyTime": 1_796_891_878_353_i64}),
+            ),
+        ));
+    }
+    let changes = state.history.get(&data_id).cloned().unwrap_or_default();
+    if (v3 && path == "/nacos/v3/admin/cs/history/list")
+        || (!v3 && path == history_path && !query.contains_key("nid"))
+    {
+        let items = changes
+            .iter()
+            .map(|(id, op, _)| {
+                let mut item = json!({"id": id, "dataId": data_id, "srcIp": "10.0.0.9", "srcUser": "ops",
+                                      "opType": format!("{op:<10}"), "content": null});
+                if v3 {
+                    item["modifyTime"] = json!(1_796_891_878_000_i64);
+                } else {
+                    item["lastModifiedTime"] = json!("2026-12-10T16:44:06.242+08:00");
+                }
+                item
+            })
+            .collect();
+        return Some((200, page(items)));
+    }
+    if path == history_path {
+        let nid = query.get("nid")?;
+        let (id, op, content) = changes.iter().find(|(id, _, _)| id == nid)?;
+        return Some((
+            200,
+            wrap(json!({"id": id, "dataId": data_id, "opType": op, "content": content})),
+        ));
+    }
+    None
 }
 
 /// A service as Nacos details it, its instances in the cluster `DEFAULT`.
@@ -343,19 +485,68 @@ fn shop() -> Vec<Value> {
 
 // ---- UnifyTerm ----
 
+/// Turns: a test that counts time runs alone (`Fixture::alone`); the others run beside each
+/// other (`Fixture::new`), so the many programs they start do not slow the one that counts.
+static TURNS: RwLock<()> = RwLock::new(());
+
+thread_local! {
+    /// This thread already holds a turn (a second fixture in one test takes none: a second
+    /// read lock while a writer waits may never come).
+    static IN_TURN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A test's turn, given back when its first fixture goes.
+enum Turn {
+    Beside(#[allow(dead_code)] RwLockReadGuard<'static, ()>),
+    Alone(#[allow(dead_code)] RwLockWriteGuard<'static, ()>),
+    Held,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if !matches!(self, Self::Held) {
+            IN_TURN.with(|held| held.set(false));
+        }
+    }
+}
+
+fn turn(alone: bool) -> Turn {
+    if IN_TURN.with(std::cell::Cell::get) {
+        return Turn::Held;
+    }
+    let turn = if alone {
+        Turn::Alone(TURNS.write().unwrap_or_else(PoisonError::into_inner))
+    } else {
+        Turn::Beside(TURNS.read().unwrap_or_else(PoisonError::into_inner))
+    };
+    IN_TURN.with(|held| held.set(true));
+    turn
+}
+
 struct Fixture {
     folder: tempfile::TempDir,
     host: Host,
+    _turn: Turn,
 }
 
 impl Fixture {
+    /// A fixture for a test that counts time: no other test of this file runs meanwhile.
+    fn alone() -> Self {
+        Self::taking(turn(true))
+    }
+
     fn new() -> Self {
+        Self::taking(turn(false))
+    }
+
+    fn taking(turn: Turn) -> Self {
         let folder = tempfile::tempdir().expect("a folder");
         std::fs::create_dir_all(folder.path().join("logs")).expect("a folder");
         let keeper = Self::keeper_in(folder.path());
         Self {
             host: Host::new("discovery", Some(keeper)),
             folder,
+            _turn: turn,
         }
     }
 
@@ -609,12 +800,18 @@ fn one(nacos: &Nacos) -> Value {
 // ---- Tests ----
 
 #[test]
-fn the_manifest_offers_the_tree_the_registries_and_two_tools_that_only_read() {
+fn the_manifest_offers_the_tree_the_configs_the_registries_and_tools_that_only_read() {
     let fixture = Fixture::new();
     let mut client = fixture.window(&json!([]));
     let manifest = serde_json::to_value(&client.manifest).expect("JSON");
     assert_eq!(manifest["views"][0]["id"], "services");
-    assert_eq!(manifest["views"][1]["id"], "registries");
+    let views: Vec<&str> = manifest["views"]
+        .as_array()
+        .expect("views")
+        .iter()
+        .map(|view| view["id"].as_str().expect("an id"))
+        .collect();
+    assert_eq!(views, ["services", "configs", "history", "registries"]);
     assert_eq!(
         manifest["views"][0]["components"][1],
         json!({"type": "table", "tree": true})
@@ -625,7 +822,7 @@ fn the_manifest_offers_the_tree_the_registries_and_two_tools_that_only_read() {
         .iter()
         .map(|tool| tool["name"].as_str().expect("a name"))
         .collect();
-    assert_eq!(tools, ["services", "methods"]);
+    assert_eq!(tools, ["services", "methods", "configs", "config"]);
     assert!(
         manifest["tools"]
             .as_array()
@@ -644,14 +841,15 @@ fn the_manifest_offers_the_tree_the_registries_and_two_tools_that_only_read() {
 
     // 0.21 to 0.24: the registries, and a flat table (the tree and the numbers are 0.25's).
     let flat = fixture.start(&json!({}), StartedFor::Window, "0.24.0", "en");
-    assert_eq!(flat.manifest.views.len(), 2);
+    assert_eq!(flat.manifest.views.len(), 4);
     let manifest = serde_json::to_value(&flat.manifest).expect("JSON");
     assert_eq!(manifest["views"][0].get("components"), None, "{manifest}");
+    assert_eq!(manifest["views"][1].get("components"), None, "{manifest}");
     flat.shutdown();
 
     // Before 0.21 there is no registries view, and its requests are not answered.
     let mut old = fixture.start(&json!({}), StartedFor::Window, "0.20.0", "en");
-    assert_eq!(old.manifest.views.len(), 1);
+    assert_eq!(old.manifest.views.len(), 3);
     let refused = old
         .call::<ListSources>(&SourcesListParams {
             view: "registries".into(),
@@ -750,7 +948,7 @@ fn one_registry_s_services_are_the_top_rows_with_their_instances_under_them() {
         .collect();
     // Services, instances, unhealthy, disabled, gRPC not probed.
     assert_eq!(values, [4, 6, 1, 1, 5], "{numbers}");
-    assert!(nacos.asked().iter().all(|asked| asked.starts_with(
+    assert!(nacos.asked().iter().filter(|asked| asked.contains("/ns/")).all(|asked| asked.starts_with(
         "GET /nacos/v3/admin/ns/service/list?namespaceId=public&withInstances=true&pageNo=1&pageSize=100"
     )));
     client.shutdown();
@@ -843,6 +1041,7 @@ fn a_2x_registry_with_a_login_and_a_3x_one_are_read_side_by_side() {
     assert!(
         again
             .iter()
+            .filter(|line| line.contains("/ns/"))
             .all(|line| line.starts_with("GET /nacos/v1/ns/catalog/services")),
         "{again:?}"
     );
@@ -1848,7 +2047,7 @@ fn refresh_seconds_sets_how_often_a_registry_is_read_and_has_a_floor() {
         nacos
             .asked()
             .iter()
-            .filter(|asked| asked.contains("pageNo=1&"))
+            .filter(|asked| asked.contains("/ns/") && asked.contains("pageNo=1&"))
             .count()
     };
     let (fast, slow) = (Nacos::start(3), Nacos::start(3));
@@ -1894,7 +2093,8 @@ fn the_locale_setting_is_over_unifyterms_language() {
 
 #[test]
 fn a_stuck_grpcurl_is_ended_and_the_row_says_why() {
-    let fixture = Fixture::new();
+    // It counts seconds: alone.
+    let fixture = Fixture::alone();
     let nacos = Nacos::start(3);
     nacos.put(
         "public",
@@ -2185,4 +2385,527 @@ fn a_run_for_agents_never_logs_in_as_the_old_user() {
     let (_, text) = tool(&mut agents, "services", json!({}));
     assert!(!text.contains("SHOP@@orders"), "{text}");
     agents.shutdown();
+}
+
+// ---- Configs (0.2.0) ----
+
+fn view_rows(client: &mut Client, view: &str, filter: Option<&str>) -> Vec<Row> {
+    client
+        .call::<ListRows>(&ItemsListParams {
+            view: view.into(),
+            filter: filter.map(str::to_owned),
+            query: None,
+            cursor: None,
+        })
+        .expect("rows")
+        .rows
+}
+
+fn view_details(client: &mut Client, view: &str, id: &str) -> (BTreeMap<String, String>, String) {
+    let row = client
+        .call::<GetRow>(&RowGetParams {
+            view: view.into(),
+            id: id.into(),
+        })
+        .expect("details");
+    (
+        row.fields
+            .into_iter()
+            .map(|field| (field.label, field.value))
+            .collect(),
+        row.text,
+    )
+}
+
+fn shop_configs(nacos: &Nacos) {
+    let mut state = nacos.state();
+    state.configs = vec![
+        (
+            "DEFAULT_GROUP".into(),
+            "app.yaml".into(),
+            "yaml".into(),
+            "server:\n  port: 9090\n".into(),
+        ),
+        (
+            "DEFAULT_GROUP".into(),
+            "flags.json".into(),
+            "json".into(),
+            "{\"beta\": true}".into(),
+        ),
+        (
+            "ORDERS".into(),
+            "orders.properties".into(),
+            "properties".into(),
+            "retries=3\n".into(),
+        ),
+    ];
+    // Newest first; each entry holds the content before its change (an add: the content added).
+    state.history.insert(
+        "app.yaml".into(),
+        vec![
+            ("3".into(), "U".into(), "server:\n  port: 8080\n".into()),
+            ("2".into(), "U".into(), "server:\n  port: 80\n".into()),
+            ("1".into(), "I".into(), "server:\n  port: 80\n".into()),
+        ],
+    );
+}
+
+fn configs_window(fixture: &Fixture, nacos: &Nacos) -> Client {
+    let mut client = fixture.window(&one(nacos));
+    let deadline = Instant::now() + WAIT;
+    while view_rows(&mut client, "configs", None)
+        .iter()
+        .filter(|row| row.id.starts_with('c'))
+        .count()
+        < 3
+    {
+        assert!(Instant::now() < deadline, "the configs never came");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    client
+}
+
+fn config_id(group: &str, data_id: &str) -> String {
+    format!("c{SEP}dev{SEP}{group}{SEP}{data_id}")
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn configs_of_3x_and_2x_show_by_group_with_their_content_and_changes_as_diffs() {
+    for version in [3, 2] {
+        let nacos = Nacos::start(version);
+        nacos.put("public", shop());
+        shop_configs(&nacos);
+        let fixture = Fixture::new();
+        let mut client = configs_window(&fixture, &nacos);
+        let rows = view_rows(&mut client, "configs", None);
+        // Groups, each with its configs under it, in order.
+        let shown: Vec<(String, String)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    cell(row, "name"),
+                    row.parent
+                        .clone()
+                        .map(|parent| parent.split(SEP).next_back().unwrap_or_default().to_owned())
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("DEFAULT_GROUP".to_owned(), String::new()),
+                ("app.yaml".to_owned(), "DEFAULT_GROUP".to_owned()),
+                ("flags.json".to_owned(), "DEFAULT_GROUP".to_owned()),
+                ("ORDERS".to_owned(), String::new()),
+                ("orders.properties".to_owned(), "ORDERS".to_owned()),
+            ],
+            "Nacos {version}"
+        );
+        // Filters by type, each with its count.
+        let yaml: Vec<String> = view_rows(&mut client, "configs", Some("YAML"))
+            .iter()
+            .filter(|row| row.id.starts_with('c'))
+            .map(|row| cell(row, "name"))
+            .collect();
+        assert_eq!(yaml, ["app.yaml"]);
+        // The content in a block of its type, its lines kept; who changed it and when.
+        let (fields, text) = view_details(
+            &mut client,
+            "configs",
+            &config_id("DEFAULT_GROUP", "app.yaml"),
+        );
+        assert_eq!(
+            text, "```yaml\nserver:\n  port: 9090\n\n```",
+            "Nacos {version}"
+        );
+        assert_eq!(fields.get("Type").map(String::as_str), Some("yaml"));
+        assert_eq!(fields.get("By").map(String::as_str), Some("ops"));
+        assert!(fields.contains_key("Modified"), "{fields:?}");
+        // Asked once: the modified column fills.
+        let row = view_rows(&mut client, "configs", None)
+            .into_iter()
+            .find(|row| row.id == config_id("DEFAULT_GROUP", "app.yaml"))
+            .expect("the row");
+        assert!(!cell(&row, "modified").is_empty(), "{row:?}");
+        // v: the changes, newest first; each a diff of what it changed.
+        let note = client
+            .call_waiting::<RunAction>(
+                &ActionRunParams {
+                    action: "versions".into(),
+                    view: "configs".into(),
+                    item: Some(config_id("DEFAULT_GROUP", "app.yaml")),
+                    message: None,
+                    compose: None,
+                    form: None,
+                    items: None,
+                },
+                Duration::from_mins(1),
+            )
+            .expect("versions")
+            .note
+            .unwrap_or_default();
+        assert_eq!(note, "3 versions of app.yaml");
+        let changes = view_rows(&mut client, "history", None);
+        let operations: Vec<String> = changes.iter().map(|row| cell(row, "operation")).collect();
+        assert_eq!(operations, ["changed", "changed", "added"]);
+        // The newest: from its entry's content (8080) to the config now (9090).
+        let (_, newest) = view_details(&mut client, "history", &changes[0].id);
+        assert!(
+            newest.contains("-  port: 8080\n+  port: 9090\n"),
+            "{newest}"
+        );
+        // The one before: from 80 to the next entry's content, 8080.
+        let (_, middle) = view_details(&mut client, "history", &changes[1].id);
+        assert!(middle.contains("-  port: 80\n+  port: 8080\n"), "{middle}");
+        // The add: what was added, whole.
+        let (_, added) = view_details(&mut client, "history", &changes[2].id);
+        assert!(
+            added.starts_with("Added with this content:") && added.contains("port: 80"),
+            "{added}"
+        );
+        // Contents are held in memory only: no file the plugin wrote holds one.
+        let mut files = vec![fixture.folder.path().to_path_buf()];
+        let mut read = 0;
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(
+                    std::fs::read_dir(&path)
+                        .expect("a folder")
+                        .map(|entry| entry.expect("an entry").path()),
+                );
+            } else {
+                let text =
+                    String::from_utf8_lossy(&std::fs::read(&path).expect("a file")).into_owned();
+                read += 1;
+                assert!(
+                    !text.contains("port: 9090")
+                        && !text.contains("retries=3")
+                        && !text.contains("beta"),
+                    "Nacos {version}: a content in {}",
+                    path.display()
+                );
+            }
+        }
+        assert!(
+            read > 0,
+            "the plugin keeps files: {:?}",
+            fixture.folder.path()
+        );
+        // A config deleted since the list was read: its details say Nacos has no such config.
+        nacos
+            .state()
+            .configs
+            .retain(|config| config.1 != "orders.properties");
+        let gone = client
+            .call::<GetRow>(&RowGetParams {
+                view: "configs".into(),
+                id: config_id("ORDERS", "orders.properties"),
+            })
+            .expect_err("not there");
+        assert!(
+            reason(&gone).contains("no such config"),
+            "Nacos {version}: {}",
+            reason(&gone)
+        );
+        // v on a group says what it does.
+        let refused = client
+            .call_waiting::<RunAction>(
+                &ActionRunParams {
+                    action: "versions".into(),
+                    view: "configs".into(),
+                    item: Some(format!("g{SEP}dev{SEP}ORDERS")),
+                    message: None,
+                    compose: None,
+                    form: None,
+                    items: None,
+                },
+                Duration::from_mins(1),
+            )
+            .expect_err("a group has no versions");
+        assert!(
+            reason(&refused).contains("move to one first"),
+            "{}",
+            reason(&refused)
+        );
+        client.shutdown();
+    }
+}
+
+/// A config changed on the server shows after `R`, on 3.x (its list's md5 changes) and on 2.x
+/// (its list gives no md5: `R` lets the held contents go).
+#[test]
+fn a_config_changed_on_the_server_shows_after_r() {
+    for version in [3, 2] {
+        let nacos = Nacos::start(version);
+        nacos.put("public", shop());
+        shop_configs(&nacos);
+        let fixture = Fixture::new();
+        let mut client = configs_window(&fixture, &nacos);
+        let id = config_id("DEFAULT_GROUP", "app.yaml");
+        let (_, before) = view_details(&mut client, "configs", &id);
+        assert!(before.contains("port: 9090"), "{before}");
+        nacos.state().configs[0].3 = "server:\n  port: 7070\n  host: 0.0.0.0\n".into();
+        act(&mut client, "refresh", None).expect("read again");
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (_, now) = view_details(&mut client, "configs", &id);
+            if now.contains("port: 7070") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "Nacos {version}: still {now}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        client.shutdown();
+    }
+}
+
+#[test]
+fn configs_refused_leave_the_services_and_say_why() {
+    let nacos = Nacos::start(3);
+    nacos.put("public", shop());
+    nacos.state().no_configs = true;
+    let fixture = Fixture::new();
+    let mut client = fixture.window(&one(&nacos));
+    read(&mut client);
+    let rows = view_rows(&mut client, "configs", None);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(cell(&rows[0], "kind"), "configs not read");
+    let (_, why) = view_details(&mut client, "configs", &format!("r{SEP}dev"));
+    assert!(why.contains("no right to read configs"), "{why}");
+    // The services stand.
+    assert!(
+        rows_of(&mut client)
+            .iter()
+            .any(|row| row.id.starts_with('s'))
+    );
+    client.shutdown();
+}
+
+#[test]
+fn a_cut_config_list_is_said_and_a_config_past_it_is_asked_of_nacos() {
+    let nacos = Nacos::start(3);
+    nacos.put("public", shop());
+    shop_configs(&nacos);
+    nacos.state().configs_endless = true;
+    let fixture = Fixture::new();
+    let window = configs_window(&fixture, &nacos);
+    let (failed, listed) = tool(&mut fixture.agents(&one(&nacos)), "configs", json!({}));
+    assert!(!failed, "{listed}");
+    assert!(
+        listed.contains("3 configs (Only the first 5,000 configs are shown.)"),
+        "{listed}"
+    );
+    // Past the cut: Nacos is asked (here it has none such), not refused from the list.
+    nacos.state().asked.clear();
+    let (failed, none) = tool(
+        &mut fixture.agents(&one(&nacos)),
+        "config",
+        json!({"data_id": "nope.yaml", "history": true}),
+    );
+    assert!(!failed, "{none}");
+    assert!(
+        none.starts_with("0 changes of DEFAULT_GROUP · nope.yaml"),
+        "{none}"
+    );
+    assert!(
+        nacos
+            .state()
+            .asked
+            .iter()
+            .any(|asked| asked.contains("history/list") && asked.contains("nope.yaml")),
+        "{:?}",
+        nacos.state().asked
+    );
+    window.shutdown();
+}
+
+#[test]
+fn agents_list_configs_read_a_content_only_when_the_person_says_yes_and_read_changes() {
+    let nacos = Nacos::start(3);
+    nacos.put("public", shop());
+    shop_configs(&nacos);
+    let fixture = Fixture::new();
+    // The window reads first and keeps what it read for agents.
+    let window = configs_window(&fixture, &nacos);
+    let (failed, listed) = tool(&mut fixture.agents(&one(&nacos)), "configs", json!({}));
+    assert!(!failed, "{listed}");
+    // The same each time: another run's answer, and the window's rows read twice.
+    let (_, again) = tool(&mut fixture.agents(&one(&nacos)), "configs", json!({}));
+    assert_eq!(listed, again);
+    let mut window = window;
+    let rows = serde_json::to_string(&view_rows(&mut window, "configs", None)).expect("json");
+    let rows_again = serde_json::to_string(&view_rows(&mut window, "configs", None)).expect("json");
+    assert_eq!(rows, rows_again);
+    assert!(
+        listed.contains("DEFAULT_GROUP · app.yaml  type=yaml")
+            && listed.contains("ORDERS · orders.properties"),
+        "{listed}"
+    );
+    assert!(!listed.contains("port: 9090"), "never contents: {listed}");
+    // History needs no question.
+    let (failed, changes) = tool(
+        &mut fixture.agents(&one(&nacos)),
+        "config",
+        json!({"data_id": "app.yaml", "history": true}),
+    );
+    assert!(!failed, "{changes}");
+    assert!(
+        changes.starts_with("3 changes of DEFAULT_GROUP · app.yaml")
+            && changes.contains("added by ops from 10.0.0.9"),
+        "{changes}"
+    );
+    // Content: the person cannot be asked here: refused, nothing given.
+    let (failed, refused) = tool(
+        &mut fixture.agents(&one(&nacos)),
+        "config",
+        json!({"data_id": "app.yaml"}),
+    );
+    assert!(failed && refused.contains("cannot be asked"), "{refused}");
+    // A config not there.
+    let (failed, none) = tool(
+        &mut fixture.agents(&one(&nacos)),
+        "config",
+        json!({"data_id": "nope.yaml"}),
+    );
+    assert!(
+        failed && none.contains("No config DEFAULT_GROUP · nope.yaml"),
+        "{none}"
+    );
+    // The person says yes: the content, once asked a run; says no: refused.
+    for (says, given) in [(Answer::Yes, true), (Answer::No, false)] {
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let heard = Arc::clone(&asked);
+        let confirm = Confirm::by(Arc::new(move |message: &str| {
+            heard
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(message.to_owned());
+            says
+        }));
+        let mut asking = Fixture::new();
+        asking.host = asking.host.clone().asking(confirm.clone());
+        std::fs::create_dir_all(asking.path("data")).expect("a folder");
+        std::fs::copy(
+            fixture.path("data").join("registry.json"),
+            asking.path("data").join("registry.json"),
+        )
+        .expect("copied");
+        let mut agents = asking.agents(&one(&nacos));
+        confirm.open_for("Discovery (discovery)".into());
+        let (failed, text) = tool(&mut agents, "config", json!({"data_id": "app.yaml"}));
+        confirm.close();
+        assert_eq!(!failed, given, "{text}");
+        let questions = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(questions.len(), 1, "{questions:?}");
+        assert!(
+            questions[0].contains("DEFAULT_GROUP · app.yaml") && questions[0].contains("passwords"),
+            "{questions:?}"
+        );
+        if given {
+            assert!(text.ends_with("server:\n  port: 9090\n"), "{text}");
+            // Allowed for the run: the next config is not asked again.
+            confirm.open_for("Discovery (discovery)".into());
+            let (failed, flags) = tool(&mut agents, "config", json!({"data_id": "flags.json"}));
+            confirm.close();
+            assert!(!failed && flags.ends_with("{\"beta\": true}"), "{flags}");
+            assert_eq!(
+                asked.lock().unwrap_or_else(PoisonError::into_inner).len(),
+                1
+            );
+        } else {
+            assert!(text.contains("did not allow"), "{text}");
+        }
+        agents.shutdown();
+    }
+    window.shutdown();
+}
+
+/// A real Nacos (3.x or 2.x) with the config `app.yaml` in `DEFAULT_GROUP`, published twice
+/// (`port: 8080`, then `port: 9090`): `DISCOVERY_CONFIGS_NACOS` (its address),
+/// `DISCOVERY_USER`, `DISCOVERY_PASSWORD`. As `docs/acceptance-batch-1210.md` starts them.
+#[test]
+#[ignore = "needs a real Nacos with a config published twice: see docs/acceptance-batch-1210.md"]
+fn real_nacos_configs() {
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let fixture = Fixture::new();
+    fixture.set_secret("source:registries:dev:password", &var("DISCOVERY_PASSWORD"));
+    let mut client = fixture.window(&json!([]));
+    let mut fields = BTreeMap::new();
+    fields.insert("name".to_owned(), SourceValue::Text("dev".into()));
+    fields.insert(
+        "address".to_owned(),
+        SourceValue::Text(var("DISCOVERY_CONFIGS_NACOS")),
+    );
+    fields.insert(
+        "username".to_owned(),
+        SourceValue::Text(var("DISCOVERY_USER")),
+    );
+    fields.insert(
+        "password".to_owned(),
+        SourceValue::Secret {
+            secret: "source:registries:dev:password".into(),
+        },
+    );
+    client
+        .call_waiting::<AddSource>(
+            &SourceAddParams {
+                view: "registries".into(),
+                fields,
+                proposal: None,
+            },
+            Duration::from_mins(1),
+        )
+        .expect("added");
+    let id = config_id("DEFAULT_GROUP", "app.yaml");
+    let deadline = Instant::now() + WAIT;
+    while !view_rows(&mut client, "configs", None)
+        .iter()
+        .any(|row| row.id == id)
+    {
+        assert!(
+            Instant::now() < deadline,
+            "{:?}",
+            view_rows(&mut client, "configs", None)
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let (fields, text) = view_details(&mut client, "configs", &id);
+    assert!(text.contains("port: 9090"), "{text}");
+    assert_eq!(
+        fields.get("Type").map(String::as_str),
+        Some("yaml"),
+        "{fields:?}"
+    );
+    assert!(fields.contains_key("Modified"), "{fields:?}");
+    client
+        .call_waiting::<RunAction>(
+            &ActionRunParams {
+                action: "versions".into(),
+                view: "configs".into(),
+                item: Some(id),
+                message: None,
+                compose: None,
+                form: None,
+                items: None,
+            },
+            Duration::from_mins(1),
+        )
+        .expect("versions");
+    let changes = view_rows(&mut client, "history", None);
+    let operations: Vec<String> = changes.iter().map(|row| cell(row, "operation")).collect();
+    assert_eq!(operations, ["changed", "added"]);
+    let (_, newest) = view_details(&mut client, "history", &changes[0].id);
+    assert!(
+        newest.contains("-port: 8080") || newest.contains("-  port: 8080"),
+        "{newest}"
+    );
+    assert!(
+        newest.contains("+port: 9090") || newest.contains("+  port: 9090"),
+        "{newest}"
+    );
+    let (_, added) = view_details(&mut client, "history", &changes[1].id);
+    assert!(added.contains("port: 8080"), "{added}");
+    client.shutdown();
 }

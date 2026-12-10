@@ -35,6 +35,9 @@ pub struct Connection {
     pub password_env: Option<String>,
     #[serde(default)]
     pub tls: String,
+    /// Which keys the tree shows (Redis only): a SCAN pattern; empty is `*`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub keys: String,
     #[serde(skip)]
     pub from_settings: bool,
 }
@@ -195,6 +198,7 @@ mod tests {
             password_secret: None,
             password_env: None,
             tls: String::new(),
+            keys: String::new(),
             from_settings: false,
         };
         let mut writes = Writes::new();

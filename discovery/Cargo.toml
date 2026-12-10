@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-discovery"
-description = "Service discovery in UnifyTerm: the services and instances of your Nacos registries, and whether each gRPC instance really serves (its health and methods, through grpcurl), for you and for agents."
-version = "0.1.1"
+description = "Service discovery in UnifyTerm: the services and instances of your Nacos registries, whether each gRPC instance really serves (its health and methods, through grpcurl), and the registries' configs with their history, for you and for agents."
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,12 +12,12 @@ publish = false
 [package.metadata.ut-plugin]
 name = "discovery"
 title = "Service discovery"
-description = "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); agents read the same; nothing is changed"
+description = "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); and the configs of the same registries (Nacos's config center) with each one's content and its changes as diffs; agents read the same; nothing is changed"
 needs = []
 
 [package.metadata.ut-plugin.translations.zh]
 title = "服务发现"
-description = "你的 Nacos 注册中心里的服务，实例列在服务下面：Nacos 的健康、权重和元数据；对 gRPC 实例，查它是否真的能用、有哪些方法（health 和 reflection，通过 grpcurl）；agent 读到同样的内容；插件不改任何东西"
+description = "你的 Nacos 注册中心里的服务，实例列在服务下面：Nacos 的健康、权重和元数据；对 gRPC 实例，查它是否真的能用、有哪些方法（health 和 reflection，通过 grpcurl）；以及同一注册中心里的配置（Nacos 配置中心）：每个配置的内容，和它的每次修改（以 diff 显示）；agent 读到同样的内容；插件不改任何东西"
 
 [lints]
 workspace = true
@@ -31,6 +31,7 @@ anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+similar = "2"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "socks-proxy"] }
 ut-plugin-kit = { path = "../kit" }
 

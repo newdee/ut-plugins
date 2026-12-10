@@ -13,9 +13,14 @@ a pretend Nacos on this machine (127.0.0.1), and its `grpcurl` setting names `fa
   - `inventory-service`: 2 clusters (`bj`, `sh`); one instance has no health service.
   - `user-service`: 3 HTTP instances, one disabled (not probed: not gRPC).
   - `notify-service`: no instances. `report-job` (group `BATCH`): nothing answers at its port.
-- [`nacos.ps1`](nacos.ps1) is the pretend Nacos (3.x): it answers the plugin's one read with
-  `services.json`, read again each time, so an edit (an instance going unhealthy, say) shows at
-  the plugin's next read (30 s, or `R`).
+- [`configs.json`](configs.json) holds 4 made-up configs (YAML, properties, JSON in
+  `DEFAULT_GROUP`; XML in `BATCH`) and the history of two: `order-service.yaml` was added, its
+  port changed from 8080 to 9090, then its timeout from 3s to 5s; `feature-flags.json` turned
+  `newCheckout` on.
+- [`nacos.ps1`](nacos.ps1) is the pretend Nacos (3.x): it answers the plugin's reads (services,
+  configs, a config's content, its history) from these two files, read again each time, so an
+  edit (an instance going unhealthy, a config changed) shows at the plugin's next read (30 s, or
+  `R`).
 - `fake_grpcurl` answers by port: 50051 SERVING, 50052 NOT_SERVING, 50054 no health service,
   50055 TLS only, any other nothing listening. The addresses (10.0.x.x) are never connected to.
 
@@ -45,4 +50,7 @@ settings to go back.
 4. Restart the plugin (or UnifyTerm). The services show with their instances under them; the
    Trouble filter shows the unhealthy and disabled ones. `p` on a service probes its instances
    (a second); the details of `order-service` then list its methods.
-5. To start again, remove the plugin's `probes.json` (in its data folder).
+5. The Configs view shows the 4 configs by group. The details of `feature-flags.json` show its
+   JSON laid out (UnifyTerm 0.38); `v` on `order-service.yaml` shows its 3 changes in the History
+   view, each one's details a diff (the newest: `-  timeout: 3s`, `+  timeout: 5s`).
+6. To start again, remove the plugin's `probes.json` (in its data folder).

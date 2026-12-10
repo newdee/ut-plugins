@@ -103,6 +103,59 @@ pub struct Read {
     /// More services than [`PAGES_MOST`] pages hold: the first are kept.
     pub cut: bool,
     pub version: Version,
+    /// The configs, and whether they were cut; or why they could not be read.
+    pub configs: Result<(Vec<Config>, bool), Failure>,
+}
+
+/// A config as the list names it. Its content is never kept in a file (configs hold passwords):
+/// 2.x's list carries it, held in memory only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Config {
+    pub data_id: String,
+    pub group: String,
+    /// Nacos's type: yaml, properties, json, xml, text, html.
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub app: String,
+    #[serde(default)]
+    pub md5: String,
+    #[serde(skip)]
+    pub content: Option<String>,
+}
+
+/// A config whole, as one config's request answers.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Full {
+    pub content: String,
+    /// The content was longer than [`CONTENT_MOST`]: only its start is here.
+    pub cut: bool,
+    pub md5: String,
+    pub kind: String,
+    pub app: String,
+    /// When it was last changed, in milliseconds.
+    pub modified: Option<i64>,
+    pub by: String,
+    pub description: String,
+}
+
+/// A config's name: its group and data id.
+#[derive(Debug, Clone, Copy)]
+pub struct Named<'a> {
+    pub group: &'a str,
+    pub data_id: &'a str,
+}
+
+/// One change of a config, as its history lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// Nacos's id of the entry (`nid`).
+    pub id: String,
+    /// `I` added, `U` changed, `D` deleted.
+    pub operation: String,
+    pub by: String,
+    pub from: String,
+    pub at: Option<i64>,
 }
 
 /// Why a read failed, for the plugin to say in its words.
@@ -120,6 +173,8 @@ pub enum Failure {
     Network(String),
     /// The answer is not what Nacos answers.
     Malformed(String),
+    /// The config asked is not there: 2.x answers nothing, 3.x 404 (code 20004).
+    NoConfig,
     /// The read took longer than its time.
     Slow,
 }
@@ -194,56 +249,231 @@ impl Client {
         token: &mut Option<Token>,
         until: Instant,
     ) -> Result<Read, Failure> {
-        let base = base_of(target.address);
-        let mut services = Vec::new();
+        let namespace = encoded(target.namespace.trim());
+        let (items, cut) = self.paged(version, target, token, until, |page| {
+            format!(
+                "{}?namespaceId={namespace}&withInstances=true&pageNo={page}&pageSize={PAGE_SIZE}",
+                version.list_path()
+            )
+        })?;
+        // One service Nacos describes oddly (no name) is left out; the others are read.
+        let services = in_order(
+            items
+                .iter()
+                .filter_map(|item| service_of(item).ok())
+                .collect(),
+        );
+        // The configs, in the same read: their failure (no right to read them, an old server) is
+        // the configs' own, and the services stand.
+        let configs = self.configs_as(version, target, token, until);
+        Ok(Read {
+            services,
+            cut,
+            version,
+            configs,
+        })
+    }
+
+    fn configs_as(
+        &self,
+        version: Version,
+        target: &Target<'_>,
+        token: &mut Option<Token>,
+        until: Instant,
+    ) -> Result<(Vec<Config>, bool), Failure> {
+        let namespace = encoded(target.namespace.trim());
+        let tenant = encoded(tenant_of(target.namespace));
+        let (items, cut) = self.paged(version, target, token, until, |page| match version {
+            Version::V3 => format!(
+                "/v3/admin/cs/config/list?namespaceId={namespace}&pageNo={page}&pageSize={PAGE_SIZE}"
+            ),
+            Version::V2 => format!(
+                "/v1/cs/configs?search=blur&dataId=&group=&tenant={tenant}&pageNo={page}&pageSize={PAGE_SIZE}"
+            ),
+        })?;
+        let mut configs: Vec<Config> = items.iter().filter_map(config_of).collect();
+        configs.sort_by(|a, b| {
+            a.group
+                .cmp(&b.group)
+                .then_with(|| a.data_id.cmp(&b.data_id))
+        });
+        configs
+            .dedup_by(|later, first| later.group == first.group && later.data_id == first.data_id);
+        Ok((configs, cut))
+    }
+
+    /// One config whole: its content and when it was changed, by whom.
+    pub fn config(
+        &self,
+        version: Version,
+        target: &Target<'_>,
+        token: &mut Option<Token>,
+        until: Instant,
+        config: Named<'_>,
+    ) -> Result<Full, Failure> {
+        let Named { group, data_id } = config;
+        let path = match version {
+            Version::V3 => format!(
+                "/v3/admin/cs/config?dataId={}&groupName={}&namespaceId={}",
+                encoded(data_id),
+                encoded(group),
+                encoded(target.namespace.trim())
+            ),
+            Version::V2 => format!(
+                "/v1/cs/configs?show=all&dataId={}&group={}&tenant={}",
+                encoded(data_id),
+                encoded(group),
+                encoded(tenant_of(target.namespace))
+            ),
+        };
+        let body = match self.ask(version, target, token, until, &path) {
+            Err(Failure::Status(404, _) | Failure::Nacos(20004, _)) => {
+                return Err(Failure::NoConfig);
+            }
+            other => other?,
+        };
+        if body.as_str().is_some_and(|text| text.trim().is_empty()) || body.is_null() {
+            return Err(Failure::NoConfig);
+        }
+        full_of(&body)
+    }
+
+    /// A config's changes, newest first: the last [`PAGE_SIZE`] Nacos keeps.
+    pub fn history(
+        &self,
+        version: Version,
+        target: &Target<'_>,
+        token: &mut Option<Token>,
+        until: Instant,
+        config: Named<'_>,
+    ) -> Result<Vec<Change>, Failure> {
+        let Named { group, data_id } = config;
+        let path = match version {
+            Version::V3 => format!(
+                "/v3/admin/cs/history/list?dataId={}&groupName={}&namespaceId={}&pageNo=1&pageSize={PAGE_SIZE}",
+                encoded(data_id),
+                encoded(group),
+                encoded(target.namespace.trim())
+            ),
+            Version::V2 => format!(
+                "/v1/cs/history?search=accurate&dataId={}&group={}&tenant={}&pageNo=1&pageSize={PAGE_SIZE}",
+                encoded(data_id),
+                encoded(group),
+                encoded(tenant_of(target.namespace))
+            ),
+        };
+        let (items, _) = page_of(self.ask(version, target, token, until, &path)?)?;
+        Ok(items.iter().filter_map(change_of).collect())
+    }
+
+    /// The content a change's entry holds: what the config was before it (Nacos keeps the old
+    /// content with an update or a delete, the new one with an add).
+    pub fn change_content(
+        &self,
+        version: Version,
+        target: &Target<'_>,
+        token: &mut Option<Token>,
+        until: Instant,
+        config: Named<'_>,
+        id: &str,
+    ) -> Result<String, Failure> {
+        let Named { group, data_id } = config;
+        let path = match version {
+            Version::V3 => format!(
+                "/v3/admin/cs/history?nid={}&dataId={}&groupName={}&namespaceId={}",
+                encoded(id),
+                encoded(data_id),
+                encoded(group),
+                encoded(target.namespace.trim())
+            ),
+            Version::V2 => format!(
+                "/v1/cs/history?nid={}&dataId={}&group={}&tenant={}",
+                encoded(id),
+                encoded(data_id),
+                encoded(group),
+                encoded(tenant_of(target.namespace))
+            ),
+        };
+        let body = self.ask(version, target, token, until, &path)?;
+        Ok(content_of(&body))
+    }
+
+    /// Every page of a list (at most [`PAGES_MOST`]), logged in again once when the token is
+    /// refused; whether the list was cut.
+    fn paged(
+        &self,
+        version: Version,
+        target: &Target<'_>,
+        token: &mut Option<Token>,
+        until: Instant,
+        path: impl Fn(usize) -> String,
+    ) -> Result<(Vec<Value>, bool), Failure> {
+        let mut all = Vec::new();
         let mut page = 1;
+        loop {
+            let body = self.answered(version, target, token, until, &path(page), page == 1)?;
+            let (items, pages) = page_of(body)?;
+            let got = items.len();
+            all.extend(items);
+            let last = pages.map_or(got < PAGE_SIZE, |pages| page >= pages) || got == 0;
+            if last || page >= PAGES_MOST {
+                return Ok((all, !last));
+            }
+            page += 1;
+        }
+    }
+
+    /// One request's answer, Nacos's `{code, data}` taken off.
+    fn ask(
+        &self,
+        version: Version,
+        target: &Target<'_>,
+        token: &mut Option<Token>,
+        until: Instant,
+        path: &str,
+    ) -> Result<Value, Failure> {
+        unwrapped(self.answered(version, target, token, until, path, false)?)
+    }
+
+    /// One request: logged in first when a username is set, and again once when the server no
+    /// longer takes the token. `first`: a 404 there says the server is not this version.
+    fn answered(
+        &self,
+        version: Version,
+        target: &Target<'_>,
+        token: &mut Option<Token>,
+        until: Instant,
+        path: &str,
+        first: bool,
+    ) -> Result<Value, Failure> {
+        let url = format!("{}{path}", base_of(target.address));
         let mut logged_in_now = false;
         loop {
             if Instant::now() >= until {
                 return Err(Failure::Slow);
             }
             let held = self.token_for(version, target, token, until)?;
-            let url = format!(
-                "{base}{}?namespaceId={}&withInstances=true&pageNo={page}&pageSize={PAGE_SIZE}",
-                version.list_path(),
-                encoded(target.namespace.trim()),
-            );
             let answer = self.get(version, &url, held.as_deref())?;
             match answer.status {
-                404 if page == 1 => return Err(Failure::NotNacos),
+                404 if first => return Err(Failure::NotNacos),
                 401 | 403 if held.is_some() && !logged_in_now => {
                     // A token the server no longer takes (it restarted, its key changed): one new
-                    // login, then the same page again.
+                    // login, then the same request again.
                     *token = None;
                     logged_in_now = true;
-                    continue;
                 }
                 401 | 403 => return Err(Failure::Refused(said(&answer.body))),
                 status if !(200..300).contains(&status) => {
                     // A 2.x server asked a 3.x path may answer 400 or 501 with its own page.
-                    if page == 1 && version == Version::V3 && is_not_found_page(&answer.body) {
+                    if first && version == Version::V3 && is_not_found_page(&answer.body) {
                         return Err(Failure::NotNacos);
                     }
                     return Err(Failure::Status(status, said(&answer.body)));
                 }
-                _ => {}
+                _ => return Ok(answer.body),
             }
-            let (items, pages) = page_of(answer.body)?;
-            let got = items.len();
-            // One service Nacos describes oddly (no name) is left out; the others are read.
-            services.extend(items.iter().filter_map(|item| service_of(item).ok()));
-            let last = pages.map_or(got < PAGE_SIZE, |pages| page >= pages) || got == 0;
-            if last || page >= PAGES_MOST {
-                return Ok(Read {
-                    services: in_order(services),
-                    cut: !last,
-                    version,
-                });
-            }
-            page += 1;
         }
     }
-
     /// The token to send: none without a username; the one kept while it holds; else a new login.
     fn token_for(
         &self,
@@ -580,6 +810,114 @@ fn instance_of(host: &Value, cluster: &str) -> Instance {
     }
 }
 
+/// The namespace as 2.x's config paths name it: the public one is the empty tenant.
+fn tenant_of(namespace: &str) -> &str {
+    let namespace = namespace.trim();
+    if namespace == "public" { "" } else { namespace }
+}
+
+/// What a config's content is cut to (more is not shown).
+pub const CONTENT_MOST: usize = 1024 * 1024;
+
+fn text_at(item: &Value, keys: &[&str]) -> String {
+    keys.iter()
+        .find_map(|key| item.get(*key).and_then(Value::as_str))
+        .map(plain)
+        .unwrap_or_default()
+}
+
+/// Content as Nacos gives it: whole (its lines kept), cut to [`CONTENT_MOST`] bytes.
+fn content_of(item: &Value) -> String {
+    content_kept(item).0
+}
+
+/// Content as Nacos gives it, cut to [`CONTENT_MOST`] bytes at a character's end, and whether
+/// it was cut (said by the cut itself: a cut before a long character leaves fewer bytes).
+fn content_kept(item: &Value) -> (String, bool) {
+    let content = item
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if content.len() <= CONTENT_MOST {
+        return (content.to_owned(), false);
+    }
+    let mut end = CONTENT_MOST;
+    while !content.is_char_boundary(end) {
+        end -= 1;
+    }
+    (content[..end].to_owned(), true)
+}
+
+/// Milliseconds from a number, or from 2.x's ISO time (`2026-12-10T16:44:06.242+08:00`); 0 is
+/// none (3.1's list gives 0).
+fn millis_at(item: &Value, keys: &[&str]) -> Option<i64> {
+    keys.iter().find_map(|key| match item.get(*key)? {
+        Value::Number(number) => number.as_i64().filter(|at| *at > 0),
+        Value::String(text) => chrono::DateTime::parse_from_rfc3339(text)
+            .ok()
+            .map(|at| at.timestamp_millis()),
+        _ => None,
+    })
+}
+
+/// A config of a list: 3.x's `groupName`, 2.x's `group`.
+fn config_of(item: &Value) -> Option<Config> {
+    let data_id = text_at(item, &["dataId"]);
+    if data_id.is_empty() {
+        return None;
+    }
+    let group = text_at(item, &["groupName", "group"]);
+    Some(Config {
+        data_id,
+        group: if group.is_empty() {
+            "DEFAULT_GROUP".to_owned()
+        } else {
+            group
+        },
+        kind: text_at(item, &["type"]),
+        app: text_at(item, &["appName"]),
+        md5: text_at(item, &["md5"]),
+        content: item
+            .get("content")
+            .and_then(Value::as_str)
+            .map(|_| content_of(item)),
+    })
+}
+
+fn full_of(body: &Value) -> Result<Full, Failure> {
+    if !body.is_object() {
+        return Err(Failure::Malformed(
+            "the config's answer is not an object".into(),
+        ));
+    }
+    let (content, cut) = content_kept(body);
+    Ok(Full {
+        content,
+        cut,
+        md5: text_at(body, &["md5"]),
+        kind: text_at(body, &["type"]),
+        app: text_at(body, &["appName"]),
+        modified: millis_at(body, &["modifyTime", "lastModifiedTime"]),
+        by: text_at(body, &["createUser", "srcUser"]),
+        description: text_at(body, &["desc"]),
+    })
+}
+
+fn change_of(item: &Value) -> Option<Change> {
+    let id = match item.get("id")? {
+        Value::String(id) => id.clone(),
+        Value::Number(id) => id.to_string(),
+        _ => return None,
+    };
+    Some(Change {
+        id,
+        operation: text_at(item, &["opType"]),
+        by: text_at(item, &["srcUser"]),
+        from: text_at(item, &["srcIp"]),
+        at: millis_at(item, &["modifyTime", "lastModifiedTime"]),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -714,5 +1052,47 @@ mod tests {
         );
         assert_eq!(instance.address(), "[fd00::1]:50051");
         assert!(instance.healthy && instance.enabled);
+    }
+
+    #[test]
+    fn content_is_said_cut_by_the_cut_not_by_its_length() {
+        let exactly = "a".repeat(CONTENT_MOST);
+        let (kept, cut) = content_kept(&json!({"content": exactly}));
+        assert_eq!(
+            (kept.len(), cut),
+            (CONTENT_MOST, false),
+            "whole, though at the most"
+        );
+        // A 3-byte character across the most: the cut leaves CONTENT_MOST - 1 bytes.
+        let across = format!("{}订", "a".repeat(CONTENT_MOST - 1));
+        let (kept, cut) = content_kept(&json!({"content": across}));
+        assert_eq!((kept.len(), cut), (CONTENT_MOST - 1, true));
+    }
+
+    /// Names come from whoever published the config: a row id's separator, a line break or a
+    /// terminal's escape never reach a cell, an id or a tool's line.
+    #[test]
+    fn a_config_s_names_are_plain_one_line_text() {
+        let config = config_of(&json!({
+            "dataId": "app\u{1f}x\n\u{1b}[31mred.yaml",
+            "groupName": "G\r\nROUP\u{202e}",
+            "type": "yaml",
+            "appName": "\u{7}shop",
+        }))
+        .expect("a config");
+        for text in [&config.data_id, &config.group, &config.app] {
+            assert!(
+                !text.chars().any(|c| c.is_control() || c == '\u{202e}'),
+                "{text:?}"
+            );
+        }
+        assert!(config.data_id.ends_with("red.yaml"), "{:?}", config.data_id);
+        let change = change_of(
+            &json!({"id": 1, "opType": "U", "srcUser": "ops\u{1b}]0;x\u{7}",
+                                       "srcIp": "10.0.0.9\n"}),
+        )
+        .expect("a change");
+        assert!(!change.by.chars().any(char::is_control), "{:?}", change.by);
+        assert_eq!(change.from, "10.0.0.9");
     }
 }

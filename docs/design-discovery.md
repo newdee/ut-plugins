@@ -167,3 +167,48 @@ kept file is set aside by the kit, in whichever run reads it first).
   lines for `list` and `describe`; tests hold the forms of grpcurl 1.9.
 - Instances that speak gRPC on another port with no metadata to say so: probed at `port`, failing
   plainly; the person sees why.
+
+## 11. Configs (Nacos's config center, discovery 0.2.0)
+
+The same registries also hold configs. The person asks: what configs are there, what is in one,
+and who changed it, when, and how. The plugin shows them, read only, from the same server, with the
+same account and login.
+
+- **View `configs`**: a tree table with details, like `services`.
+  - Rows: registry (when more than one) → group → config (its `dataId`).
+  - Columns: name (`dataId`, grows), group, type (Nacos's: yaml, properties, json, xml, text,
+    html), app, md5 (first 8), modified (time; filled once the config was read: Nacos 3.1's list
+    gives 0 for it).
+  - Filters: All, YAML, Properties, JSON, Text, Other (a type not named). Counts for each.
+  - Details: the registry, namespace, group, type, app, md5, modified, then the content. JSON is
+    shown as `json` (laid out and colored, UnifyTerm 0.38); other types as Markdown with the
+    content in a code block of its type (` ```yaml `), so it keeps its lines.
+  - Keys: `v` versions (the config's history, below), `R` read again.
+- **View `history`**: the versions of the config `v` was pressed on (or the last one).
+  - Columns: when, operation (Nacos's: added, changed, deleted, as `I`, `U`, `D`), by (the
+    operator Nacos kept), from (source IP), config (group · data id).
+  - Details: what that operation changed, as a diff (`diff`). Nacos keeps in a history entry the
+    content from before its operation (checked on 3.1.1: the `U` entry of a change from 8080 to 9090
+    holds 8080), so an entry's diff is its content against the next entry's content, or against the
+    config's content for the newest entry. An `I` entry holds what was added: shown whole.
+- **Reading**: list `GET {address}/v3/admin/cs/config/list?namespaceId&pageNo&pageSize=100` on 3.x,
+  `GET {address}/v1/cs/configs?search=blur&dataId=&group=&tenant&pageNo&pageSize=100` on 2.x; a
+  config's content `GET /v3/admin/cs/config?dataId&groupName&namespaceId` (2.x
+  `GET /v1/cs/configs?show=all&dataId&group&tenant`). A config not there: 3.x answers 404 with code
+  20004, 2.x 200 with an empty body; both are said as Nacos having no such config. History
+  `GET /v3/admin/cs/history/list?…` and one version `GET /v3/admin/cs/history?nid&dataId&groupName&namespaceId` (2.x `/v1/cs/history`). Exact
+  paths and fields checked against Nacos 3.x and 2.x in acceptance (as §5 did for services).
+  - The list is read with the services, every `refresh_seconds`; a config's content when the
+    cursor stops on it (kept in memory, 200 configs), its history on `v`.
+  - Bounds: 50 pages (5,000 configs), content 1 MiB shown (more: the first 1 MiB and a note,
+    said by the cut itself). A cut list says so, in the window and to agents.
+  - A content is held while the list's md5 is the same (2.x's list gives none: a minute), and
+    until `R`, which lets every held content go.
+- **Agents**: `discovery_configs {registry?, group?, query?, limit?}` (data id, group, type, app,
+  md5; never contents) and `discovery_config {data_id, group?, registry?, history?}` (its content
+  now, marked as data; with `history: true` its changes, asking nothing). A config past a cut list
+  is asked of the one registry whose list was cut. Both read only. Configs often hold secrets: the tool's description
+  says so, and UnifyTerm asks the person before an agent's first `discovery_config` in a run
+  (`person/confirm`, as db asks).
+- **Not now**: publishing, rolling back, deleting, listening. A config change goes through the
+  console or CI; the plugin is for looking.

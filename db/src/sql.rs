@@ -8,6 +8,7 @@ pub enum Engine {
     Postgres,
     Mysql,
     Sqlite,
+    Redis,
 }
 
 impl Engine {
@@ -16,6 +17,7 @@ impl Engine {
             "postgres" | "postgresql" => Some(Self::Postgres),
             "mysql" | "mariadb" => Some(Self::Mysql),
             "sqlite" => Some(Self::Sqlite),
+            "redis" | "valkey" => Some(Self::Redis),
             _ => None,
         }
     }
@@ -25,6 +27,7 @@ impl Engine {
             Self::Postgres => "postgres",
             Self::Mysql => "mysql",
             Self::Sqlite => "sqlite",
+            Self::Redis => "redis",
         }
     }
 
@@ -33,8 +36,61 @@ impl Engine {
         match self {
             Self::Mysql => format!("`{}`", name.replace('`', "``")),
             Self::Postgres | Self::Sqlite => format!("\"{}\"", name.replace('"', "\"\"")),
+            // A key is a value, never written into a command's text.
+            Self::Redis => name.to_owned(),
         }
     }
+
+    /// The server's port when the address gives none; none for a file.
+    pub fn default_port(self) -> Option<u16> {
+        match self {
+            Self::Postgres => Some(5432),
+            Self::Mysql => Some(3306),
+            Self::Redis => Some(6379),
+            Self::Sqlite => None,
+        }
+    }
+
+    /// Whether `text` holds no statement (Redis: no command).
+    pub fn empty(self, text: &str) -> bool {
+        match self {
+            Self::Redis => text.trim().is_empty(),
+            _ => empty(text),
+        }
+    }
+
+    /// Why `text` is dangerous, when it is (design 5; Redis: design 10).
+    pub fn dangerous(self, text: &str) -> Option<&'static str> {
+        match self {
+            Self::Redis => crate::engines::redis::dangerous(text),
+            _ => dangerous(text),
+        }
+    }
+
+    /// A preview's filter and order as the engine takes them, or why not: SQL engines take parts
+    /// of one statement (no `;`); Redis takes a pattern, and keeps its own order.
+    pub fn preview_parts(self, filter: &str, order: &str) -> Result<(), PartRefused> {
+        match self {
+            Self::Redis if !order.trim().is_empty() => Err(PartRefused::NoOrder),
+            Self::Redis => Ok(()),
+            _ if [filter, order]
+                .iter()
+                .any(|part| words(part).iter().any(|word| word == ";")) =>
+            {
+                Err(PartRefused::OneStatement)
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Why a preview's filter or order is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartRefused {
+    /// A `;` would end the statement.
+    OneStatement,
+    /// Redis keeps its own order.
+    NoOrder,
 }
 
 /// The words of `sql` outside strings, quoted names and comments, uppercased, with `;` as a word
@@ -227,5 +283,22 @@ mod tests {
         assert_eq!(Engine::Mysql.quoted("a`b"), "`a``b`");
         assert_eq!(Engine::from_name("MariaDB"), Some(Engine::Mysql));
         assert_eq!(Engine::from_name("oracle"), None);
+        assert_eq!(Engine::from_name("Valkey"), Some(Engine::Redis));
+        assert_eq!(Engine::Redis.default_port(), Some(6379));
+        assert_eq!(Engine::Sqlite.default_port(), None);
+        assert!(Engine::Redis.empty("  "));
+        assert!(!Engine::Redis.empty("PING"));
+        assert_eq!(Engine::Redis.dangerous("flushdb"), Some("FLUSHDB"));
+        assert_eq!(Engine::Postgres.dangerous("flushdb"), None);
+        assert_eq!(Engine::Redis.preview_parts("user:*", ""), Ok(()));
+        assert_eq!(
+            Engine::Redis.preview_parts("", "id"),
+            Err(PartRefused::NoOrder)
+        );
+        assert_eq!(
+            Engine::Mysql.preview_parts("a=1; drop t", ""),
+            Err(PartRefused::OneStatement)
+        );
+        assert_eq!(Engine::Mysql.preview_parts("a=';'", ""), Ok(()));
     }
 }

@@ -6,10 +6,13 @@ use std::time::Duration;
 use anyhow::Result;
 use serde::Serialize;
 
+use std::fmt::Write as _;
+
 use crate::sql::Engine;
 
 pub mod mysql;
 pub mod postgres;
+pub mod redis;
 pub mod sqlite;
 
 /// `most` as a SQL `LIMIT` every engine takes (PostgreSQL's is a 64-bit signed number).
@@ -91,15 +94,15 @@ pub struct Target {
     pub user: String,
     pub password: Option<String>,
     pub tls: Tls,
+    /// Which keys the tree shows (Redis only): a SCAN pattern; empty is `*`.
+    pub keys: String,
 }
 
 impl Target {
     /// The host and port of a server's address (the engine's port when none is given).
     pub fn host_port(&self) -> Result<(String, u16)> {
-        let default = match self.engine {
-            Engine::Postgres => 5432,
-            Engine::Mysql => 3306,
-            Engine::Sqlite => anyhow::bail!("a SQLite database has no host"),
+        let Some(default) = self.engine.default_port() else {
+            anyhow::bail!("a SQLite database has no host");
         };
         host_port(&self.address, default)
     }
@@ -155,6 +158,12 @@ pub struct Table {
     pub rows: Option<i64>,
     pub bytes: Option<i64>,
     pub comment: String,
+    /// The engine's own kind, where it has kinds of its own (a Redis key's type).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Milliseconds before it expires (a Redis key with a time to live).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<i64>,
 }
 
 /// A column of a table.
@@ -245,8 +254,36 @@ pub struct Bounds {
     pub within: Duration,
 }
 
+/// A page of a table asked for: the person's filter and order (SQL engines: `WHERE`, `ORDER BY`;
+/// Redis: a pattern on a hash's fields or a set's members), the primary key for the order when
+/// none is given, and the first row.
+pub struct PageAsked<'a> {
+    pub schema: &'a str,
+    pub table: &'a str,
+    pub filter: &'a str,
+    pub order: &'a str,
+    pub keys: &'a [String],
+    pub offset: usize,
+}
+
+/// What a key-value engine says of one key (a Redis key's details).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Key {
+    pub kind: String,
+    pub length: Option<i64>,
+    /// Milliseconds before it expires; none: it does not.
+    pub expires_in: Option<i64>,
+    pub encoding: String,
+    pub bytes: Option<i64>,
+    /// Its value (a string), or its first members, a line each.
+    pub value: String,
+    /// The value is JSON.
+    pub json: bool,
+}
+
 /// An open connection to one database.
 pub trait Connection: Send {
+    fn engine(&self) -> Engine;
     /// The server's name and version, as it says.
     fn version(&mut self) -> Result<String>;
     /// The schemas (PostgreSQL schemas, MySQL databases; SQLite `main`).
@@ -265,6 +302,41 @@ pub trait Connection: Send {
     }
     /// A table's name as a statement writes it (`schema.table`, each quoted).
     fn table_name(&self, schema: &str, table: &str) -> String;
+    /// `bounds.rows` rows of a table from `asked.offset`, read-only. SQL engines: one `SELECT`.
+    fn page(&mut self, asked: &PageAsked<'_>, bounds: Bounds) -> Result<Answer> {
+        let engine = self.engine();
+        let mut sql = format!(
+            "SELECT * FROM {}",
+            self.table_name(asked.schema, asked.table)
+        );
+        if !asked.filter.trim().is_empty() {
+            let _ = write!(sql, " WHERE {}", asked.filter.trim());
+        }
+        let order = if asked.order.trim().is_empty() {
+            asked
+                .keys
+                .iter()
+                .map(|key| engine.quoted(key))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            asked.order.trim().to_owned()
+        };
+        if !order.is_empty() {
+            let _ = write!(sql, " ORDER BY {order}");
+        }
+        let _ = write!(sql, " LIMIT {} OFFSET {}", bounds.rows + 1, asked.offset);
+        self.run(&sql, Mode::ReadOnly, bounds)
+    }
+    /// How many rows a table has (a Redis key: its length), read-only.
+    fn count(&mut self, schema: &str, table: &str, bounds: Bounds) -> Result<Answer> {
+        let sql = format!("SELECT count(*) FROM {}", self.table_name(schema, table));
+        self.run(&sql, Mode::ReadOnly, bounds)
+    }
+    /// A key's details, for an engine whose tables are keys; none for the others.
+    fn key(&mut self, _schema: &str, _table: &str, _most: usize) -> Result<Option<Key>> {
+        Ok(None)
+    }
 }
 
 /// Opens a connection. With `writes` off the whole session is read-only (design 5).
@@ -308,6 +380,7 @@ pub fn connect(target: &Target, writes: bool, within: Duration) -> Result<Box<dy
         Engine::Sqlite => Box::new(sqlite::Sqlite::open(target, writes)?),
         Engine::Postgres => Box::new(postgres::Postgres::open(target, writes, within)?),
         Engine::Mysql => Box::new(mysql::Mysql::open(target, writes, within)?),
+        Engine::Redis => Box::new(redis::Redis::open(target, writes, within)?),
     })
 }
 
@@ -322,6 +395,9 @@ mod tests {
     }
 
     impl Connection for Fake {
+        fn engine(&self) -> Engine {
+            Engine::Sqlite
+        }
         fn version(&mut self) -> Result<String> {
             Ok(String::new())
         }
@@ -344,6 +420,8 @@ mod tests {
                     rows: None,
                     bytes: None,
                     comment: String::new(),
+                    kind: None,
+                    expires_in: None,
                 })
                 .collect())
         }

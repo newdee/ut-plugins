@@ -1,0 +1,49 @@
+[package]
+name = "unifyterm-telegram"
+description = "Telegram in UnifyTerm with your own account: your chats (opening on the unread ones), each chat's messages, and replies you write and send yourself; agents read and leave drafts after you say yes, never send."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "telegram"
+title = "Telegram"
+description = "Your Telegram chats with your own account: the unread ones, people, groups, channels and archived ones; read a chat's messages with replies and media lines, preview a photo or file, and reply or answer a message yourself; sign in once with a code, the session kept by UnifyTerm; agents read and leave drafts you send or not, once you say yes"
+needs = []
+
+[package.metadata.ut-plugin.translations.zh]
+title = "Telegram"
+description = "用你自己的账号看 Telegram：未读、私聊、群组、频道和已归档；读会话里的消息，带引用和媒体说明，可以预览图片和文件，自己回复或回复某条消息；用验证码登录一次，会话由 UnifyTerm 保管；agent 经你同意后能读和写草稿，发不发由你决定"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-telegram"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ut-plugin-kit = { path = "../kit" }
+# Telegram's own protocol (MTProto) in Rust: signing in, the chats, messages, updates, downloads.
+grammers-client = { version = "0.12", default-features = false, features = ["fs", "markdown"] }
+grammers-mtsender = { version = "0.12", features = ["proxy"] }
+grammers-session = { version = "0.12", default-features = false, features = ["serde"] }
+grammers-tl-types = "0.12"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
+
+[dev-dependencies]
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+# UnifyTerm's secrets, as the window keeps the api hash and the session.
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+tempfile = "3"

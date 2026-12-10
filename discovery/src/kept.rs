@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::grpc::Probe;
-use crate::nacos::{Instance, Service, Version};
+use crate::nacos::{Config, Instance, Service, Version};
 
 /// The file of the registries' reads.
 pub const REGISTRY_FILE: &str = "registry.json";
@@ -41,6 +41,14 @@ pub struct Kept {
     /// Why the latest read failed (none: it went well), in the window's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// The configs from the last good list (never their contents).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub configs: Vec<Config>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub configs_cut: bool,
+    /// Why the configs could not be read, when the services could.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configs_failure: Option<String>,
 }
 
 /// Every registry's read, by the registry's name.

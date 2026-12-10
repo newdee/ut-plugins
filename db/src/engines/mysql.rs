@@ -249,6 +249,10 @@ impl Mysql {
 }
 
 impl Connection for Mysql {
+    fn engine(&self) -> Engine {
+        Engine::Mysql
+    }
+
     fn version(&mut self) -> Result<String> {
         let version: Option<String> = self.conn.query_first("SELECT VERSION()")?;
         let version = version.unwrap_or_default();
@@ -290,6 +294,8 @@ impl Connection for Mysql {
                 rows: row[2].as_deref().and_then(|n| n.parse().ok()),
                 bytes: row[3].as_deref().and_then(|n| n.parse().ok()),
                 comment: row[4].clone().unwrap_or_default(),
+                kind: None,
+                expires_in: None,
             })
             .collect())
     }

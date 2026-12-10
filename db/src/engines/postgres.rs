@@ -113,6 +113,10 @@ impl Postgres {
 }
 
 impl Connection for Postgres {
+    fn engine(&self) -> Engine {
+        Engine::Postgres
+    }
+
     fn version(&mut self) -> Result<String> {
         let row = self.client.query_one("SELECT version()", &[])?;
         let version: String = row.get(0);
@@ -160,6 +164,8 @@ impl Connection for Postgres {
                 rows: row[2].as_deref().and_then(|n| n.parse().ok()),
                 bytes: row[3].as_deref().and_then(|n| n.parse().ok()),
                 comment: row[4].clone().unwrap_or_default(),
+                kind: None,
+                expires_in: None,
             })
             .collect())
     }

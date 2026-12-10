@@ -9,6 +9,7 @@
 //! kept in the plugin's folder, where the runs for agents read it. The design:
 //! `docs/design-discovery.md`.
 
+mod configs;
 mod grpc;
 mod kept;
 mod nacos;
@@ -59,6 +60,8 @@ const SEP: char = '\u{1f}';
 const META_MOST: usize = 120;
 /// What a reason is cut to in a status line.
 const REASON_MOST: usize = 300;
+/// How wide a config's details are, of the view (UnifyTerm 0.40).
+const DETAILS_SHARE: f64 = 0.5;
 const USER_AGENT: &str = concat!(
     "unifyterm-discovery/",
     env!("CARGO_PKG_VERSION"),
@@ -135,6 +138,8 @@ pub struct Plugin {
     client: std::result::Result<nacos::Client, String>,
     grpcurl: std::result::Result<Program, String>,
     wake: Mutex<Option<Sender<()>>>,
+    /// The configs' contents and the history shown, in memory only.
+    held: Mutex<configs::Held>,
 }
 
 impl Plugin {
@@ -197,6 +202,7 @@ impl Plugin {
             grpcurl: Program::from_setting(hello.settings.get("grpcurl"), "grpcurl", "grpcurl")
                 .map_err(|error| format!("{error:#}")),
             wake: Mutex::new(None),
+            held: Mutex::new(configs::Held::default()),
             hello: hello.clone(),
         }
     }
@@ -223,6 +229,32 @@ impl Plugin {
 
     fn reading(&self) -> MutexGuard<'_, BTreeSet<String>> {
         self.reading.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn held(&self) -> MutexGuard<'_, configs::Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the person allowed agents to read configs' contents in this run.
+    pub fn contents_allowed(&self) -> bool {
+        self.held().allowed
+    }
+
+    pub fn allow_contents(&self) {
+        self.held().allowed = true;
+    }
+
+    /// Asks the person (`person/confirm`): yes, no, or none when they cannot be asked.
+    pub fn ask_person(&self, message: &str, within: Duration) -> Option<bool> {
+        let answer = self
+            .peer
+            .ask("person/confirm", &json!({"message": message}), within)
+            .ok()?;
+        match answer.get("answer").and_then(Value::as_str) {
+            Some("yes") => Some(true),
+            Some("no") => Some(false),
+            _ => None,
+        }
     }
 
     fn tokens(&self) -> MutexGuard<'_, HashMap<String, (ReadOf, Token)>> {
@@ -282,7 +314,39 @@ impl Plugin {
                 {"type": "detail"}
             ]);
         }
-        let mut views = vec![services];
+        let mut configs = json!({
+            "id": configs::CONFIGS, "kind": "table", "title": words.configs, "filters": words.config_filters,
+            "details": true,
+            "columns": [
+                {"id": "name", "title": words.name, "kind": "text", "grow": true},
+                {"id": "group", "title": words.group, "kind": "text"},
+                {"id": "kind", "title": words.kind, "kind": "tag"},
+                {"id": "app", "title": words.app, "kind": "text"},
+                {"id": "md5", "title": words.md5, "kind": "text"},
+                {"id": "modified", "title": words.modified, "kind": "time"}
+            ]
+        });
+        if self.hello.host_at_least(0, 25) {
+            configs["components"] = json!([{"type": "table", "tree": true}, {"type": "detail"}]);
+        }
+        // Configs are mostly read for their content: wider details (0.40).
+        if self.hello.host_at_least(0, 40) {
+            configs["detailsShare"] = json!(DETAILS_SHARE);
+        }
+        let mut history = json!({
+            "id": configs::HISTORY, "kind": "table", "title": words.history, "details": true,
+            "columns": [
+                {"id": "when", "title": words.when_label, "kind": "time"},
+                {"id": "operation", "title": words.operation, "kind": "tag"},
+                {"id": "by", "title": words.by, "kind": "text"},
+                {"id": "from", "title": words.from, "kind": "text"},
+                {"id": "config", "title": words.config, "kind": "text", "grow": true}
+            ]
+        });
+        if self.hello.host_at_least(0, 40) {
+            history["detailsShare"] = json!(DETAILS_SHARE);
+        }
+        let mut views = vec![services, configs, history];
         if self.hello.host_at_least(0, 21) {
             views.push(json!({"id": REGISTRIES, "kind": "sources", "title": words.registries,
                 "components": [sources::component(&self.fields(), &["namespace", "username", "password"], false)]}));
@@ -297,7 +361,8 @@ impl Plugin {
             "views": views,
             "actions": [
                 {"id": "probe", "title": words.probe, "key": "p", "on": "item", "views": [SERVICES]},
-                {"id": "refresh", "title": words.refresh, "key": "R", "on": "view", "views": [SERVICES]}
+                {"id": "versions", "title": words.versions, "key": "v", "on": "item", "views": [configs::CONFIGS]},
+                {"id": "refresh", "title": words.refresh, "key": "R", "on": "view", "views": [SERVICES, configs::CONFIGS]}
             ],
             "tools": tools::offered()
         })
@@ -320,8 +385,11 @@ impl Plugin {
     fn rows(&self, params: &Value) -> Result<Value> {
         let words = self.words;
         let view = rpc::text(params, "view")?;
-        if view != SERVICES {
-            bail!("no table {view:?}");
+        match view {
+            SERVICES => {}
+            configs::CONFIGS => return Ok(self.config_rows(params)),
+            configs::HISTORY => return Ok(self.history_rows()),
+            _ => bail!("no table {view:?}"),
         }
         let filter = params
             .get("filter")
@@ -585,10 +653,13 @@ impl Plugin {
     fn row(&self, params: &Value) -> Result<Value> {
         let words = self.words;
         let view = rpc::text(params, "view")?;
-        if view != SERVICES {
-            bail!("no table {view:?}");
-        }
         let id = rpc::text(params, "id")?;
+        match view {
+            SERVICES => {}
+            configs::CONFIGS => return self.config_row(id),
+            configs::HISTORY => return self.history_row(id),
+            _ => bail!("no table {view:?}"),
+        }
         let parts: Vec<&str> = id.split(SEP).collect();
         let registries = self.registries();
         let snapshot = self.snapshot().clone();
@@ -803,7 +874,10 @@ impl Plugin {
     fn act(self: &Arc<Self>, params: &Value) -> Result<Value> {
         let words = self.words;
         match rpc::text(params, "action")? {
+            "versions" => self.versions(rpc::text(params, "item")?),
             "refresh" => {
+                // Contents asked again too: a 2.x list gives no md5 to tell a changed one by.
+                self.held().contents.clear();
                 self.wake();
                 Ok(json!({"note": words.rereading}))
             }
@@ -1005,6 +1079,57 @@ impl Plugin {
         registry: &Registry,
         until: Instant,
     ) -> std::result::Result<nacos::Read, String> {
+        let hint = self
+            .snapshot()
+            .get(&registry.name)
+            .and_then(|kept| kept.version);
+        self.logged_in(registry, |client, target, token| {
+            client.read(target, token, hint, until)
+        })
+    }
+
+    /// The Nacos version the window's last read of `registry` found (a read of it as it is now).
+    pub fn version_of(&self, registry: &Registry) -> Option<nacos::Version> {
+        self.snapshot()
+            .get(&registry.name)
+            .filter(|kept| kept.of == registry.read_of())
+            .and_then(|kept| kept.version)
+    }
+
+    /// One request to a registry of a known version (none: not read yet), with its login.
+    pub fn with_nacos<T>(
+        &self,
+        registry: &Registry,
+        version: Option<nacos::Version>,
+        until: Instant,
+        ask: impl FnOnce(
+            &nacos::Client,
+            &nacos::Target<'_>,
+            &mut Option<Token>,
+            nacos::Version,
+        ) -> std::result::Result<T, nacos::Failure>,
+    ) -> std::result::Result<T, String> {
+        let version = version.ok_or_else(|| self.words.not_read.to_owned())?;
+        if Instant::now() >= until {
+            return Err(self.reason(&nacos::Failure::Slow));
+        }
+        self.logged_in(registry, |client, target, token| {
+            ask(client, target, token, version)
+        })
+    }
+
+    /// Runs `ask` with the registry's password (from UnifyTerm) and its login kept between
+    /// requests: a login to another server or as another user, or one begun before a change made
+    /// here, is not kept.
+    fn logged_in<T>(
+        &self,
+        registry: &Registry,
+        ask: impl FnOnce(
+            &nacos::Client,
+            &nacos::Target<'_>,
+            &mut Option<Token>,
+        ) -> std::result::Result<T, nacos::Failure>,
+    ) -> std::result::Result<T, String> {
         let words = self.words;
         let client = self.client.as_ref().map_err(Clone::clone)?;
         let password = match &registry.password_secret {
@@ -1021,10 +1146,6 @@ impl Plugin {
             username: &registry.username,
             password: password.as_deref(),
         };
-        let hint = self
-            .snapshot()
-            .get(&registry.name)
-            .and_then(|kept| kept.version);
         let edits = self.edits.load(Ordering::SeqCst);
         let of = registry.read_of();
         let mut token = self
@@ -1032,7 +1153,7 @@ impl Plugin {
             .remove(&registry.name)
             .filter(|(made_for, _)| *made_for == of)
             .map(|(_, token)| token);
-        let read = client.read(&target, &mut token, hint, until);
+        let answer = ask(client, &target, &mut token);
         if let Some(token) = token {
             // Asked with the logins held: a change counts first, then drops the login.
             let mut tokens = self.tokens();
@@ -1040,11 +1161,10 @@ impl Plugin {
                 tokens.insert(registry.name.clone(), (of, token));
             }
         }
-        read.map_err(|failure| self.reason(&failure))
+        answer.map_err(|failure| self.reason(&failure))
     }
-
     /// A read's failure in the plugin's words.
-    fn reason(&self, failure: &nacos::Failure) -> String {
+    pub fn reason(&self, failure: &nacos::Failure) -> String {
         let words = self.words;
         let with = |lead: &str, said: &str| {
             if said.is_empty() {
@@ -1064,6 +1184,7 @@ impl Plugin {
             }
             nacos::Failure::Network(said) => with(words.unreachable_registry, said),
             nacos::Failure::Malformed(said) => with(words.malformed, said),
+            nacos::Failure::NoConfig => words.config_gone.to_owned(),
             nacos::Failure::Slow => {
                 ut_plugin_kit::text::fill(words.slow, &[("n", &READ_WITHIN.as_secs().to_string())])
             }
@@ -1119,6 +1240,15 @@ impl Plugin {
                             let _ = self.save(kept::PROBES_FILE, &*probes);
                         }
                     }
+                    // The configs' failure keeps their last good list, as a registry's does.
+                    let (configs, configs_cut, configs_failure) = match read.configs {
+                        Ok((configs, cut)) => (configs, cut, None),
+                        Err(failure) => (
+                            std::mem::take(&mut entry.configs),
+                            entry.configs_cut,
+                            Some(self.reason(&failure)),
+                        ),
+                    };
                     *entry = Kept {
                         of: registry.read_of(),
                         version: Some(read.version),
@@ -1126,6 +1256,9 @@ impl Plugin {
                         cut: read.cut,
                         read_at: Some(at),
                         failure: None,
+                        configs,
+                        configs_cut,
+                        configs_failure,
                     };
                     None
                 }
@@ -1142,6 +1275,7 @@ impl Plugin {
         };
         self.reading().remove(&registry.name);
         self.peer.changed(SERVICES, None);
+        self.peer.changed(configs::CONFIGS, None);
         if self.hello.host_at_least(0, 21) {
             self.peer.changed(REGISTRIES, None);
         }

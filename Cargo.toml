@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["db", "discovery", "docker", "feishu", "files", "git", "github", "ics", "kit", "mcp", "procs", "rss", "ssh", "tailscale", "temporal", "testkit", "xtask"]
+members = ["db", "discovery", "docker", "feishu", "files", "git", "github", "ics", "jobs", "kit", "mcp", "procs", "queues", "rss", "ssh", "tailscale", "telegram", "temporal", "testkit", "updates", "xtask"]
 
 [workspace.package]
 edition = "2024"

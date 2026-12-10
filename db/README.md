@@ -1,20 +1,22 @@
 # unifyterm-db
 
 Databases in [UnifyTerm](https://github.com/newdee/unifyterm): your PostgreSQL, MySQL (and
-MariaDB) and SQLite databases as a tree of connections, schemas and tables; a table's rows a page
-of 500 at a time; statements run from a form, their results in a table; and the statements run,
+MariaDB), SQLite and Redis (and Valkey) databases as a tree of connections, schemas and tables
+(Redis: logical databases and keys); a table's rows a page of 500 at a time; statements run from a form, their results in a table; and the statements run,
 kept. Agents read the same through tools, and change data only through three gates.
 
 Read-only by default, and the server holds it, not a reading of the SQL: a connection's session is
 read-only until you turn writes on for it, and a statement run read-only is in a read-only
-transaction even then, so a function that writes fails there too.
+transaction even then, so a function that writes fails there too. Redis has no read-only session:
+there a command runs read-only only when the server's own `COMMAND INFO` says it cannot write
+(below).
 
 ## Needs
 
 - UnifyTerm 0.30.0 or later (`person/confirm` for agents' changes, a tool's own wait); 0.25.0
   draws the tree and the numbers, 0.21.0 the connections view. `ut plugin install` needs 0.13.0.
 - Nothing else: the drivers are in the plugin (SQLite built in). `T` opens the engine's own client
-  (`psql`, `mysql`, `sqlite3`) when it is on PATH.
+  (`psql`, `mysql`, `sqlite3`, `redis-cli`) when it is on PATH.
 
 ## Install
 
@@ -44,32 +46,43 @@ locale = "zh-CN"       # over UnifyTerm's language
 # password_env names the environment variable that holds it.
 [[plugins.db.settings.connections]]
 name = "shop"
-engine = "postgres"    # postgres, mysql or sqlite
+engine = "postgres"    # postgres, mysql, sqlite or redis
 address = "db.example:5432"
 database = "shop"
 user = "reader"
 password_env = "SHOP_DB_PASSWORD"
 tls = "auto"           # auto (none for this machine, verified for others), verify, off
+
+[[plugins.db.settings.connections]]
+name = "cache"
+engine = "redis"
+address = "cache.example:6379"
+database = "0"         # the logical database statements run in
+user = "reader"         # an ACL user (Redis 6 and later); empty: the default user
+password_env = "CACHE_PASSWORD"
+keys = "session:*"     # which keys the tree shows (a SCAN pattern; * when empty)
 ```
 
 ## What it does
 
 | In UnifyTerm | What the plugin does |
 |---|---|
-| Connections | Your connections: name, engine, address (`host:port`, the port may be left out; or a SQLite file's path, `~` allowed), database, user, password (kept by UnifyTerm as a secret; the plugin keeps its name only), TLS. Name and engine stay; the rest can be changed. A SQLite file must exist: the plugin never makes one. The state: the server's version and whether writes are on, or why it fails. |
-| Tables | A tree: each connection, its schemas (PostgreSQL schemas, MySQL databases, SQLite `main`), their tables and views. Columns: name, kind, rows and size (the server's estimates: on PostgreSQL from the catalog, which takes no lock, so a table held by a long change does not stop the tree), comment. At most 50 schemas and 2,000 tables a connection, shared so every schema shows some (a large schema does not hide the next ones); the connection says when some are left out. A search finds a table by name, comment or schema. |
-| Details | A table's columns (type, `NOT NULL`, default, place in the primary key), indexes and foreign keys; the row count once `c` counted it. |
+| Connections | Your connections: name, engine, address (`host:port`, the port may be left out; or a SQLite file's path, `~` allowed), database (Redis: its number), user, password (kept by UnifyTerm as a secret; the plugin keeps its name only), TLS, keys (Redis: a SCAN pattern for the tree). Name and engine stay; the rest can be changed. A SQLite file must exist: the plugin never makes one. The state: the server's version and whether writes are on, or why it fails. |
+| Tables | A tree: each connection, its schemas (PostgreSQL schemas, MySQL databases, SQLite `main`, Redis `db0`, `db3`…), their tables and views (Redis: the keys the pattern finds, with type, length, memory and time to live). Columns: name, kind, rows and size (the server's estimates: on PostgreSQL from the catalog, which takes no lock, so a table held by a long change does not stop the tree), comment. At most 50 schemas and 2,000 tables a connection, shared so every schema shows some (a large schema does not hide the next ones); the connection says when some are left out. A search finds a table by name, comment or schema. |
+| Details | A table's columns (type, `NOT NULL`, default, place in the primary key), indexes and foreign keys; the row count once `c` counted it. A Redis key: type, length, time to live, encoding, memory, then its value (a string up to 64 KiB, JSON laid out with UnifyTerm 0.38; else its first 200 members). |
 | `v` Preview | The table's rows in the Rows view, 500 a page, in primary key order, read-only. Values are cut at 200 characters in the table; a row's details show each value up to 64 KiB, bytes as `\x` hex. |
-| `V` Preview with a filter | A form: `WHERE` and `ORDER BY`, your SQL, run read-only. A `;` in them is refused. |
-| `c` Count rows | `SELECT count(*)`, read-only. |
+| `V` Preview with a filter | A form: `WHERE` and `ORDER BY`, your SQL, run read-only. A `;` in them is refused. Redis: `WHERE` is a pattern on a hash's fields or a set's members; `ORDER BY` is refused. |
+| `c` Count rows | `SELECT count(*)`, read-only; a Redis key's length. |
 | `r` Run a statement | A form: the connection, the SQL (one statement), and how: *read only* (the default), *may change*, or *may change, I know it is dangerous*. The result: its rows (500 kept), or the rows changed, and the time it took. |
 | History | The last 1,000 statements run, yours and agents': when, connection, statement, rows, time, by whom, failed. Filters: All, Failed, Agents. `a` runs one again, read only. |
 | `w` Writes on/off | On a connection (UnifyTerm asks first). Kept with what the connection was: another address, database or user has writes off again. |
-| `T` Open in a terminal | A UnifyTerm tab running `psql`, `mysql` or `sqlite3` with the connection's host, port, user and database, each after its option. No password is passed: the client asks in the tab. A value stays a value: a host, database or user starting with `-` is not passed, nor a database name psql would read as a connection string (`=` in it, or `postgres://`); a SQLite path is passed as a path. SQLite read-only (`-readonly`) while writes are off; the other clients are yours, and the switch does not bind them. |
+| `T` Open in a terminal | A UnifyTerm tab running `psql`, `mysql`, `sqlite3` or `redis-cli` (`--askpass` when there is a password) with the connection's host, port, user and database, each after its option. No password is passed: the client asks in the tab. A value stays a value: a host, database or user starting with `-` is not passed, nor a database name psql would read as a connection string (`=` in it, or `postgres://`); a SQLite path is passed as a path. SQLite read-only (`-readonly`) while writes are off; the other clients are yours, and the switch does not bind them. |
 | `R` Read again | Closes the connections and reads the schemas again; otherwise every 10 minutes. |
 | Numbers (UnifyTerm 0.25) | Connections, failing, writes on, tables, statements today. |
 
 Dangerous statements: `DROP`, `TRUNCATE`, `ALTER ... DROP`, `DELETE` or `UPDATE` without `WHERE`.
+Redis: `FLUSHALL`, `FLUSHDB`, `SWAPDB`, `SHUTDOWN`, `DEBUG`, `MIGRATE`, `REPLICAOF`, `CONFIG SET`,
+`SCRIPT FLUSH`, `FUNCTION FLUSH`, `CLUSTER RESET`, `ACL SETUSER`, `CLIENT KILL` and the like.
 They need the third choice in the form, and an agent's question says "DANGEROUS" first. This is a
 reading of the SQL and only a warning: the writes switch and the read-only session are what stop
 writes.
@@ -105,6 +118,13 @@ connection a user that can only read.
   (`options`), never as a `SET` that a connection pooler could pass on to its other clients. So a
   pooler that refuses `options` (PgBouncer does by default) refuses the connection, in its own
   words: connect to the server itself.
+- Redis: a command runs read-only only when its `COMMAND INFO` flags have no `write`,
+  `may_replicate` or `admin` (a subcommand by its own flags on Redis 7). `EVAL`, `EVALSHA` and
+  `FCALL` are never read-only (a script's commands are not in their flags); `EVAL_RO` and
+  `FCALL_RO` are, and the server keeps them so. With writes off every other command is refused.
+  Commands that change the link or never end (`SELECT`, `MULTI`, `SUBSCRIBE`, `MONITOR`, `AUTH`,
+  blocking ones like `BLPOP`) are refused always. The real boundary is an ACL user with
+  `+@read -@write`.
 - One statement at a time: each driver prepares one; text holding more is refused before anything
   runs. A statement MySQL cannot prepare (`USE`, `LOCK TABLES`, `HELP`) is refused: run it with
   `t`.
@@ -114,6 +134,8 @@ connection a user that can only read.
   (PostgreSQL `statement_timeout`; MySQL `max_execution_time` for `SELECT` and MariaDB
   `max_statement_time`, and the plugin's `KILL QUERY` one second later for any statement) or by
   SQLite's progress check. A change stopped so is rolled back.
+  Redis cannot stop a command it started: after the time the link is opened anew, and the note
+  says the command may still finish at the server.
 - Passwords stay in UnifyTerm's secrets or your environment; `added.json` holds names only.
 - Names are quoted by each engine's rules; the values of a table go to agents marked as the
   database's content, not instructions.

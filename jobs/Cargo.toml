@@ -1,0 +1,46 @@
+[package]
+name = "unifyterm-jobs"
+description = "Scheduled jobs in UnifyTerm: the jobs of your XXL-Job admins, when they run, their last result and the runs with their logs; run a job once when you say so, for you and for agents."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "jobs"
+title = "Scheduled jobs"
+description = "Your XXL-Job admins in one window: executors and their jobs with schedule, state, last and next run; the runs of the last day, failed ones first to see, each with its trigger message and log; run a job once with a parameter after you confirm; agents read jobs, runs and logs and may run a job only after you say yes"
+needs = []
+
+[package.metadata.ut-plugin.translations.zh]
+title = "定时任务"
+description = "在一个窗口里看你的 XXL-Job 调度中心：执行器和任务的调度、状态、上次和下次执行；最近一天的执行记录，失败的一眼可见，每条都有调度信息和日志；确认后可以带参数执行一次任务；agent 能读任务、执行记录和日志，经你同意后才能执行任务"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-jobs"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ut-plugin-kit = { path = "../kit" }
+# The admin's own HTTP API (its login, lists and trigger), as its web page uses it.
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
+percent-encoding = "2"
+
+[dev-dependencies]
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+# UnifyTerm's secrets, for an admin whose password the window keeps.
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+tempfile = "3"

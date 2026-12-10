@@ -174,3 +174,64 @@ plain-text password it writes on Windows.
 | An agent reads data it should not | the person added the connection and set `agents`; a read-only database user is the real boundary, said in the README |
 | The reading of "dangerous" misses a statement | a warning only; the writes switch and the question stop writes |
 | Binary size and build time (three drivers, SQLite compiled in) | accepted: no client program to install, one behavior on every system |
+
+## 10. Redis (db 0.2.0)
+
+User (2026-12-10): add Redis to db, built on existing projects, not the plugin's own (the redis-rs
+client, the server's own `COMMAND INFO`, the shlex crate). Everything else as recommended here.
+
+- **Engine `redis`** (also `valkey`; KeyDB and Dragonfly speak the same protocol). The redis crate
+  (redis-rs 1.8, synchronous, RESP2 for servers older than 6, rustls with the plugin's ring). No
+  client program needed.
+- **Connection**: `address` `host:port` (6379 by default); `database` the logical database the
+  statements run in (a number, 0 by default); `user` an ACL user (Redis 6), empty for the default
+  user; `password` a secret; `tls` as the other engines. A new field `keys`, read by Redis only:
+  which keys the tree shows, a SCAN pattern (`*` by default; `user:*`).
+- **The same model**: a schema is a logical database (`db0`, `db3`: those `INFO keyspace` lists,
+  and the connection's own; only `db0` on a cluster node); a table is a key. The tree, details,
+  preview, statements, history, writes switch and agents' tools are the same views and gates.
+  - Keys in the tree: SCAN with the pattern, `COUNT 1000`, at most 2,000 keys a connection (the
+    shares of design 6), 10 s of scanning; sorted by name. Each key's type, length and time to
+    live are read in pipelines of 500; its memory (`MEMORY USAGE`) too, none where the server
+    does not have it. Columns: name, kind = the type (string, hash, list, set, zset, stream),
+    rows = the length, size = the memory, comment = the time to live ("expires in 5 min").
+  - A key's details: type, length, time to live, encoding, memory; then the value: a string whole
+    up to 64 KiB (drawn as JSON when it is JSON, UnifyTerm 0.38), else the first 200 members. A
+    value cut inside a character stays text (`ut_plugin_kit::text::utf8_of`) and ends with `…`.
+  - Preview (`v`): the key as rows. string: `value` (its first 4 × 4,096 + 4 bytes, `GETRANGE`:
+    a string may be 512 MB); hash: `field`, `value`; list: `index`,
+    `value`; set: `member`; zset: `member`, `score`; stream: `id`, `fields`. Pages of 500 as the
+    other engines. A list, a zset and a stream are paged at the server (`LRANGE`, `ZRANGE`,
+    `XRANGE`); a hash and a set are read with `HSCAN`/`SSCAN` up to 50,000 members, sorted, then
+    paged (a note says when there are more). `V`'s `WHERE` is a pattern on the fields or members
+    (`HSCAN ... MATCH`); `ORDER BY` is refused: Redis keeps its own order.
+  - `c` counts: the key's length.
+- **Statements**: one command, its words quoted as in a shell (the shlex crate: `"a b"`, `'a b'`,
+  `\` escapes). More than one line is refused. Refused always: commands that change the
+  link's state or never end (`SELECT`, `MULTI`, `EXEC`, `DISCARD`, `WATCH`, `UNWATCH`, `MONITOR`,
+  `SUBSCRIBE` and its kin, `SYNC`, `PSYNC`, `QUIT`, `RESET`, `HELLO`, `AUTH`, `CLIENT REPLY`), and
+  commands the server marks `blocking` (`BLPOP`...: they hold the link).
+- **Read only, said by the server**: Redis has no read-only session. A command runs read-only
+  only when the server's own `COMMAND INFO` flags say it cannot write: no `write`, `may_replicate` or `admin` flag (how a read-only replica and `EVAL_RO` judge it; not the `readonly` flag, which PING and INFO lack) (a subcommand by
+  `name|sub` on Redis 7). A new command is classed as the server classes it; the plugin's one list
+  of its own is the script runners: `EVAL`, `EVALSHA` and `FCALL` are never read-only, because a
+  script's commands are not in their flags (Redis before 6.2 marks `EVAL` neither `write` nor
+  `may_replicate`). `EVAL_RO` and `FCALL_RO` pass, and the server keeps their scripts read-only. With writes off, the link also refuses every command not read-only, whatever
+  mode it is asked in (as a read-only session would). A server that does not answer
+  `COMMAND INFO` runs nothing read-only. The real boundary is still an ACL user with
+  `+@read -@write`, said in the README.
+- **Dangerous** (as design 5): `FLUSHALL`, `FLUSHDB`, `SWAPDB`, `SHUTDOWN`, `DEBUG`, `MIGRATE`,
+  `REPLICAOF`/`SLAVEOF`, `CONFIG SET`/`REWRITE`/`RESETSTAT`, `SCRIPT FLUSH`, `FUNCTION
+  FLUSH`/`DELETE`/`RESTORE`, `CLUSTER RESET`/`FAILOVER`/`FORGET`, `ACL SETUSER`/`DELUSER`,
+  `CLIENT KILL`.
+- **Results**: a scalar is one row (`value`); an array, one row each; a nested array is shown as
+  JSON text. A string that is not UTF-8 is hex, as bytes are.
+- **Query time**: the link's read time. Redis cannot stop a command it started: after the time the
+  link is closed and opened again, and the note says the command may still finish.
+- **Terminal** (`T`): `redis-cli -h -p` (`--user`, `-n`, `--tls`), and `--askpass` when there is a
+  password: it asks in the tab.
+- **Cluster and Sentinel**: not in 0.2.0. A cluster node works as one node: keys elsewhere answer
+  `MOVED`, said as the server says.
+- Tests: the command reading, the classing by flags (with a pretend `COMMAND INFO`), replies as
+  rows; a real Redis through the same tests when `DB_TEST_REDIS` names one. Acceptance: Redis 7
+  and Valkey 8 in docker (deleted after), on Windows and macOS.

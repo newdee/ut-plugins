@@ -126,6 +126,10 @@ impl Sqlite {
 }
 
 impl Connection for Sqlite {
+    fn engine(&self) -> Engine {
+        Engine::Sqlite
+    }
+
     fn version(&mut self) -> Result<String> {
         let version: String = self
             .connection
@@ -161,6 +165,8 @@ impl Connection for Sqlite {
                 rows: None,
                 bytes: None,
                 comment: String::new(),
+                kind: None,
+                expires_in: None,
             })
             .collect())
     }
@@ -306,6 +312,7 @@ mod tests {
             user: String::new(),
             password: None,
             tls: Tls::Off,
+            keys: String::new(),
         }
     }
 

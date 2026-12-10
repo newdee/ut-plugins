@@ -1,0 +1,56 @@
+[package]
+name = "unifyterm-queues"
+description = "Message queues in UnifyTerm: Kafka, RabbitMQ and RocketMQ topics, backlog, consumer groups and their lag, and the last messages, read only, for you and for agents."
+version = "0.1.0"
+edition.workspace = true
+# rocketmq-client-rust needs 1.95.
+rust-version = "1.95"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "queues"
+title = "Message queues"
+description = "Kafka, RabbitMQ and RocketMQ in one window: topics and queues with their backlog, consumer groups and how far behind they are (a chart of the last hour), the last messages without consuming them; agents read the lag and, when you allow it, peek; nothing is produced, deleted or moved"
+needs = []
+
+[package.metadata.ut-plugin.translations.zh]
+title = "消息队列"
+description = "在一个窗口里看 Kafka、RabbitMQ 和 RocketMQ：主题和队列的积压、消费组落后多少（最近一小时的图）、最近的消息（不消费）；agent 能读落后情况，经你同意后能查看消息；插件从不生产、删除或移动消息"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-queues"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ut-plugin-kit = { path = "../kit" }
+# Kafka: librdkafka, built from its source (cmake) with its own OpenSSL, linked statically.
+rdkafka = { version = "0.38", default-features = false, features = ["cmake-build", "ssl-vendored", "libz-static"] }
+# RabbitMQ: its management HTTP API.
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"] }
+percent-encoding = "2"
+base64 = "0.22"
+# RocketMQ: rocketmq-rust's admin client (to the name server and the brokers).
+rocketmq-client-rust = "1.1"
+# Its runtime owner (the client needs one handed in) and its model (queues, system topics).
+rocketmq-runtime = "1.1"
+rocketmq-model = "1.1"
+# Many small RocketMQ calls at once (each queue's offsets), on one connection.
+futures = "0.3"
+tokio = { version = "1", features = ["rt", "time"] }
+
+[dev-dependencies]
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+tempfile = "3"

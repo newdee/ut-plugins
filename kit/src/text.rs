@@ -39,6 +39,20 @@ pub fn shortened(text: &str, most: usize) -> String {
     kept
 }
 
+/// The text `bytes` hold, or none when they are not UTF-8. `cut`: they are the start of
+/// something longer (a value read up to a size), so a character cut at their end is left out
+/// rather than taking them for bytes that are not text.
+#[must_use]
+pub fn utf8_of(bytes: &[u8], cut: bool) -> Option<&str> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some(text),
+        Err(error) if cut && error.error_len().is_none() => {
+            std::str::from_utf8(&bytes[..error.valid_up_to()]).ok()
+        }
+        Err(_) => None,
+    }
+}
+
 /// `text` with every line break `\n`: a lone carriage return or a Unicode line break would
 /// otherwise end a line where the reader sees none.
 #[must_use]
@@ -96,6 +110,22 @@ mod tests {
         assert_eq!(words(0), "0 rows");
         assert_eq!(words(2), "2 rows");
         assert_eq!(words(21), "21 rows", "English's one is the number one only");
+    }
+
+    #[test]
+    fn text_cut_inside_a_character_is_still_text() {
+        let whole = "订单 order".as_bytes();
+        // "订" is 3 bytes: cut after its first two.
+        assert_eq!(utf8_of(&whole[..2], true), Some(""));
+        assert_eq!(utf8_of(&whole[..5], true), Some("订"));
+        assert_eq!(utf8_of(&whole[..5], false), None, "not cut: not text");
+        assert_eq!(utf8_of(whole, false), Some("订单 order"));
+        assert_eq!(
+            utf8_of(&[0xff, b'a'], true),
+            None,
+            "a bad byte inside is never text"
+        );
+        assert_eq!(utf8_of(&[b'a', 0xff, b'b'], true), None);
     }
 
     #[test]

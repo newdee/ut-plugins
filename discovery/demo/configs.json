@@ -1,0 +1,55 @@
+{
+  "configs": [
+    {
+      "dataId": "order-service.yaml",
+      "groupName": "DEFAULT_GROUP",
+      "type": "yaml",
+      "appName": "order-service",
+      "createUser": "ops",
+      "desc": "Order service settings",
+      "modifyTime": 1796860800000,
+      "content": "server:\n  port: 9090\norders:\n  timeout: 5s\n  retries: 3\n"
+    },
+    {
+      "dataId": "payment-service.properties",
+      "groupName": "DEFAULT_GROUP",
+      "type": "properties",
+      "appName": "payment-service",
+      "createUser": "ops",
+      "desc": "",
+      "modifyTime": 1796774400000,
+      "content": "payment.currency=EUR\npayment.gateway.url=https://pay.example\npayment.retry.max=2\n"
+    },
+    {
+      "dataId": "feature-flags.json",
+      "groupName": "DEFAULT_GROUP",
+      "type": "json",
+      "appName": "",
+      "createUser": "dev-lead",
+      "desc": "Flags read by every service",
+      "modifyTime": 1796817600000,
+      "content": "{\"newCheckout\": true, \"darkMode\": false, \"maxCartItems\": 50}"
+    },
+    {
+      "dataId": "report-job.xml",
+      "groupName": "BATCH",
+      "type": "xml",
+      "appName": "report-job",
+      "createUser": "ops",
+      "desc": "",
+      "modifyTime": 1796688000000,
+      "content": "<job>\n  <cron>0 2 * * *</cron>\n  <output>reports/daily</output>\n</job>\n"
+    }
+  ],
+  "history": {
+    "order-service.yaml": [
+      { "id": "3", "opType": "U", "srcUser": "ops", "srcIp": "10.0.0.9", "modifyTime": 1796860800000, "content": "server:\n  port: 9090\norders:\n  timeout: 3s\n  retries: 3\n" },
+      { "id": "2", "opType": "U", "srcUser": "dev-lead", "srcIp": "10.0.0.12", "modifyTime": 1796688000000, "content": "server:\n  port: 8080\norders:\n  timeout: 3s\n  retries: 3\n" },
+      { "id": "1", "opType": "I", "srcUser": "ops", "srcIp": "10.0.0.9", "modifyTime": 1796601600000, "content": "server:\n  port: 8080\norders:\n  timeout: 3s\n  retries: 3\n" }
+    ],
+    "feature-flags.json": [
+      { "id": "5", "opType": "U", "srcUser": "dev-lead", "srcIp": "10.0.0.12", "modifyTime": 1796817600000, "content": "{\"newCheckout\": false, \"darkMode\": false, \"maxCartItems\": 50}" },
+      { "id": "4", "opType": "I", "srcUser": "dev-lead", "srcIp": "10.0.0.12", "modifyTime": 1796774400000, "content": "{\"newCheckout\": false, \"darkMode\": false, \"maxCartItems\": 50}" }
+    ]
+  }
+}
