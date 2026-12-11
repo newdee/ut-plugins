@@ -428,6 +428,38 @@
       }
     },
     {
+      "name": "rabbitmq",
+      "title": "RabbitMQ",
+      "description": "RabbitMQ queues by virtual host with their backlog (ready and unacked) and rates, their consumers, and the next messages (taken and put back, when you confirm), through the management API; agents read the backlog; nothing is published, purged or deleted",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/rabbitmq",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "36bfcccc8a5108ad92ea9bcf3b3030375eee0cd298cc4aa693e7f8373273f6ed"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-aarch64-apple-darwin",
+          "sha256": "04053eeb227ae2b400e9bfa60befe3a18ce3fd1652fb6e1b7eb1b9aae1304cad"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-x86_64-apple-darwin",
+          "sha256": "431c371c82b733ccf02c23fee0e24d8d0d8215dc5d930c720a310e4b44ac5ec0"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "b09782ef3d92ea7486142455a3baf7ac1488ce4d050ff7d4f4b3a74bef40af29"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "RabbitMQ",
+          "description": "通过管理 API 按虚拟主机看 RabbitMQ 的队列积压（待投递和未确认）与速率、消费者，以及下一批消息（经你确认后取出再放回）；agent 能读积压；插件从不发布、清空或删除消息"
+        }
+      }
+    },
+    {
       "name": "rss",
       "title": "RSS",
       "description": "RSS, Atom and JSON feeds in UnifyTerm: articles as text, unread first",
