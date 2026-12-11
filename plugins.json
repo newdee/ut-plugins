@@ -556,6 +556,38 @@
       }
     },
     {
+      "name": "syslog",
+      "title": "System logs",
+      "description": "This machine's own logs, read only and the same on every system (Windows event logs, Linux's journal, macOS's unified log): their sources with their recent errors and warnings (the last day; on macOS the last hour), the errors grouped by message, and the log itself with the volume of its errors and warnings over it, searched and followed live; agents read lines when you say yes",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/syslog",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "db5983e32a4bc3732583c84e331d138daa6a5811e457e667ae133532452d325c"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-aarch64-apple-darwin",
+          "sha256": "ed4e5801883e160bd8101abcb31e6960f1afc9e508026917bf31d166efc61e52"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-x86_64-apple-darwin",
+          "sha256": "c1f82ef1fd63021dfa775d17a0669aef493a6f623efb261503c13ae0dff28a02"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "7fa9c92ba502af356d3d64cf3f86ba05034157e604f976f368c0b5758cbe33b3"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "系统日志",
+          "description": "只读查看这台机器自己的日志，三个系统一个样（Windows 事件日志、Linux 的 systemd 日志、macOS 的统一日志）：各个来源和最近的错误、警告（最近一天；macOS 是最近一小时），按消息归类的错误，以及日志本身（上面是错误和警告的数量分布），可以搜索、实时跟踪；agent 要你同意才能读日志行"
+        }
+      }
+    },
+    {
       "name": "tailscale",
       "title": "Tailscale",
       "description": "The machines of your tailnet in UnifyTerm: online or offline, direct or through a relay, their addresses and owners, a note when one goes online or offline, ping and SSH in a tab, through the tailscale command",
