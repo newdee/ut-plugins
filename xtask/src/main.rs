@@ -939,10 +939,15 @@ mod tests {
         assert!(bare.get("translations").is_none(), "{bare}");
     }
 
-    /// The Rust files under `folder` (not `target` nor hidden folders), by path from `root`.
+    /// The Rust files under `folder` (not `target` nor hidden folders), by path from `root`, in
+    /// the order of their names: a folder is read in an order each file system picks.
     fn rust_files(root: &Path, folder: &Path, found: &mut Vec<(String, String)>) {
-        for entry in std::fs::read_dir(folder).expect("a folder") {
-            let path = entry.expect("an entry").path();
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(folder)
+            .expect("a folder")
+            .map(|entry| entry.expect("an entry").path())
+            .collect();
+        paths.sort();
+        for path in paths {
             let name = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned());
