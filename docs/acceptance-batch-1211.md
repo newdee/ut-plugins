@@ -1444,3 +1444,18 @@ here; this section is its record.
 - elasticsearch and loki (with ut-logwin, last changed in round 22): rounds 23, 26 and 27 clean,
   each from its own angle (round 25 repeated 23's): **elasticsearch 0.1.0 and loki 0.1.0
   accepted** again.
+
+### After the merge: CI on main (27a696f) failed on Linux and macOS
+
+- `xtask` test `unsafe_code_is_denied_and_allowed_in_one_place_only` (added with syslog): it
+  listed the files allowing `unsafe` in the order the file system read the folders. NTFS gives
+  name order, so it passed on Windows; ext4 and APFS do not, and Linux and macOS read syslog
+  before procs. The plugins' tests passed on all three.
+- Why the rounds missed it: the Linux and macOS runs of this batch ran each plugin's package,
+  not the workspace, so `xtask`'s tests ran on Windows only.
+- One spot or common: `read_dir` in xtask (2): `builds` sorts already; `rust_files` did not, and
+  its other caller (the accents) does not depend on order. Fixed in `rust_files` (name order).
+- Linux (WSL): `cargo test -p xtask` at 27a696f failed (the same assertion); at ad97b89, 3 runs
+  of 14 passed. Windows: 14 passed.
+- The fault is in a check of the repository, not in a plugin: the plugins' acceptance stands.
+  Before tagging: CI on main green.
