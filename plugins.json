@@ -268,6 +268,38 @@
       }
     },
     {
+      "name": "gsc",
+      "title": "Search Console",
+      "description": "Google Search Console in one window, read only, signed in as a service account of your own Google Cloud project: each property's clicks, impressions, CTR and position against the period before; its searches and pages, rising, falling, new or near the top; its sitemaps and their errors; a page's index state on asking; agents read the same and run performance queries",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/gsc",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "c51bf71a2c1bbd5d31401b4e8826e01ca5d66a038457da60024e783e61218738"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-aarch64-apple-darwin",
+          "sha256": "187d8a3d998ada784198b43709be9b462894c94c8fc75a5a1bc341ec6e139ad8"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-x86_64-apple-darwin",
+          "sha256": "c885b25047167c3bd435534ac7e065cade7879ca34f6efe0e355aa7ab729c4e3"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "65b4a9e0608fe4a4de27e4f8d95243cd75dc127f664e511af7b057b7e3d4437f"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "Search Console",
+          "description": "在一个窗口里只读查看 Google Search Console，用你自己 Google Cloud 项目的服务账号登录：每个资源的点击、展示、点击率和排名，与上一周期对比；它的搜索词和页面，上升、下滑、新出现或接近首页；站点地图及其错误；按需检查页面的索引状态；智能体可读取同样内容并做效果查询"
+        }
+      }
+    },
+    {
       "name": "ics",
       "title": "ICS calendar",
       "description": "Calendars published as ICS links (Google, Outlook, iCloud) in UnifyTerm's agenda view",
