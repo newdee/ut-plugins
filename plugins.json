@@ -492,6 +492,38 @@
       }
     },
     {
+      "name": "rocketmq",
+      "title": "RocketMQ",
+      "description": "RocketMQ topics with their backlog and rates, consumer groups and how far behind they are (a chart of the last hour), the last messages read by offset without a group; agents read the lag and, when you allow it, peek; nothing is produced, deleted or moved",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/rocketmq",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "1f3f2f4386f1c70b0ba054b277fa870d19ed8079c8c07b5c294193c36c5e45af"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-aarch64-apple-darwin",
+          "sha256": "aa23bf9430a138ed6ed6f7ff78ea04ff5cbabdac0dd9304410618b40ba3bad2d"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-x86_64-apple-darwin",
+          "sha256": "7fe616fced81e6bff3617edab70a6400d7571734f158c85099cf3a4e433724c5"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "a35f6cef87407134867d974ec3eb259634413ed6f959b8e34ab3bd0fea437aff"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "RocketMQ",
+          "description": "看 RocketMQ 的主题积压和速率、消费组落后多少（最近一小时的图）、最近的消息（按偏移读取，不加入消费组）；agent 能读落后情况，经你同意后能查看消息；插件从不生产、删除或移动消息"
+        }
+      }
+    },
+    {
       "name": "rss",
       "title": "RSS",
       "description": "RSS, Atom and JSON feeds in UnifyTerm: articles as text, unread first",
