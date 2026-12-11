@@ -332,6 +332,38 @@
       }
     },
     {
+      "name": "loki",
+      "title": "Loki",
+      "description": "Log search in Grafana Loki, read only: labels and their values; a LogQL search drawn as a log with the volume of its errors and warnings over it, its lines as a table, the lines around one, searches kept, a search followed live; agents search when you say yes",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/loki",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "eb21074a386acee094197926ac1e10d39c9abae6f7c06f47bb618523c446484c"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-aarch64-apple-darwin",
+          "sha256": "b8f7461ffdfe473faa2a34807bd7cbedd5e5b3aa7a8912220a897ab08d05d595"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-x86_64-apple-darwin",
+          "sha256": "98ac13faacd9678567d7a948cb1b80f4c66ecb4c9927bf2e5787bfb1de427a14"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "94991843836620d5095b40f6e80bc35dacbb9f5de4cc663000c977365003f826"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "Loki",
+          "description": "在 Grafana Loki 里搜索日志，只读：标签和它们的值；LogQL 搜索结果画成日志，上面是错误和警告的数量分布，日志行列成表格，可以看某一行的前后文、保留搜索、实时跟踪一个搜索；agent 要你同意才能搜索"
+        }
+      }
+    },
+    {
       "name": "mcp",
       "title": "MCP servers",
       "description": "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same, and (0.2) call the tools of the servers you open to them, asking you first before a tool that may change things",
