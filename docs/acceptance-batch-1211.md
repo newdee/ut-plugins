@@ -1459,3 +1459,24 @@ here; this section is its record.
   of 14 passed. Windows: 14 passed.
 - The fault is in a check of the repository, not in a plugin: the plugins' acceptance stands.
   Before tagging: CI on main green.
+
+### Released (2026-12-11)
+
+- Tags from 00a8936 (CI on main green on the three systems), one per push: syslog, nats, kafka,
+  rabbitmq, rocketmq, gsc, elasticsearch, loki, checks 0.1.0, then queues 0.2.0. Each Release
+  has its notes as the body and 5 files (4 programs and SHA256SUMS); each is in plugins.json
+  with its Chinese title.
+- Before tagging: every package built for release on Windows and for x86_64-unknown-linux-musl
+  in docker (rust:1.100.1, as release.yml), each program greeted once.
+- Four release runs failed in their test job and passed when the failed jobs ran again: git
+  `a_row_asked_first_leaves_its_own_git_time` (elasticsearch's run), ssh
+  `details_show_the_settings_where_they_are_written_and_openssh_s_reading` (checks'), procs'
+  two chart tests at `procs/tests/plugin.rs:106` (queues'): tests known to fail under load, not
+  in this batch.
+- **Open**: ut-queuewin `a_port_where_no_broker_listens_is_said_fast_and_plainly` (kafka's run,
+  macOS runner): the plain words were right ("no broker answered at 127.0.0.1:1") but came after
+  7.23 s against its 7 s bound (the deadline is 8 s): librdkafka said all brokers were down about
+  5 s late there, then the 2 s grace ran. It passed in every run here (Windows, Linux, the Mac)
+  and in queues 0.1.2's release, and on the run again. Cause not shown (a slow runner, inferred).
+  To look at with ut-queuewin's next release: why macOS can be late, or a bound tied to the
+  deadline.
