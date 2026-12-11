@@ -36,6 +36,38 @@
       }
     },
     {
+      "name": "checks",
+      "title": "Checks",
+      "description": "Health checks of your sites and ports (HTTP, TCP, TLS) on a timer while UnifyTerm runs: up or down, how fast, the last 24 hours as a chart; the certificates they serve and the domains they are under, with the days left; a notice when one goes down, comes back, or nears its end date",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/checks",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "d9399c107931b4ce99a4ac9acb8335681949b238df7c2adcd1d7a1e7eb98206c"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-aarch64-apple-darwin",
+          "sha256": "32b8f8450f38e3a12fcb3751b0d5c8af0ce0c116e6374d5011f6d7e7d5d271b9"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-x86_64-apple-darwin",
+          "sha256": "161d784ecc6ae203c50f7e257db20ecaa12b30fedd5fb6e3a0f7b7b7972ea1a2"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "a161dd692f589434aabee93bcbc92fcc7b1869bf1face7b28e4b233c334aaf3a"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "健康检查",
+          "description": "在 UnifyTerm 运行时定时检查你的网站和端口（HTTP、TCP、TLS）：是否在线、响应多快，最近 24 小时画成图；它们用的证书和所属域名还剩几天到期；掉线、恢复或快到期时发通知"
+        }
+      }
+    },
+    {
       "name": "db",
       "title": "Databases",
       "description": "PostgreSQL, MySQL, SQLite and Redis in UnifyTerm: browse schemas (Redis: databases and keys), preview tables a page at a time, run statements, keep a history; read-only by default at the server; agents query, and change data only when you turn writes on and say yes to each statement",
