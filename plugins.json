@@ -364,6 +364,38 @@
       }
     },
     {
+      "name": "nats",
+      "title": "NATS",
+      "description": "NATS JetStream streams with their backlog and rates, consumers and how far behind they are (pending, ack pending, redelivered; a chart of the last hour), the last messages read by sequence without a consumer; agents read the lag and, when you allow it, peek; nothing is published, acknowledged, purged or deleted",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/nats",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "b56cd8a286fa17c96168cfc06226cdb037ae55ba0118b8d735bf752b5ff16473"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-aarch64-apple-darwin",
+          "sha256": "e412a26ec504720b3716f06294c0dfb83acf5bf030c163e6dc5a07a506095649"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-x86_64-apple-darwin",
+          "sha256": "2868a2bb697d6d14bf65fd085c7ad43f48add049bf717671b4225c12fc2580f7"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "fc4776d0961f8faca7912f095bd2f027d3fd5b582ce0212991f76adc22b9772a"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "NATS",
+          "description": "看 NATS JetStream 的流积压和速率、消费者落后多少（待投递、待确认、重投；最近一小时的图）、最近的消息（按序号读取，不建消费者）；agent 能读落后情况，经你同意后能查看消息；插件从不发布、确认、清空或删除消息"
+        }
+      }
+    },
+    {
       "name": "procs",
       "title": "Processes",
       "description": "The machine's processes as a table, the busiest first (UnifyTerm 0.15), the CPU, memory, network and disks as charts (0.16), the connections and listening ports with their processes, (0.25) the processes as a tree under the machine's numbers, and (0.26) CPU and memory colored by their value with each process's last minute of CPU",
