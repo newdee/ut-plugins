@@ -134,6 +134,38 @@
       }
     },
     {
+      "name": "elasticsearch",
+      "title": "Elasticsearch",
+      "description": "Log search in Elasticsearch and OpenSearch, read only: indices and data streams with their health, documents and size; a search drawn as a log with the volume of its errors and warnings over it, its hits as a table, the hits around one, searches kept, a search followed live; agents search when you say yes",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/elasticsearch",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "143183060f2b8208955de295cab490fc3377a6d057988782cb2bfcb7ebc97de7"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-aarch64-apple-darwin",
+          "sha256": "079224a70edfd30b968f5792dc40fb322a31a0fbb484bf03420ac8b36801e5ed"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-x86_64-apple-darwin",
+          "sha256": "e639c4a8ffecbe37c1ccea61766e54690b6dc30afba997faf4d75531334c315c"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "fe9d8fb466ebb840edd96157ddc1f48f5a41bb1cfb270b357429fc19c1716843"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "Elasticsearch",
+          "description": "在 Elasticsearch 和 OpenSearch 里搜索日志，只读：索引和数据流的健康、文档数和大小；搜索结果画成日志，上面是错误和警告的数量分布，命中列成表格，可以看某条命中的前后文、保留搜索、实时跟踪一个搜索；agent 要你同意才能搜索"
+        }
+      }
+    },
+    {
       "name": "feishu",
       "title": "Feishu",
       "description": "Feishu (Lark) chats and calendar in UnifyTerm, through lark-cli",
