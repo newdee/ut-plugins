@@ -428,6 +428,38 @@
       }
     },
     {
+      "name": "kafka",
+      "title": "Kafka",
+      "description": "Kafka topics with their backlog and rates, consumer groups and how far behind they are (a chart of the last hour), the last messages without a group or a commit; agents read the lag and, when you allow it, peek; nothing is produced, deleted or moved",
+      "version": "0.1.0",
+      "homepage": "https://github.com/newdee/ut-plugins/tree/main/kafka",
+      "needs": [],
+      "builds": {
+        "linux-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-x86_64-unknown-linux-musl",
+          "sha256": "b79ca9894430dd256102c9ae0cb92d15b1487a047a149c547814bc448b2452be"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-aarch64-apple-darwin",
+          "sha256": "e64e9b1e04d4a62f99524f47eb004166f48d74a45ae6ca33775803cc9fabde01"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-x86_64-apple-darwin",
+          "sha256": "168a604705539335403858e8f70fd94c78798c7d67de9ce6a351ecef84cb7099"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "32ff69233631c1d97fcf2ef7848adceed78903bfc1023900cfd1a21628d5c056"
+        }
+      },
+      "translations": {
+        "zh": {
+          "title": "Kafka",
+          "description": "看 Kafka 的主题积压和速率、消费组落后多少（最近一小时的图）、最近的消息（不加入消费组、不提交）；agent 能读落后情况，经你同意后能查看消息；插件从不生产、删除或移动消息"
+        }
+      }
+    },
+    {
       "name": "loki",
       "title": "Loki",
       "description": "Log search in Grafana Loki, read only: labels and their values; a LogQL search drawn as a log with the volume of its errors and warnings over it, its lines as a table, the lines around one, searches kept, a search followed live; agents search when you say yes",
