@@ -1,0 +1,55 @@
+[package]
+name = "unifyterm-gsc"
+description = "Google Search Console in UnifyTerm: each site's clicks, impressions, CTR and position against the period before, its searches, pages and sitemaps; read only."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "gsc"
+title = "Search Console"
+description = "Google Search Console in one window, read only, signed in as a service account of your own Google Cloud project: each property's clicks, impressions, CTR and position against the period before; its searches and pages, rising, falling, new or near the top; its sitemaps and their errors; a page's index state on asking; agents read the same and run performance queries"
+
+[package.metadata.ut-plugin.translations.zh]
+title = "Search Console"
+description = "在一个窗口里只读查看 Google Search Console，用你自己 Google Cloud 项目的服务账号登录：每个资源的点击、展示、点击率和排名，与上一周期对比；它的搜索词和页面，上升、下滑、新出现或接近首页；站点地图及其错误；按需检查页面的索引状态；智能体可读取同样内容并做效果查询"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-gsc"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Google counts its days in Pacific Time.
+chrono-tz = "0.10"
+percent-encoding = "2"
+# Signs the service account's token (RS256), as rustls's TLS in every plugin already uses it.
+ring = "0.17"
+# The key's PEM private key.
+rustls-pki-types = { version = "1", features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "socks-proxy"] }
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+# An RSA key made for the tests (never one kept in the repository), and its public half for the
+# pretend Google to check the token's signature.
+rand = "0.8"
+rsa = "0.9"
+tempfile = "3"
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+# UnifyTerm's secrets, as the key is kept.
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }

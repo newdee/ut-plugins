@@ -9,6 +9,11 @@ it.
 The plugin reads and tells. It never produces, deletes, purges or moves an offset, on any engine,
 for anyone.
 
+**0.2.0 is its last release.** It is split into one plugin a product: [kafka](../kafka/),
+[rabbitmq](../rabbitmq/) and [rocketmq](../rocketmq/), each with this window for its product and
+only its own client. Install those instead; their READMEs say how to move your connections. This
+plugin keeps working as before, and its status line says where it went.
+
 ## Needs
 
 - UnifyTerm 0.30.0 or later (an agent's peek asks you first, `person/confirm`); 0.21.0 draws the
@@ -111,4 +116,4 @@ vhost = "shop"         # empty: every virtual host the user sees
 
 - Producing, deleting, purging, moving offsets, creating topics or queues.
 - TLS to RocketMQ (the client is built without it).
-- Pulsar, NATS, ActiveMQ and others.
+- Pulsar, ActiveMQ and others. (NATS JetStream has its own plugin, `nats`.)

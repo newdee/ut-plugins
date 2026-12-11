@@ -1,5 +1,7 @@
 # queues: a design for the message queues plugin
 
+Split on 2026-12-11 into the plugins kafka, rabbitmq and rocketmq, one a product, on the library `ut-queuewin`. The window below is theirs, each showing only its engine's fields and actions in its engine's words; queues 0.2.0, its last release, keeps all three. The nats plugin is the library's fourth engine ([design-nats.md](design-nats.md)). How and why: [design-batch-1211.md](design-batch-1211.md) §5.
+
 ## 1. What it solves
 
 A person who runs services on Kafka, RabbitMQ or RocketMQ asks: which topics and queues are there,
@@ -117,7 +119,7 @@ separator `\u{1f}` among them), spaces and length kept as they address the serve
 
 ## 8. How it is built and checked
 
-- Crate `queues` (`unifyterm-queues`), one file an engine behind one trait (as db's engines).
+- Library `ut-queuewin` (was the crate `queues`), one file an engine behind one trait (as db's engines), each engine behind a cargo feature of its name; the plugins `kafka`, `rabbitmq`, `rocketmq` and `queues` are a `main` each.
 - Tests: RabbitMQ's API faked in the tests; Kafka and RocketMQ through servers in tests named by
   `QUEUES_TEST_KAFKA`, `QUEUES_TEST_RABBITMQ`, `QUEUES_TEST_ROCKETMQ` (skipped when unset).
 - Acceptance: Kafka 3.x (KRaft), RabbitMQ 4 with management, RocketMQ 5, each in docker (the

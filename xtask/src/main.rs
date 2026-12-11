@@ -1008,8 +1008,8 @@ mod tests {
             .collect();
         assert_eq!(
             allowed,
-            [("procs/src/kinfo.rs", 1)],
-            "macOS's sysctl only, of {} files",
+            [("procs/src/kinfo.rs", 1), ("syslog/src/windows.rs", 1)],
+            "macOS's sysctl and Windows' Event Log API only, of {} files",
             files.len()
         );
     }

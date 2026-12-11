@@ -1,0 +1,56 @@
+[package]
+name = "unifyterm-checks"
+description = "Checks in UnifyTerm: are your sites and ports answering, and when do their certificates and domains run out."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "checks"
+title = "Checks"
+description = "Health checks of your sites and ports (HTTP, TCP, TLS) on a timer while UnifyTerm runs: up or down, how fast, the last 24 hours as a chart; the certificates they serve and the domains they are under, with the days left; a notice when one goes down, comes back, or nears its end date"
+
+[package.metadata.ut-plugin.translations.zh]
+title = "健康检查"
+description = "在 UnifyTerm 运行时定时检查你的网站和端口（HTTP、TCP、TLS）：是否在线、响应多快，最近 24 小时画成图；它们用的证书和所属域名还剩几天到期；掉线、恢复或快到期时发通知"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-checks"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The registrable domain of a host name: the public suffix list.
+psl = "2"
+# The TLS handshake that keeps the chain as served; ring, as the rest of the plugins use.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "socks-proxy"] }
+ut-plugin-kit = { path = "../kit" }
+webpki-roots = "1"
+# Each certificate's fields.
+x509-parser = "0.18"
+
+[dev-dependencies]
+# Certificates for the tests' TLS servers: expiring, expired, a wrong name, an unknown issuer.
+rcgen = "0.14"
+# The tests' certificates' dates, as rcgen takes them.
+time = "0.3"
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+# UnifyTerm's secrets, as a check keeps its header.
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+tempfile = "3"

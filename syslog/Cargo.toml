@@ -1,0 +1,47 @@
+[package]
+name = "unifyterm-syslog"
+description = "System logs in UnifyTerm: this machine's own logs (Windows event logs, the journal, macOS's unified log), read only."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "syslog"
+title = "System logs"
+description = "This machine's own logs, read only and the same on every system (Windows event logs, Linux's journal, macOS's unified log): their sources with their recent errors and warnings (the last day; on macOS the last hour), the errors grouped by message, and the log itself with the volume of its errors and warnings over it, searched and followed live; agents read lines when you say yes"
+
+[package.metadata.ut-plugin.translations.zh]
+title = "系统日志"
+description = "只读查看这台机器自己的日志，三个系统一个样（Windows 事件日志、Linux 的 systemd 日志、macOS 的统一日志）：各个来源和最近的错误、警告（最近一天；macOS 是最近一小时），按消息归类的错误，以及日志本身（上面是错误和警告的数量分布），可以搜索、实时跟踪；agent 要你同意才能读日志行"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-syslog"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Windows event records come as XML.
+quick-xml = "0.42"
+serde_json = "1"
+ut-logwin = { path = "../logwin" }
+ut-plugin-kit = { path = "../kit" }
+
+[target.'cfg(windows)'.dependencies]
+# The Event Log API (wevtapi.dll), Windows' own way to read its logs.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_EventLog"] }
+
+[dev-dependencies]
+serde = "1"
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+tempfile = "3"

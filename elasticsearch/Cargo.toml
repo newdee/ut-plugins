@@ -1,0 +1,45 @@
+[package]
+name = "unifyterm-elasticsearch"
+description = "Elasticsearch in UnifyTerm: search your Elasticsearch and OpenSearch logs, read only."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "elasticsearch"
+title = "Elasticsearch"
+description = "Log search in Elasticsearch and OpenSearch, read only: indices and data streams with their health, documents and size; a search drawn as a log with the volume of its errors and warnings over it, its hits as a table, the hits around one, searches kept, a search followed live; agents search when you say yes"
+
+[package.metadata.ut-plugin.translations.zh]
+title = "Elasticsearch"
+description = "在 Elasticsearch 和 OpenSearch 里搜索日志，只读：索引和数据流的健康、文档数和大小；搜索结果画成日志，上面是错误和警告的数量分布，命中列成表格，可以看某条命中的前后文、保留搜索、实时跟踪一个搜索；agent 要你同意才能搜索"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-elasticsearch"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+ut-logwin = { path = "../logwin" }
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+serde = "1"
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+# UnifyTerm's secrets, as the window keeps a connection's password.
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+tempfile = "3"
+# The real servers' test writes its made-up lines and deletes them.
+ureq = { version = "3", default-features = false }

@@ -1,0 +1,41 @@
+[package]
+name = "unifyterm-rabbitmq"
+description = "RabbitMQ in UnifyTerm: queues with their backlog, their consumers, and the next messages, read through the management API, for you and for agents."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "rabbitmq"
+title = "RabbitMQ"
+description = "RabbitMQ queues by virtual host with their backlog (ready and unacked) and rates, their consumers, and the next messages (taken and put back, when you confirm), through the management API; agents read the backlog; nothing is published, purged or deleted"
+needs = []
+
+[package.metadata.ut-plugin.translations.zh]
+title = "RabbitMQ"
+description = "通过管理 API 按虚拟主机看 RabbitMQ 的队列积压（待投递和未确认）与速率、消费者，以及下一批消息（经你确认后取出再放回）；agent 能读积压；插件从不发布、清空或删除消息"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-rabbitmq"
+path = "src/main.rs"
+
+[dependencies]
+# The window, with RabbitMQ's management API client only.
+ut-queuewin = { path = "../queuewin", default-features = false, features = ["rabbitmq"] }
+
+[dev-dependencies]
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+tempfile = "3"

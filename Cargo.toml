@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["aws", "db", "discovery", "docker", "feishu", "files", "git", "github", "ics", "jobs", "kit", "mcp", "procs", "queues", "rss", "ssh", "tailscale", "telegram", "temporal", "testkit", "updates", "xtask"]
+members = ["aws", "checks", "db", "discovery", "docker", "elasticsearch", "feishu", "files", "git", "github", "gsc", "ics", "jobs", "kafka", "kit", "logwin", "loki", "mcp", "nats", "procs", "queues", "queuewin", "rabbitmq", "rocketmq", "rss", "ssh", "syslog", "tailscale", "telegram", "temporal", "testkit", "updates", "xtask"]
 
 [workspace.package]
 edition = "2024"
@@ -9,8 +9,8 @@ license = "MIT"
 repository = "https://github.com/newdee/ut-plugins"
 
 [workspace.lints.rust]
-# Deny, not forbid: procs's kinfo.rs reads macOS's sysctl, which no safe crate reads, and is the one
-# place allowed (xtask's test holds it so).
+# Deny, not forbid: procs's kinfo.rs reads macOS's sysctl, and syslog's windows.rs Windows' Event
+# Log API, which no maintained safe crate reads; the two places allowed (xtask's test holds it so).
 unsafe_code = "deny"
 
 [workspace.lints.clippy]
@@ -21,6 +21,13 @@ doc_markdown = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
+
+# gsc's tests make an RSA key (rsa, on num-bigint-dig): slow unoptimized.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.rsa]
+opt-level = 3
 
 [profile.release]
 strip = true

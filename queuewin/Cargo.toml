@@ -1,0 +1,47 @@
+[package]
+name = "ut-queuewin"
+description = "The window UnifyTerm's message queue plugins share (kafka, rabbitmq, rocketmq, nats, and queues before them): connections, topics and queues with their backlog, consumer groups and their lag, the last messages, the agents' tools; each engine behind a feature of its name."
+version = "0.1.0"
+edition.workspace = true
+# rocketmq-client-rust needs 1.95.
+rust-version = "1.95"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# All three, so the crate's own tests cover every engine; a plugin turns the defaults off and
+# names its one engine, so its build carries only that engine's client.
+default = ["kafka", "rabbitmq", "rocketmq", "nats"]
+kafka = ["dep:rdkafka", "dep:tokio"]
+rabbitmq = ["dep:ureq", "dep:percent-encoding", "dep:base64"]
+rocketmq = ["dep:rocketmq-client-rust", "dep:rocketmq-runtime", "dep:rocketmq-model", "dep:futures", "dep:tokio"]
+nats = ["dep:async-nats", "dep:futures", "dep:tokio", "tokio?/rt-multi-thread"]
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ut-plugin-kit = { path = "../kit" }
+# Kafka: librdkafka, built from its source (cmake) with its own OpenSSL, linked statically.
+rdkafka = { version = "0.38", default-features = false, features = ["cmake-build", "ssl-vendored", "libz-static"], optional = true }
+# RabbitMQ: its management HTTP API.
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "json"], optional = true }
+percent-encoding = { version = "2", optional = true }
+base64 = { version = "0.22", optional = true }
+# RocketMQ: rocketmq-rust's admin client (to the name server and the brokers).
+rocketmq-client-rust = { version = "1.1", optional = true }
+# Its runtime owner (the client needs one handed in) and its model (queues, system topics).
+rocketmq-runtime = { version = "1.1", optional = true }
+rocketmq-model = { version = "1.1", optional = true }
+# Many small RocketMQ calls at once (each queue's offsets), on one connection.
+futures = { version = "0.3", optional = true }
+# NATS: its own client, with JetStream; TLS through rustls and ring (no C toolchain); creds
+# (nkeys); times as chrono's.
+async-nats = { version = "0.53", default-features = false, features = ["ring", "jetstream", "nkeys", "chrono", "server_2_10", "server_2_11", "server_2_12"], optional = true }
+# Kafka's admin client and RocketMQ's and NATS's clients run on it.
+tokio = { version = "1", features = ["rt", "time"], optional = true }
