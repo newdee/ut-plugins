@@ -5,27 +5,27 @@
       "name": "aws",
       "title": "AWS",
       "description": "Your AWS over your own AWS CLI profiles, in one window: EC2 machines with their state, IPs, status checks and CPU; CloudWatch alarms, ringing ones first; Lambda functions with their invocations, errors and logs as they come; start, stop or reboot a machine and open a Session Manager shell after you confirm; SSO sign-in in a tab; agents read machines, alarms, functions and logs and change nothing; the plugin keeps no keys",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/aws",
       "needs": [
         "aws"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "78d0b2140d5a325cec37ab92a2ff867c1f358710742218a83cbe63d5ee2c053e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-aws-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "2df7cabe4be96a9c8436694beece0e9c3e45707b2dbc29c62c3787a00c3488e5"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-aarch64-apple-darwin",
-          "sha256": "7a7d7220a0206953842ded9bf1f446fe16d2f0cb98f62995df70b0beec1d013d"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-aws-0.2.0-aarch64-apple-darwin",
+          "sha256": "ee9476439e1f2db75789d97b5baa6ffaa152c5d866c00c8aa627dba010ead6a6"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-x86_64-apple-darwin",
-          "sha256": "7d4aa83b4702dbee925c09b7be0d085f6bfbe695ba03db9a1fa397e23f87aaf7"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-aws-0.2.0-x86_64-apple-darwin",
+          "sha256": "a399097598983545be96f0d0c9925394431a5ee43a79c94fcd633c3d38592def"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/aws-v0.1.0/unifyterm-aws-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "5fa4b3c96550b8b4fa6078e22a078a8b3b5f8b386510d5013468737244210519"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-aws-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "dec6859f811182c428d1b49c416b27c1e38573f63ffacd97a305630c8238f512"
         }
       },
       "translations": {
@@ -39,25 +39,25 @@
       "name": "checks",
       "title": "Checks",
       "description": "Health checks of your sites and ports (HTTP, TCP, TLS) on a timer while UnifyTerm runs: up or down, how fast, the last 24 hours as a chart; the certificates they serve and the domains they are under, with the days left; a notice when one goes down, comes back, or nears its end date",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/checks",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "d9399c107931b4ce99a4ac9acb8335681949b238df7c2adcd1d7a1e7eb98206c"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-checks-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "21182e6c58b985c334440910e116267a6a8d94e31da8c449caf5af1d0019f4a4"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-aarch64-apple-darwin",
-          "sha256": "32b8f8450f38e3a12fcb3751b0d5c8af0ce0c116e6374d5011f6d7e7d5d271b9"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-checks-0.2.0-aarch64-apple-darwin",
+          "sha256": "a758a695213a8b07926eb6220328ef6e6ce4ca81dd2fc3932f5a6fea2e109d53"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-x86_64-apple-darwin",
-          "sha256": "161d784ecc6ae203c50f7e257db20ecaa12b30fedd5fb6e3a0f7b7b7972ea1a2"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-checks-0.2.0-x86_64-apple-darwin",
+          "sha256": "fbd3db9338dabab5028a1f557108473caadb209fc17b52d1e425d3d00ad9af95"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/checks-v0.1.0/unifyterm-checks-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "a161dd692f589434aabee93bcbc92fcc7b1869bf1face7b28e4b233c334aaf3a"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-checks-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "d56897226c5bbeb2f6e346bc7de4858dd37cde3b305381354d8be4db79131dd1"
         }
       },
       "translations": {
@@ -71,25 +71,25 @@
       "name": "db",
       "title": "Databases",
       "description": "PostgreSQL, MySQL, SQLite and Redis in UnifyTerm: browse schemas (Redis: databases and keys), preview tables a page at a time, run statements, keep a history; read-only by default at the server; agents query, and change data only when you turn writes on and say yes to each statement",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/db",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.2.0/unifyterm-db-0.2.0-x86_64-unknown-linux-musl",
-          "sha256": "27d74116f954ba5527fb2caa76ccb03db19608df2e50a7bafc81003a7d5e0ec4"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-db-0.3.0-x86_64-unknown-linux-musl",
+          "sha256": "4e5a07cf37b7481fdf99f3e336ca16dd16a8be01064d8d3b48029cbf251ac88f"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.2.0/unifyterm-db-0.2.0-aarch64-apple-darwin",
-          "sha256": "774231067fe2a9bbabafaa79039ec840feb526b22100294eb861b6b6a481367f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-db-0.3.0-aarch64-apple-darwin",
+          "sha256": "32db96ca825885b88bae29d5243d53bb797b63d04e55fbc56827def281ffb02c"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.2.0/unifyterm-db-0.2.0-x86_64-apple-darwin",
-          "sha256": "214b736f0680241e02b3bfac746fa28675e2267a79e355ec741c32c94cc2dc53"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-db-0.3.0-x86_64-apple-darwin",
+          "sha256": "dd0d12610e8be2457fcd10fdaaaefccf5380b7334d5d81edbc19519cccac4877"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/db-v0.2.0/unifyterm-db-0.2.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "d80d9b454135279076aa1855dde5058da6213dd569a5ce64ce5ca4cbde2df3e2"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-db-0.3.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "dbd67fa9f2bb03faa380f1c1f821dd64f7f761249e99fb6f37a81ba3712f75a5"
         }
       },
       "translations": {
@@ -103,25 +103,25 @@
       "name": "discovery",
       "title": "Service discovery",
       "description": "The services of your Nacos registries with their instances under them: Nacos's health, weight and metadata, and for gRPC instances whether they really serve and what methods they have (health and reflection, through grpcurl); and the configs of the same registries (Nacos's config center) with each one's content and its changes as diffs; agents read the same; nothing is changed",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/discovery",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-x86_64-unknown-linux-musl",
-          "sha256": "841a5dee7a854d3a4f19a78eab629e3a710593707701ea0f1cf730e69f96edde"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-discovery-0.3.0-x86_64-unknown-linux-musl",
+          "sha256": "883d471c085f5d5c09ae27015dca356b40ccf514ccf9e5753c4717712b7a365b"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-aarch64-apple-darwin",
-          "sha256": "e131d8d9ebeef711192105ee82414c837d572190b9cdb842cf55ce027c7084fd"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-discovery-0.3.0-aarch64-apple-darwin",
+          "sha256": "6a3839fa975be5dbe69028dc566ff46c4271eea5c5b9695b31336607c041fb08"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-x86_64-apple-darwin",
-          "sha256": "7b8ae47676ec38d8682dcdc2e1ef3cd6599fdb2aea712438f1a79ee37edf4613"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-discovery-0.3.0-x86_64-apple-darwin",
+          "sha256": "28cffb26f131cfaa13f1b894952e094699dc01d049480b61daab6f78a5f78673"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/discovery-v0.2.0/unifyterm-discovery-0.2.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "003ba8fca5c71bbcde22d93d84a103712659503e872fa8e9deb628cd2e6f942f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-discovery-0.3.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "18b15a9f4e437d219ace56d939ce10aee7b5295535ba3cd73f7eb08df045d854"
         }
       },
       "translations": {
@@ -135,27 +135,27 @@
       "name": "docker",
       "title": "Docker",
       "description": "Docker containers as a table, their logs, a shell in a tab (UnifyTerm 0.15), their CPU and memory as charts (0.16), grouped by Compose project (0.25), CPU colored by its value with each container's last minute, the logs' bars and a timeline of each container's last hour (0.26), through the docker command",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/docker",
       "needs": [
         "docker"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.7.0/unifyterm-docker-0.7.0-x86_64-unknown-linux-musl",
-          "sha256": "02f21032aa836dd4c5afffbf7b8a453c1c7c3283d705a04b5b5c7069fe55c5a1"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-docker-0.8.0-x86_64-unknown-linux-musl",
+          "sha256": "af28d68fa19a76b2e4edf6040828ae4604734f2b88b524872c055e9bc458bdbc"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.7.0/unifyterm-docker-0.7.0-aarch64-apple-darwin",
-          "sha256": "94fb91abd19078398dff7315d87656ffdfbf45b134470174f6bfbc5cc88d07c1"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-docker-0.8.0-aarch64-apple-darwin",
+          "sha256": "f08a076b746d94a9015b600329ae664800a99621d68470eee511e6640f9f4dc6"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.7.0/unifyterm-docker-0.7.0-x86_64-apple-darwin",
-          "sha256": "389ce628d886c66ea40fbbd0cd0590ff877e7d784487a09d68513196c95e504f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-docker-0.8.0-x86_64-apple-darwin",
+          "sha256": "cb3c5dff3f34638e3c66b6445b9a3ad69a04834b4a38dae4a18a13bb0331187b"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/docker-v0.7.0/unifyterm-docker-0.7.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "cef9e4960509fc3e63b9508814a8c5844f874306231f8c2221c01fea276332a7"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-docker-0.8.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "d95fe0ea32d61711a93bb07e7c9fc0a0d95330e8ca6c8a055317db3dba78686e"
         }
       },
       "translations": {
@@ -169,25 +169,25 @@
       "name": "elasticsearch",
       "title": "Elasticsearch",
       "description": "Log search in Elasticsearch and OpenSearch, read only: indices and data streams with their health, documents and size; a search drawn as a log with the volume of its errors and warnings over it, its hits as a table, the hits around one, searches kept, a search followed live; agents search when you say yes",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/elasticsearch",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "143183060f2b8208955de295cab490fc3377a6d057988782cb2bfcb7ebc97de7"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-elasticsearch-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "94769d524658f3c4f253109f753d2e623707f75e81ea4536c37e6f420b9dbde2"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-aarch64-apple-darwin",
-          "sha256": "079224a70edfd30b968f5792dc40fb322a31a0fbb484bf03420ac8b36801e5ed"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-elasticsearch-0.2.0-aarch64-apple-darwin",
+          "sha256": "1a44ff2aeff90c575afbb9863ac6e0fb6ede9ff83bf2300866a917da4941bcb8"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-x86_64-apple-darwin",
-          "sha256": "e639c4a8ffecbe37c1ccea61766e54690b6dc30afba997faf4d75531334c315c"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-elasticsearch-0.2.0-x86_64-apple-darwin",
+          "sha256": "e7f0febbdd773b6f3ed394eb92d0dccc4018ea5f52f0a1f672c150617a6a7711"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/elasticsearch-v0.1.0/unifyterm-elasticsearch-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "fe9d8fb466ebb840edd96157ddc1f48f5a41bb1cfb270b357429fc19c1716843"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-elasticsearch-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "61eb33e2d26176bce506969f441776effeb3fd45cd6bab55ee5a567654d422f3"
         }
       },
       "translations": {
@@ -201,27 +201,27 @@
       "name": "feishu",
       "title": "Feishu",
       "description": "Feishu (Lark) chats and calendar in UnifyTerm, through lark-cli",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/feishu",
       "needs": [
         "lark-cli"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.4.0/unifyterm-feishu-0.4.0-x86_64-unknown-linux-musl",
-          "sha256": "94b79536579117e11e23ae15aa6c2b6b8010cf26f6376bc03d4f476555b820e0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-feishu-0.5.0-x86_64-unknown-linux-musl",
+          "sha256": "ac15a560390da15032067c5c15c432779e5165ea2a80321cfb6c9bc657bb6cfc"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.4.0/unifyterm-feishu-0.4.0-aarch64-apple-darwin",
-          "sha256": "42e81955ced3193fb9ba6eee75ed3222f9d7fd01bbe2a0a8382cc72530dc9282"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-feishu-0.5.0-aarch64-apple-darwin",
+          "sha256": "8d0ab54c43cb1059ddde3adcf796d003dbb644f2aee53fe74a8432d164c4819d"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.4.0/unifyterm-feishu-0.4.0-x86_64-apple-darwin",
-          "sha256": "b311487d6f8c6ffece585c26692dc55aca01f77e5d426e04b0d35126c0badcc6"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-feishu-0.5.0-x86_64-apple-darwin",
+          "sha256": "b0031bbcf5e6756d9f7287836da1da1697408748ea3427e3887b01ae749a0ddf"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/feishu-v0.4.0/unifyterm-feishu-0.4.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "653839948271d4907392ea1c965c4669e875819d1b37eb410251e4641623755e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-feishu-0.5.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "defd9c340c908d952c5e5837f4b6eb2da9218e4cfc66a15e4bcc3b969633bf2c"
         }
       },
       "translations": {
@@ -235,25 +235,25 @@
       "name": "files",
       "title": "Files",
       "description": "Your folders in UnifyTerm: walk them with the keys, see each file's text beside it, edit a folder as text and sync (as mini.files), copy, move and trash many files at once, open a terminal or an editor where you are; agents read the folder you show and the files you give them",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/files",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.3.0/unifyterm-files-0.3.0-x86_64-unknown-linux-musl",
-          "sha256": "40c82eee264940a37be26b9f9d82efdbf0ffee3e90705e8d91f7fc76919f8755"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-files-0.4.0-x86_64-unknown-linux-musl",
+          "sha256": "68a14f9203d651576dfa19c055bc730b93b41cf1415aab57a6b70c58eab4b2bf"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.3.0/unifyterm-files-0.3.0-aarch64-apple-darwin",
-          "sha256": "0b279b6ae46c29cb296816c93d4a3e9b29035f21b4d84b6e2b0b6c27d87c3ea4"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-files-0.4.0-aarch64-apple-darwin",
+          "sha256": "a3f11ca6b71d288a5dcd68f14ba618e54ecbc9e2aadce0f45be3dd631e98562e"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.3.0/unifyterm-files-0.3.0-x86_64-apple-darwin",
-          "sha256": "951920bf06a8746c64638096b11dcbf3c46d537c151402a38fa95c9fdb9219c1"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-files-0.4.0-x86_64-apple-darwin",
+          "sha256": "4e50727c6329c4832356da5b13565cd5950f3fb13ad9b1a67112129c191f2ace"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/files-v0.3.0/unifyterm-files-0.3.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "36405d07069996da0548ec8be3ff65981cab3362142b4b8b08cdc8debf665b13"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-files-0.4.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "615631587aaa56bf508e349159c90d7c781f5205735cbc2e9ec3763a09402189"
         }
       },
       "translations": {
@@ -267,27 +267,27 @@
       "name": "git",
       "title": "Git",
       "description": "The Git repositories under your folders in UnifyTerm: which have changes not committed, commits not pushed, stashes, and their changes as a diff, through git",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/git",
       "needs": [
         "git"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-x86_64-unknown-linux-musl",
-          "sha256": "11b0dab29ce922265d5cff56dabd9ba55c0593cd85a3c72343e038ac600cef59"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-git-0.3.0-x86_64-unknown-linux-musl",
+          "sha256": "f77961cdfe2408221f9762d2838dda8f5900c00e4d3333024df94db311a72022"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-aarch64-apple-darwin",
-          "sha256": "4ef09a3a65c7a68824dd3c19ccf2459f524950af60d821d24ae83c5169a18e8b"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-git-0.3.0-aarch64-apple-darwin",
+          "sha256": "b47af278d7665b35dc3a4bc05cbd9f62a40b506462c9aaf5a503195215899b0c"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-x86_64-apple-darwin",
-          "sha256": "57b0aef9ec3e41d069bd90eb69253186e52892011bef01e8ba1c1be05fb305e1"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-git-0.3.0-x86_64-apple-darwin",
+          "sha256": "5bc172ed7c13a5329c3b033ef2ff00071a87d4ff10d2d0cb461fa76e96c95e8a"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/git-v0.2.0/unifyterm-git-0.2.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "b70bb188943cebf36c4284fa411d9603329630c4dde6be6c76455f8268ebd84a"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-git-0.3.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "d2b473d2a4c559cca1a3c473293def2f52cc386cda1a4b33a21856a2cf374559"
         }
       },
       "translations": {
@@ -301,27 +301,27 @@
       "name": "github",
       "title": "GitHub",
       "description": "GitHub notifications and your pull requests with their checks and changes in UnifyTerm, and a pull request's Actions as a timeline (0.26), through gh",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/github",
       "needs": [
         "gh"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.6.0/unifyterm-github-0.6.0-x86_64-unknown-linux-musl",
-          "sha256": "3e7b0c91496d7bb86c4c1bb69594c994115684a2b6beceea282bb5d549eb10d6"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-github-0.7.0-x86_64-unknown-linux-musl",
+          "sha256": "f60ad8d7239c9590b812028112f82d4745bb8d004342d2243e580cd98b999349"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.6.0/unifyterm-github-0.6.0-aarch64-apple-darwin",
-          "sha256": "41f457a2805d1a43e2414b25a334563b339bcfea01db47871691a4ff4075e29f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-github-0.7.0-aarch64-apple-darwin",
+          "sha256": "96ef0960e41827571bea105fe1771f5f3f2e24d5b2990e05efffb4dbf1d4ca09"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.6.0/unifyterm-github-0.6.0-x86_64-apple-darwin",
-          "sha256": "b2036cde27c96ac119c86b7e8333854f4801c503ec0b806dc195b5ef82d7d8a0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-github-0.7.0-x86_64-apple-darwin",
+          "sha256": "29ff58fe619f9a7ce29ac9fb2fa18e055849f2a44654665774c1790ba57b09a3"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/github-v0.6.0/unifyterm-github-0.6.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "945e5adcbe226e72be23e4995d189f140cc8b9d8b37cbfc9978965f8c3459451"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-github-0.7.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "59f0700a1ec85eca9debfa1b6c4486985d68bb20287df8537e0595bf40e32057"
         }
       },
       "translations": {
@@ -335,25 +335,25 @@
       "name": "gsc",
       "title": "Search Console",
       "description": "Google Search Console in one window, read only, signed in as a service account of your own Google Cloud project: each property's clicks, impressions, CTR and position against the period before; its searches and pages, rising, falling, new or near the top; its sitemaps and their errors; a page's index state on asking; agents read the same and run performance queries",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/gsc",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "c51bf71a2c1bbd5d31401b4e8826e01ca5d66a038457da60024e783e61218738"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-gsc-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "9e1c3a6a130f19c2de788cc623653c8f92426854909ee7bbcdcd7af731b48329"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-aarch64-apple-darwin",
-          "sha256": "187d8a3d998ada784198b43709be9b462894c94c8fc75a5a1bc341ec6e139ad8"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-gsc-0.2.0-aarch64-apple-darwin",
+          "sha256": "4613b6991b0bdf2b4080a6efaab455f072b230a91d14c2eb289dda4d9e4ba0e0"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-x86_64-apple-darwin",
-          "sha256": "c885b25047167c3bd435534ac7e065cade7879ca34f6efe0e355aa7ab729c4e3"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-gsc-0.2.0-x86_64-apple-darwin",
+          "sha256": "5a2583cc9b1e57f31d5b960255c6575a6b88f948c573e5d5d5fb02eb5074f7eb"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/gsc-v0.1.0/unifyterm-gsc-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "65b4a9e0608fe4a4de27e4f8d95243cd75dc127f664e511af7b057b7e3d4437f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-gsc-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "2c7cec0edc2fcca82ad6789916c50e9e4c3feb0d9cd60aef14daad457891802b"
         }
       },
       "translations": {
@@ -367,25 +367,25 @@
       "name": "ics",
       "title": "ICS calendar",
       "description": "Calendars published as ICS links (Google, Outlook, iCloud) in UnifyTerm's agenda view",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/ics",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-x86_64-unknown-linux-musl",
-          "sha256": "dbc063dd1f4b0759c1c753c299eeb81e9e6b8a540ec7040dcedad17a219d6edc"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ics-0.4.0-x86_64-unknown-linux-musl",
+          "sha256": "4f5e4dac509f79fc22033463a3e1500bb31b8bee928143b40a11b6fdd17f3431"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-aarch64-apple-darwin",
-          "sha256": "dc9021b5a0f234c8deb23a1b25fe910ca03c70e22ad3045ee9d6d0a5a8494540"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ics-0.4.0-aarch64-apple-darwin",
+          "sha256": "b63cbf2891c6ba149e31d86b602e59b510835e89435cd203eff7c79de1a64678"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-x86_64-apple-darwin",
-          "sha256": "fd5fe2369263bca56f2175529e4e5ec5e8db0d190d6df7b0ee29c8d174b06148"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ics-0.4.0-x86_64-apple-darwin",
+          "sha256": "45110dcaa8c14496e3a35d63836d759523881b966c4af73eaf7aff73669ed53b"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ics-v0.3.0/unifyterm-ics-0.3.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "018714f25b0c2d3d55ffc7097a94ae0ca04bba1c522348624addb4af0f5763bd"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ics-0.4.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "41fcaa757d8261b9ee9231f2d72405f7faf1a29a2cb480c32c93588eec84898d"
         }
       },
       "translations": {
@@ -399,25 +399,25 @@
       "name": "jobs",
       "title": "Scheduled jobs",
       "description": "Your XXL-Job admins in one window: executors and their jobs with schedule, state, last and next run; the runs of the last day, failed ones first to see, each with its trigger message and log; run a job once with a parameter after you confirm; agents read jobs, runs and logs and may run a job only after you say yes",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/jobs",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "ca21ed365ad064eef1e1928f7c496405aea7cd16b14f48801c30e3ec95bf2422"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-jobs-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "db3d9df81d99b0b7ad78aac5874d5a0ba67728905b62cb392a42aab82a318f84"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-aarch64-apple-darwin",
-          "sha256": "432fc15222014a2f59029e14b88771651d94912debd9c61d964f77e29e709e81"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-jobs-0.2.0-aarch64-apple-darwin",
+          "sha256": "0a4f7bf7d4843d56b95eb211b3689314447d00f188a5af25342c3097af479863"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-x86_64-apple-darwin",
-          "sha256": "3a204a9208decf3f5e9fb5b0b478ef559f7bc044c1e3ea353908062577a7c6b1"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-jobs-0.2.0-x86_64-apple-darwin",
+          "sha256": "0ad1a6004f64bb20cf1e2b12b5b27b24e64cf8c30c5d1d36e7b1906b6f20acb3"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/jobs-v0.1.0/unifyterm-jobs-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "f8cbfc1a9b40aecc0735dcf516a15e356979bc7cae7b19540c047f13f0cc7996"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-jobs-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "5b9abe95b081eaeab39106aaf14c1d8dbdee1f76b8018a607c10ca6a819bb145"
         }
       },
       "translations": {
@@ -431,25 +431,25 @@
       "name": "kafka",
       "title": "Kafka",
       "description": "Kafka topics with their backlog and rates, consumer groups and how far behind they are (a chart of the last hour), the last messages without a group or a commit; agents read the lag and, when you allow it, peek; nothing is produced, deleted or moved",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/kafka",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "b79ca9894430dd256102c9ae0cb92d15b1487a047a149c547814bc448b2452be"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-kafka-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "bf0fb090290462cf934f7ec8024737d5d1a4897da765f4c564019d1b666a678b"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-aarch64-apple-darwin",
-          "sha256": "e64e9b1e04d4a62f99524f47eb004166f48d74a45ae6ca33775803cc9fabde01"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-kafka-0.2.0-aarch64-apple-darwin",
+          "sha256": "ad74d08f634d83a6d12d714de5ebc800c0eb690a8e492d4fd1f527f544c81a35"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-x86_64-apple-darwin",
-          "sha256": "168a604705539335403858e8f70fd94c78798c7d67de9ce6a351ecef84cb7099"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-kafka-0.2.0-x86_64-apple-darwin",
+          "sha256": "4a5dbe9be47e9e08fdeb90dd2b0cc26ae399d992eefb2ba3d5e625e4139f4398"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/kafka-v0.1.0/unifyterm-kafka-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "32ff69233631c1d97fcf2ef7848adceed78903bfc1023900cfd1a21628d5c056"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-kafka-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "1d527e1419c91cbf5e90991430b342668e2847a342443841b4cc734e47e8f12b"
         }
       },
       "translations": {
@@ -463,25 +463,25 @@
       "name": "loki",
       "title": "Loki",
       "description": "Log search in Grafana Loki, read only: labels and their values; a LogQL search drawn as a log with the volume of its errors and warnings over it, its lines as a table, the lines around one, searches kept, a search followed live; agents search when you say yes",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/loki",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "eb21074a386acee094197926ac1e10d39c9abae6f7c06f47bb618523c446484c"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-loki-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "a4405fb35c44ee79fc6ea17e4c24b56cf78f69f90d2d9e8e20f1efeea96bf7de"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-aarch64-apple-darwin",
-          "sha256": "b8f7461ffdfe473faa2a34807bd7cbedd5e5b3aa7a8912220a897ab08d05d595"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-loki-0.2.0-aarch64-apple-darwin",
+          "sha256": "f9e43c05a31e48053cb143bf81703f58172b280350e4184344598e0614df9f35"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-x86_64-apple-darwin",
-          "sha256": "98ac13faacd9678567d7a948cb1b80f4c66ecb4c9927bf2e5787bfb1de427a14"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-loki-0.2.0-x86_64-apple-darwin",
+          "sha256": "9cf512c1d30c5040f0d1372d39ceb909af32c69c082c8f89f22cbfc19f8a6b06"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/loki-v0.1.0/unifyterm-loki-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "94991843836620d5095b40f6e80bc35dacbb9f5de4cc663000c977365003f826"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-loki-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "0d40b0aa88c8a041c2876973b9784f2cd3b652a4b9d787af7482130bd49cbf65"
         }
       },
       "translations": {
@@ -495,25 +495,25 @@
       "name": "mcp",
       "title": "MCP servers",
       "description": "The MCP servers of your agents (Claude Code, Codex, Cursor, …) and the ones you add, in one table: whether each answers, its tools and what it says it does; agents read the same, and (0.2) call the tools of the servers you open to them, asking you first before a tool that may change things",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/mcp",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.1/unifyterm-mcp-0.3.1-x86_64-unknown-linux-musl",
-          "sha256": "63d217ef3b2c9fb53e623b30e44b97ce4f54d715cac12f551f807cb30c381d48"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-mcp-0.4.0-x86_64-unknown-linux-musl",
+          "sha256": "18838055a7b73b20f04cc2fd727d8f6abe288cda45ef440912204d388e1760af"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.1/unifyterm-mcp-0.3.1-aarch64-apple-darwin",
-          "sha256": "4b2b5cba7d227c85b5b3479eacba8c81b2320cb375b19837f0ebc1fdc56a91a6"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-mcp-0.4.0-aarch64-apple-darwin",
+          "sha256": "4c00e156b674453f260e03309319bbbece84aa4003bb750138a72d54c4f1776e"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.1/unifyterm-mcp-0.3.1-x86_64-apple-darwin",
-          "sha256": "da0fcf24d3d69ee50937c6eaf1a2162f6150647bd3dc643b3fb0f190ddfc6554"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-mcp-0.4.0-x86_64-apple-darwin",
+          "sha256": "644f70b8157e813e5309661828c429916942ecfa351876d555392ec98f6275c2"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/mcp-v0.3.1/unifyterm-mcp-0.3.1-x86_64-pc-windows-msvc.exe",
-          "sha256": "9f565cdd3963b1c5143bc16c0d93ac81130e190270de3bff9bbf7ac72b4f30c9"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-mcp-0.4.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "baa62d265ab3bebb767258a721f3d16ec1b6a72266ef8e89b5f0d349a3af6a55"
         }
       },
       "translations": {
@@ -527,25 +527,25 @@
       "name": "nats",
       "title": "NATS",
       "description": "NATS JetStream streams with their backlog and rates, consumers and how far behind they are (pending, ack pending, redelivered; a chart of the last hour), the last messages read by sequence without a consumer; agents read the lag and, when you allow it, peek; nothing is published, acknowledged, purged or deleted",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/nats",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "b56cd8a286fa17c96168cfc06226cdb037ae55ba0118b8d735bf752b5ff16473"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-nats-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "189ab68d0eb73e20ef571a9f8e61522c21d35ed65a7bd7ae81685cd7641746ff"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-aarch64-apple-darwin",
-          "sha256": "e412a26ec504720b3716f06294c0dfb83acf5bf030c163e6dc5a07a506095649"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-nats-0.2.0-aarch64-apple-darwin",
+          "sha256": "2382126f4a949503109c1c2a45120cc6258c0d96648731ee5b06db0830897f77"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-x86_64-apple-darwin",
-          "sha256": "2868a2bb697d6d14bf65fd085c7ad43f48add049bf717671b4225c12fc2580f7"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-nats-0.2.0-x86_64-apple-darwin",
+          "sha256": "d683c60f19aa50e2b1d4c417ba869972f6439b442b4899056adb2f9ced667106"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/nats-v0.1.0/unifyterm-nats-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "fc4776d0961f8faca7912f095bd2f027d3fd5b582ce0212991f76adc22b9772a"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-nats-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "2451c1c659138a40652e3a4832e359f0db6c6504ab07fc573b0adef9f07ac1ce"
         }
       },
       "translations": {
@@ -559,25 +559,25 @@
       "name": "procs",
       "title": "Processes",
       "description": "The machine's processes as a table, the busiest first (UnifyTerm 0.15), the CPU, memory, network and disks as charts (0.16), the connections and listening ports with their processes, (0.25) the processes as a tree under the machine's numbers, and (0.26) CPU and memory colored by their value with each process's last minute of CPU",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/procs",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-x86_64-unknown-linux-musl",
-          "sha256": "d0b107c997a1f990da39fdc00b0f565d407fcb96b51859ce60823e7a0e368b6f"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-procs-0.9.0-x86_64-unknown-linux-musl",
+          "sha256": "f206a2e340508f31fdca29230b79a323531961d2016a96b5f551291e5afc9045"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-aarch64-apple-darwin",
-          "sha256": "14e8ca015512b91fe3c0b33d90469286bfea7c48565ff967ffac5754192c5b1e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-procs-0.9.0-aarch64-apple-darwin",
+          "sha256": "585a8bf54d4e044224fb9fb1b68319c663a42f7da0db8fbc56723018ab8fdced"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-x86_64-apple-darwin",
-          "sha256": "4bd607a3c17304615404795ccd12d649717d7b4b87a94207ca9648a7bc53a0b0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-procs-0.9.0-x86_64-apple-darwin",
+          "sha256": "31e1a1255df15bd776ac808bfc550091a2172803ab89976e985fc68cbd17b18a"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/procs-v0.8.0/unifyterm-procs-0.8.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "a2c6685f8219a39075702a4c7b8a7cea36cd1aa413a58d72a03f5b70cee0a83e"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-procs-0.9.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "b46a65525a7ce83d387cc4aa81a6b4d1728d73fe7dbcf911d600e4fb6874679e"
         }
       },
       "translations": {
@@ -623,25 +623,25 @@
       "name": "rabbitmq",
       "title": "RabbitMQ",
       "description": "RabbitMQ queues by virtual host with their backlog (ready and unacked) and rates, their consumers, and the next messages (taken and put back, when you confirm), through the management API; agents read the backlog; nothing is published, purged or deleted",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/rabbitmq",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "36bfcccc8a5108ad92ea9bcf3b3030375eee0cd298cc4aa693e7f8373273f6ed"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rabbitmq-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "3e21d40c6641fc5b6b1e9c6152369f45b226170ff791a107502d0632f288dbdf"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-aarch64-apple-darwin",
-          "sha256": "04053eeb227ae2b400e9bfa60befe3a18ce3fd1652fb6e1b7eb1b9aae1304cad"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rabbitmq-0.2.0-aarch64-apple-darwin",
+          "sha256": "44a2156874e56081f5dda56fab46f27f7cbd7ce9d69055dfb2606be6aeee849f"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-x86_64-apple-darwin",
-          "sha256": "431c371c82b733ccf02c23fee0e24d8d0d8215dc5d930c720a310e4b44ac5ec0"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rabbitmq-0.2.0-x86_64-apple-darwin",
+          "sha256": "2c5e5a8cc0aef0d067d88cfbe40c2eb748517197e7b1a722ad32a65c0fbe4c43"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rabbitmq-v0.1.0/unifyterm-rabbitmq-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "b09782ef3d92ea7486142455a3baf7ac1488ce4d050ff7d4f4b3a74bef40af29"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rabbitmq-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "c7960e27a123eba30c8f9c69fbc40e1e4bd9c552f23a83b1979932ec37ba3547"
         }
       },
       "translations": {
@@ -655,25 +655,25 @@
       "name": "rocketmq",
       "title": "RocketMQ",
       "description": "RocketMQ topics with their backlog and rates, consumer groups and how far behind they are (a chart of the last hour), the last messages read by offset without a group; agents read the lag and, when you allow it, peek; nothing is produced, deleted or moved",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/rocketmq",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "1f3f2f4386f1c70b0ba054b277fa870d19ed8079c8c07b5c294193c36c5e45af"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rocketmq-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "4dedcdfd5b4aa6242f875157aa31273c291b3b132c084813309ebc68347e26c7"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-aarch64-apple-darwin",
-          "sha256": "aa23bf9430a138ed6ed6f7ff78ea04ff5cbabdac0dd9304410618b40ba3bad2d"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rocketmq-0.2.0-aarch64-apple-darwin",
+          "sha256": "03e9f59ecbcf95916ef1ea0d5d34ccc0548643309da8f0a20e7b2686da9d5be7"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-x86_64-apple-darwin",
-          "sha256": "7fe616fced81e6bff3617edab70a6400d7571734f158c85099cf3a4e433724c5"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rocketmq-0.2.0-x86_64-apple-darwin",
+          "sha256": "53b520c2757d95fb5cbcb8589a981c7180a2530fb26187e9999f476a159a94df"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rocketmq-v0.1.0/unifyterm-rocketmq-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "a35f6cef87407134867d974ec3eb259634413ed6f959b8e34ab3bd0fea437aff"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rocketmq-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "23826fe3a781c54bc680b097a57fa6c98f56ef98ec7b9988a2e2861dbc261631"
         }
       },
       "translations": {
@@ -687,25 +687,25 @@
       "name": "rss",
       "title": "RSS",
       "description": "RSS, Atom and JSON feeds in UnifyTerm: articles as text, unread first",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/rss",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.5.0/unifyterm-rss-0.5.0-x86_64-unknown-linux-musl",
-          "sha256": "e8dd08994354dd1a6792a8a3d68437a04b474b1bc013efe12f99106394453647"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rss-0.6.0-x86_64-unknown-linux-musl",
+          "sha256": "eecd91e9244ae04fdefb81e44b007a800c3d309916521b290b51944fc3645b74"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.5.0/unifyterm-rss-0.5.0-aarch64-apple-darwin",
-          "sha256": "4af945967b833e40fbe34c5bd91bcd5ec7132d00f572e485cfd91dff33f12284"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rss-0.6.0-aarch64-apple-darwin",
+          "sha256": "0a695f4cdec6895ad3cc8f53c84f9d9528d3d28384e5a8475844f7e60ba67362"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.5.0/unifyterm-rss-0.5.0-x86_64-apple-darwin",
-          "sha256": "f498d6317cd52665ee0b391edd93853936b20124e453b5fca619ac2d99e91473"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rss-0.6.0-x86_64-apple-darwin",
+          "sha256": "cfcd8aecc282f9909c6ea90cf93fbc8fec6180ba1e8f5803d7ea6aec7f1bca36"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/rss-v0.5.0/unifyterm-rss-0.5.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "4a9e9fdfc92bb6f89a153d52f5ee6f706275710be971ce211c1016b4ba85e54b"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-rss-0.6.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "be2a88ba195fe7d11fa52e2fe5785d4a5e303078ae22a1de5371a8a3da7e343a"
         }
       },
       "translations": {
@@ -719,25 +719,25 @@
       "name": "ssh",
       "title": "SSH",
       "description": "The hosts of your ~/.ssh/config grouped by file: connect in a UnifyTerm tab, check which answer, start and stop the tunnels the config declares, see your keys and which the agent holds; agents read the hosts and tunnels; your SSH files are never written",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/ssh",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-x86_64-unknown-linux-musl",
-          "sha256": "5b8e367b607c4766b2386435dd60c460ced58a169e2853fec89102868b75944a"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ssh-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "96c0993d8fa924756b39c434ed260373a6567060e47856c660d7779176303b28"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-aarch64-apple-darwin",
-          "sha256": "9798783dc3dbdf0771f74b6ea50547e18c77bf3f69417fdd0236720ca061b914"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ssh-0.2.0-aarch64-apple-darwin",
+          "sha256": "314d0565c01f4e9b440cc6806c56e0c58cfe3fa4a5ce8bd0317eabfb9ba8efea"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-x86_64-apple-darwin",
-          "sha256": "5ab406b41a64fdfbd45c5e1f8119ba78a88d1fd1987271d29100ed6e76f05569"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ssh-0.2.0-x86_64-apple-darwin",
+          "sha256": "c93f0d6cad8c539bb0848eb39ccee0262cb2b48cdae1c2041152801a6456bb38"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/ssh-v0.1.2/unifyterm-ssh-0.1.2-x86_64-pc-windows-msvc.exe",
-          "sha256": "4a7efa12209612cf4ba0086766b392b843bfa0ba0a55675bd443089576335ec1"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-ssh-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "b6d51b938cb1fef535ea949474ddd72bb09a2269b1929b33a3f91f0d3cca55a7"
         }
       },
       "translations": {
@@ -751,25 +751,25 @@
       "name": "syslog",
       "title": "System logs",
       "description": "This machine's own logs, read only and the same on every system (Windows event logs, Linux's journal, macOS's unified log): their sources with their recent errors and warnings (the last day; on macOS the last hour), the errors grouped by message, and the log itself with the volume of its errors and warnings over it, searched and followed live; agents read lines when you say yes",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/syslog",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "db5983e32a4bc3732583c84e331d138daa6a5811e457e667ae133532452d325c"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-syslog-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "a5c77165a5ae6e3c1a38684b6fdef78f078caee697e97bbcd97bcbfb1aa5b40e"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-aarch64-apple-darwin",
-          "sha256": "ed4e5801883e160bd8101abcb31e6960f1afc9e508026917bf31d166efc61e52"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-syslog-0.2.0-aarch64-apple-darwin",
+          "sha256": "e488f0bb54687915db904c08193cc2d2672d39a3ad889622f1220b81cf747def"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-x86_64-apple-darwin",
-          "sha256": "c1f82ef1fd63021dfa775d17a0669aef493a6f623efb261503c13ae0dff28a02"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-syslog-0.2.0-x86_64-apple-darwin",
+          "sha256": "54ec8af55158b4f2c1118d1f282529785c8302a30761e74a4c86d12337e99c6c"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/syslog-v0.1.0/unifyterm-syslog-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "7fa9c92ba502af356d3d64cf3f86ba05034157e604f976f368c0b5758cbe33b3"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-syslog-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "23867ff8e550371fa882ec0574a017f260b8db07753ed01d381f44808b565119"
         }
       },
       "translations": {
@@ -783,27 +783,27 @@
       "name": "tailscale",
       "title": "Tailscale",
       "description": "The machines of your tailnet in UnifyTerm: online or offline, direct or through a relay, their addresses and owners, a note when one goes online or offline, ping and SSH in a tab, through the tailscale command",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/tailscale",
       "needs": [
         "tailscale"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.2.0/unifyterm-tailscale-0.2.0-x86_64-unknown-linux-musl",
-          "sha256": "8d7549ad29212e9a516be0a7bb3b629d878aad554f3b968e15be94cf6d535cf9"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-tailscale-0.3.0-x86_64-unknown-linux-musl",
+          "sha256": "ba0300445eb07803f27ae26566c4fb250b514550421577f9cd872571276797d2"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.2.0/unifyterm-tailscale-0.2.0-aarch64-apple-darwin",
-          "sha256": "cde02e8cc3c603256ca0cfda0695498294c547b0ce85ae9a522a505e6e110f3d"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-tailscale-0.3.0-aarch64-apple-darwin",
+          "sha256": "4d61f349e085c5bc9e9deb33ad8b705994d917298496c932f4431dfb5f78829b"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.2.0/unifyterm-tailscale-0.2.0-x86_64-apple-darwin",
-          "sha256": "35addfe49b4e42c93ec80ff8323e1ae87106524fa474fe6b37fbf806860fb4ae"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-tailscale-0.3.0-x86_64-apple-darwin",
+          "sha256": "57a60173e5e77820580ced38d415bf5db9aea200233cc43686d27046096d905c"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/tailscale-v0.2.0/unifyterm-tailscale-0.2.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "565e3181d9fbea9bb1bcde183cae5a1924a5221cd1c58551cf0fb882705cc621"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-tailscale-0.3.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "578d082dff6cc5ed2860112d06f804893e19cc570da492e8983eed5b5b40bcd6"
         }
       },
       "translations": {
@@ -817,25 +817,25 @@
       "name": "telegram",
       "title": "Telegram",
       "description": "Your Telegram chats with your own account: the unread ones, people, groups, channels and archived ones; read a chat's messages with replies and media lines, preview a photo or file, and reply or answer a message yourself; sign in once with a code, the session kept by UnifyTerm; agents read and leave drafts you send or not, once you say yes",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/telegram",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "8921f22474e6fac3444dde2c709572c6b7f393a4fb6cfbb4499e2810b229b717"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-telegram-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "94adf3336313f4a19ae3c6b7b864ac4b455611102e926e883727f7df99a9a041"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-aarch64-apple-darwin",
-          "sha256": "b7736a3f90b2673feb8ae00e2075c7b658f082fe3d2ea715b4d8153950c7d2af"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-telegram-0.2.0-aarch64-apple-darwin",
+          "sha256": "a6a4ffa6f5452957bb4098e1afd8a442359766e0e94da3fb38358e309d5dbe57"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-x86_64-apple-darwin",
-          "sha256": "0cbc656944078432431529b964f1914e27762835e01684b9a90184e3c2a9bf2d"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-telegram-0.2.0-x86_64-apple-darwin",
+          "sha256": "e5e92403eadccf9a13837b80fda6e26d2bb55c821d45368053dd376e928fe21f"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/telegram-v0.1.0/unifyterm-telegram-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "4a81d122e844bbc4d6149de7c1334b2c277dfaef22f5477bdccce1b7d27356e3"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-telegram-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "805d7b790d9d4b3484ef4b02489ba017de6b7c28422b7dd10c1777c395dcd136"
         }
       },
       "translations": {
@@ -849,27 +849,27 @@
       "name": "temporal",
       "title": "Temporal",
       "description": "Temporal workflows in UnifyTerm: running, failed and timed out ones with counts, why one is stuck (its pending activity and last failure), its history as a timeline, task queues with no worker, signal, cancel and terminate (each asked), read tools for agents, through the temporal command",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/temporal",
       "needs": [
         "temporal"
       ],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "46e3b930637d5cc71d35073f01e9af21464260ec5c370f94b84e14dae25d75a8"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-temporal-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "d6a8c5d4ffce2fd11c845ae846745a7d90723154bc4c4c1ace0df2c5346f9dc5"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-aarch64-apple-darwin",
-          "sha256": "fae3c3df340e6730ea29f0a78d25db7aabe734610407643baa2d232eb45887e1"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-temporal-0.2.0-aarch64-apple-darwin",
+          "sha256": "eebd9058b2404b3803c0cd5bbb2e42f12c2b15f08278214ac1c72c46547d8e20"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-x86_64-apple-darwin",
-          "sha256": "99fa69869c8487af18970de3c7aa6d5052302d433b5fd50e23ffe3bb2098dcf5"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-temporal-0.2.0-x86_64-apple-darwin",
+          "sha256": "4e1d3ca804cac4294b8e5ace245d3d6fa65d267d89cf4a7088797b8cd3c39a70"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/temporal-v0.1.0/unifyterm-temporal-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "ffe4390a3a8cbe45b23f1998ef870b8eca016be095a60a534dec4f1e08914cff"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-temporal-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "93c7640bff6d7ce3be00751007c4d4a1418ff9c5406ffcaa69c401fc3269caae"
         }
       },
       "translations": {
@@ -883,25 +883,25 @@
       "name": "updates",
       "title": "Updates",
       "description": "What is out of date across your package managers (winget, scoop, choco, brew, apt, dnf, npm, cargo, rustup), by manager: upgrade one package or all of a manager in a UnifyTerm tab, hold one here; checked in the background; agents read the list and upgrade nothing",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "homepage": "https://github.com/newdee/ut-plugins/tree/main/updates",
       "needs": [],
       "builds": {
         "linux-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/updates-v0.1.0/unifyterm-updates-0.1.0-x86_64-unknown-linux-musl",
-          "sha256": "f77e9244da873e913ceeda89e16daa1ff4ac8ec42691da2824cb46920ba115fe"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-updates-0.2.0-x86_64-unknown-linux-musl",
+          "sha256": "1436997e5837e0acf105a7e0e6a835653d0bbf6875f88298d6ecd76192b2e06b"
         },
         "macos-aarch64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/updates-v0.1.0/unifyterm-updates-0.1.0-aarch64-apple-darwin",
-          "sha256": "d9906475c3bc2f0aa86c4dda2107e0a43f7da0db4929856ef120627f9685d3e8"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-updates-0.2.0-aarch64-apple-darwin",
+          "sha256": "e2ff079558e366f9f043c1c06a4af22459272871abeb469d203dea63cba6dbaf"
         },
         "macos-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/updates-v0.1.0/unifyterm-updates-0.1.0-x86_64-apple-darwin",
-          "sha256": "aca4d4f6756c181428989eaf14f0d29c86063d83946a9a305e51825008af61f9"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-updates-0.2.0-x86_64-apple-darwin",
+          "sha256": "ea5bcc93e6e9ea4ceb87f950d4941c78d7dc7668dae7d562447570c0d05ce94d"
         },
         "windows-x86_64": {
-          "url": "https://github.com/newdee/ut-plugins/releases/download/updates-v0.1.0/unifyterm-updates-0.1.0-x86_64-pc-windows-msvc.exe",
-          "sha256": "bd9ec978ac45f846800eb5852fe9a0be843422e76a36af516b26ae3dc1eb4686"
+          "url": "https://github.com/newdee/ut-plugins/releases/download/batch-2026-12-19/unifyterm-updates-0.2.0-x86_64-pc-windows-msvc.exe",
+          "sha256": "793ea79b50b573b88dfb32dfd1e7ae78d702fe89c64944403835c27fad97aa3f"
         }
       },
       "translations": {
