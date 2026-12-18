@@ -4,9 +4,11 @@
 //! - `cargo xtask check --tag feishu-v0.2.1`: the tag names a plugin of this workspace, its version
 //!   is the one in the plugin's Cargo.toml, and the plugin has release notes for it
 //!   (`feishu/docs/release-0.2.1.md`).
-//! - `cargo xtask catalog --tag feishu-v0.2.1 --dist DIR [--out plugins.json]`: the same checks,
-//!   then writes `DIR/SHA256SUMS.txt` for the programs in DIR and puts the plugin's entry into
-//!   plugins.json, UnifyTerm's plugin source (its docs/plan-plugins.md, "插件源").
+//! - `cargo xtask catalog --tag feishu-v0.2.1 --dist DIR [--release TAG] [--out plugins.json]`:
+//!   the same checks, then writes `DIR/SHA256SUMS.txt` for the programs in DIR and puts the
+//!   plugin's entry into plugins.json, UnifyTerm's plugin source (its docs/plan-plugins.md,
+//!   "插件源"). The programs are downloaded from the GitHub Release `TAG` (a batch's one release;
+//!   without it, the release named by `--tag`).
 //! - `cargo xtask translations [--out plugins.json]`: puts every plugin's translations into its
 //!   entry in plugins.json, and changes nothing else (versions, programs and English words stay
 //!   as the plugin's last release wrote them).
@@ -44,7 +46,7 @@ const TARGETS: [(&str, &str); 7] = [
 /// entry in the person's language: the exact tag, the language, another region of it).
 const LANGUAGES_NEEDED: [&str; 1] = ["zh"];
 const USAGE: &str = "usage: cargo xtask check --tag NAME-vVERSION\n       \
-                     cargo xtask catalog --tag NAME-vVERSION --dist DIR [--out plugins.json]\n       \
+                     cargo xtask catalog --tag NAME-vVERSION --dist DIR [--release TAG] [--out plugins.json]\n       \
                      cargo xtask translations [--out plugins.json]";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,7 +117,7 @@ fn main() -> Result<()> {
     };
     let allowed: &[&str] = match command.as_str() {
         "check" => &["tag"],
-        "catalog" => &["tag", "dist", "out"],
+        "catalog" => &["tag", "dist", "release", "out"],
         "translations" => &["out"],
         _ => bail!("{USAGE}"),
     };
@@ -159,7 +161,8 @@ fn main() -> Result<()> {
         }
         "catalog" => {
             let dist = PathBuf::from(options.get("dist").context(USAGE)?);
-            let (builds, sums) = builds(&plugin, tag, &dist)?;
+            let release = options.get("release").map_or(tag.as_str(), String::as_str);
+            let (builds, sums) = builds(&plugin, release, &dist)?;
             let catalog = merge(read_catalog(&out)?, entry(&plugin, builds))?;
             std::fs::write(dist.join(SUMS), sums)?;
             write_catalog(&out, &catalog)?;

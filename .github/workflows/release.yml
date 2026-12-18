@@ -1,12 +1,26 @@
-# A tag NAME-vVERSION releases plugin NAME: the tests on three systems, a program for each
-# target, a GitHub Release with the notes in NAME/docs/release-VERSION.md, and the plugin's entry
-# in plugins.json on main (UnifyTerm's plugin source). `cargo xtask check` names the package, the
-# program and the notes; the workflow takes them from it. Each step can run again after a failure.
+# Releases a batch of plugins from one commit CI passed on: one tag and one GitHub Release that
+# holds every plugin's programs (built once for each target) and notes, and plugins.json on main
+# changed once. Nothing is tested again: the commit's CI run is the test.
+#
+#   gh workflow run release.yml -f tag=batch-2026-12-19 -f commit=<sha> \
+#     -f plugins="aws-v0.2.0 checks-v0.2.0 ..."
+#
+# `cargo xtask check` names each plugin's package, program and notes. Each job can run again after
+# a failure; the release and plugins.json take a second run as the first.
 name: Release
 
 on:
-  push:
-    tags: ["*-v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag to make, batch-YYYY-MM-DD"
+        required: true
+      commit:
+        description: "The commit to release; CI passed on it"
+        required: true
+      plugins:
+        description: "The plugins, NAME-vVERSION, separated by spaces"
+        required: true
 
 permissions:
   contents: read
@@ -14,34 +28,76 @@ permissions:
 env:
   # The same Rust for every run, so a new Rust's lints do not stop a release (also in ci.yml).
   RUST: "1.100.1"
+  TAG: ${{ inputs.tag }}
+  PLUGINS: ${{ inputs.plugins }}
 
 jobs:
-  check:
+  plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      plugin: ${{ steps.tag.outputs.plugin }}
-      version: ${{ steps.tag.outputs.version }}
-      package: ${{ steps.tag.outputs.package }}
-      bin: ${{ steps.tag.outputs.bin }}
-      notes: ${{ steps.tag.outputs.notes }}
+      commit: ${{ steps.plan.outputs.commit }}
+      packages: ${{ steps.plan.outputs.packages }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST }}
-      - id: tag
-        name: The tag names a plugin, its version and its notes
+      - name: CI passed on the commit (waits while it runs, up to an hour)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          for wait in $(seq 1 60); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&per_page=1" \
+              --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.html_url)"')
+            read -r status conclusion url <<< "$run"
+            case "$status $conclusion" in
+              "completed success") echo "CI passed: $url"; exit 0 ;;
+              completed*) echo "::error::CI did not pass on $commit: $url"; exit 1 ;;
+              null*|"") echo "::error::no CI run on $commit: push it to main first"; exit 1 ;;
+            esac
+            echo "CI is $status: $url"
+            sleep 60
+          done
+          echo "::error::CI on $commit took over an hour"
+          exit 1
+      - id: plan
+        name: Each plugin's package, program and notes; the tag is free or on this commit
         run: |
           set -o pipefail
-          cargo xtask check --tag "$GITHUB_REF_NAME" | tee -a "$GITHUB_OUTPUT"
-
-  test:
-    needs: check
-    uses: ./.github/workflows/ci.yml
+          commit=$(git rev-parse HEAD)
+          # An annotated tag's commit is on its peeled line (`^{}`), sorted last.
+          on=$(git ls-remote --tags origin "refs/tags/$TAG" | sort -k 2 | tail -n 1 | cut -f 1)
+          if [[ -n "$on" && "$on" != "$commit" ]]; then
+            echo "::error::$TAG is on $on, not on $commit"
+            exit 1
+          fi
+          : > plan.tsv
+          packages=""
+          for plugin in $PLUGINS; do
+            cargo xtask check --tag "$plugin" > one.txt
+            get() { sed -n "s/^$1=//p" one.txt; }
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$plugin" "$(get plugin)" "$(get version)" \
+              "$(get package)" "$(get bin)" "$(get notes)" >> plan.tsv
+            packages="$packages -p $(get package)"
+          done
+          cat plan.tsv
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plan
+          path: plan.tsv
+          if-no-files-found: error
 
   build:
     name: build (${{ matrix.target }})
-    needs: [check, test]
+    needs: plan
     strategy:
       fail-fast: true
       matrix:
@@ -53,70 +109,72 @@ jobs:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, runs: true }
     runs-on: ${{ matrix.os }}
     env:
-      PLUGIN: ${{ needs.check.outputs.plugin }}
-      VERSION: ${{ needs.check.outputs.version }}
-      PACKAGE: ${{ needs.check.outputs.package }}
-      BIN: ${{ needs.check.outputs.bin }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST }}
           targets: ${{ matrix.target }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: plan
       - if: contains(matrix.target, 'linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       # In the runner's own shell, as ci.yml tests: on Windows, Git Bash's perl lacks modules
       # OpenSSL's build needs (a plugin with a vendored OpenSSL failed to build in bash).
-      - name: Build
+      - name: Build every plugin of the batch at once
         env:
-          # musl-tools gives a C compiler only; a cmake build (queues' librdkafka) also asks for
-          # a C++ one. Only its C library is linked into the program.
+          # musl-tools gives a C compiler only; a cmake build (librdkafka) also asks for a C++
+          # one. Only its C library is linked into the program.
           CXX_x86_64_unknown_linux_musl: g++
-        run: cargo build --release --locked -p "${{ env.PACKAGE }}" --target "${{ env.TARGET }}"
-      - name: The program, named for the release
+        run: cargo build --release --locked ${{ needs.plan.outputs.packages }} --target ${{ matrix.target }}
+      - name: Each program, named for the release, greets UnifyTerm
         shell: bash
         run: |
           ext=""
           if [[ "$TARGET" == *windows* ]]; then ext=".exe"; fi
-          mkdir dist
-          cp "target/$TARGET/release/$BIN$ext" "dist/$BIN-$VERSION-$TARGET$ext"
-          echo "PROGRAM=dist/$BIN-$VERSION-$TARGET$ext" >> "$GITHUB_ENV"
-      - name: The program greets UnifyTerm
-        shell: bash
-        run: |
-          if command -v file > /dev/null; then file "$PROGRAM"; fi
-          run=("$PROGRAM")
-          if [[ "${{ matrix.runs }}" != "true" ]]; then
-            if [[ "$TARGET" == x86_64-apple-darwin ]] && /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
-              run=(/usr/bin/arch -x86_64 "$PROGRAM")
-            else
-              echo "::notice::$TARGET cannot run on this runner; not run"
-              exit 0
+          while IFS=$'\t' read -r tag plugin version package bin notes; do
+            mkdir -p "dist/$plugin"
+            program="dist/$plugin/$bin-$version-$TARGET$ext"
+            cp "target/$TARGET/release/$bin$ext" "$program"
+            run=("$program")
+            if [[ "${{ matrix.runs }}" != "true" ]]; then
+              if [[ "$TARGET" == x86_64-apple-darwin ]] && /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+                run=(/usr/bin/arch -x86_64 "$program")
+              else
+                echo "::notice::$TARGET cannot run on this runner; $plugin not run"
+                continue
+              fi
             fi
-          fi
-          hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"startedFor":"check"}}'
-          answer=$(printf '%s\n' "$hello" | "${run[@]}")
-          echo "$answer"
-          grep -q "\"name\":\"$PLUGIN\"" <<< "$answer"
+            hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"startedFor":"check"}}'
+            answer=$(printf '%s\n' "$hello" | "${run[@]}")
+            if ! grep -q "\"name\":\"$plugin\"" <<< "$answer"; then
+              echo "::error::$program answered: $answer"
+              exit 1
+            fi
+            echo "$plugin greets"
+          done < plan.tsv
       - uses: actions/upload-artifact@v7
         with:
           name: build-${{ matrix.target }}
-          path: dist/*
+          path: dist/
           if-no-files-found: error
 
   release:
-    needs: [check, build]
+    needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      PLUGIN: ${{ needs.check.outputs.plugin }}
-      VERSION: ${{ needs.check.outputs.version }}
-      NOTES: ${{ needs.check.outputs.notes }}
+      COMMIT: ${{ needs.plan.outputs.commit }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -126,35 +184,59 @@ jobs:
           toolchain: ${{ env.RUST }}
       - uses: actions/download-artifact@v8
         with:
+          name: plan
+      - uses: actions/download-artifact@v8
+        with:
           pattern: build-*
           path: dist
           merge-multiple: true
-      - name: SHA256SUMS.txt
+      # main's xtask (the newest) on the commit's plugins: the programs are downloaded from $TAG.
+      - name: The release's files, sums and notes
         run: |
-          cargo xtask catalog --tag "$GITHUB_REF_NAME" --dist dist --out main/plugins.json
-          cat dist/SHA256SUMS.txt
+          set -o pipefail
+          catalog() {
+            cargo run --quiet --locked --manifest-path main/xtask/Cargo.toml -- \
+              catalog --tag "$1" --release "$TAG" --dist "dist/$2" --out main/plugins.json
+          }
+          mkdir release
+          count=$(wc -l < plan.tsv)
+          {
+            echo "$count plugins, built from one commit ($COMMIT) that CI passed on."
+            echo "Each one's programs are below; check them against \`SHA256SUMS.txt\`."
+          } > notes.md
+          while IFS=$'\t' read -r tag plugin version package bin notes; do
+            catalog "$tag" "$plugin"
+            cat "dist/$plugin/SHA256SUMS.txt" >> release/SHA256SUMS.txt
+            find "dist/$plugin" -type f ! -name SHA256SUMS.txt -exec cp {} release/ \;
+            { echo; echo "# $plugin $version"; echo; cat "$notes"; } >> notes.md
+          done < plan.tsv
+          cat release/SHA256SUMS.txt
+          echo "notes: $(wc -c < notes.md) bytes"
       - name: GitHub Release
         run: |
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "$PLUGIN $VERSION" --notes-file "$NOTES"
+          title="$TAG: $(wc -l < plan.tsv) plugins"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+            gh release edit "$TAG" --title "$title" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
-              --title "$PLUGIN $VERSION" --notes-file "$NOTES"
+            gh release create "$TAG" release/* --target "$COMMIT" \
+              --title "$title" --notes-file notes.md
           fi
-      - name: plugins.json on main
+      - name: plugins.json on main, once for the batch
         working-directory: main
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Another release may push first: start again from its main each time.
           for attempt in 1 2 3; do
             git fetch origin main
             git reset --hard origin/main
-            (cd .. && cargo xtask catalog --tag "$GITHUB_REF_NAME" --dist dist --out main/plugins.json)
+            (cd .. && while IFS=$'\t' read -r tag plugin rest; do
+              cargo run --quiet --locked --manifest-path main/xtask/Cargo.toml -- \
+                catalog --tag "$tag" --release "$TAG" --dist "dist/$plugin" --out main/plugins.json
+            done < plan.tsv)
             git add plugins.json
             if git diff --cached --quiet; then echo "plugins.json already has it"; exit 0; fi
-            git commit -m "plugins.json: $PLUGIN $VERSION"
+            git commit -m "plugins.json: $TAG ($(cut -f 2,3 ../plan.tsv | tr '\t' ' ' | paste -sd ',' | sed 's/,/, /g'))"
             git push origin HEAD:main && exit 0
             sleep 5
           done
