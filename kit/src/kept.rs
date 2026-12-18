@@ -1,16 +1,20 @@
 //! A saved file two runs of a plugin share: the window's and the web page's (`ut plugin serve`),
-//! or the window's and the agents' (`ut mcp`). Each run reads the newest file when it changed, and
+//! or the window's and the agents' (`ut mcp`). Each run reads the file each time it looks, and
 //! changes it item by item under a lock, so neither run's change is lost to the other's copy
 //! (`docs/design-web-mode.md`).
 //!
 //! The file itself is a [`state`] file: written whole or not at all, a damaged one set aside.
 //! Readers take no lock (a write is a rename). A change takes `<file>.lock` (created beside it
 //! and left there), reads the newest file, changes it, writes it, and lets go.
+//!
+//! No copy is kept between reads: a file's time, length and number do not tell that it changed
+//! (two writes of the same length within one tick of the file system's clock look the same, and
+//! Windows gives no file number here), and the files are small.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use serde::Serialize;
@@ -29,38 +33,9 @@ const LOCK_AGAIN: Duration = Duration::from_millis(20);
 #[derive(Debug)]
 pub struct Kept<T> {
     path: Option<PathBuf>,
-    held: Mutex<Held<T>>,
-}
-
-#[derive(Debug)]
-struct Held<T> {
-    value: T,
-    /// The file as last read or written: read again when it is no longer so.
-    seen: Option<Seen>,
-    /// Read at least once.
-    read: bool,
-}
-
-/// What tells a file changed: its time, its length, and (where there is one) the file itself (a
-/// write puts a new file in its place).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Seen {
-    modified: Option<SystemTime>,
-    len: u64,
-    file: u64,
-}
-
-fn seen(path: &Path) -> Option<Seen> {
-    let meta = std::fs::metadata(path).ok()?;
-    #[cfg(unix)]
-    let file = std::os::unix::fs::MetadataExt::ino(&meta);
-    #[cfg(not(unix))]
-    let file = 0;
-    Some(Seen {
-        modified: meta.modified().ok(),
-        len: meta.len(),
-        file,
-    })
+    /// Without a folder: the value itself. With one: unused but for one change at a time within
+    /// this run (the lock file keeps out the other runs).
+    memory: Mutex<T>,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -73,32 +48,21 @@ impl<T: Serialize + DeserializeOwned + Default + Clone> Kept<T> {
     pub fn new(path: Option<PathBuf>) -> Self {
         Self {
             path,
-            held: Mutex::new(Held {
-                value: T::default(),
-                seen: None,
-                read: false,
-            }),
+            memory: Mutex::new(T::default()),
         }
     }
 
-    /// The newest value: the file read again when it changed since this run last read or wrote
-    /// it.
+    /// The newest value: the file as it is now.
     pub fn get(&self) -> T {
         self.read(Clone::clone)
     }
 
-    /// `look` at the newest value without a copy of it.
+    /// `look` at the newest value.
     pub fn read<R>(&self, look: impl FnOnce(&T) -> R) -> R {
-        let mut held = guard(&self.held);
-        if let Some(path) = &self.path {
-            let now = seen(path);
-            if !held.read || now != held.seen {
-                held.value = state::load(path);
-                held.seen = now;
-                held.read = true;
-            }
+        match &self.path {
+            Some(path) => look(&state::load(path)),
+            None => look(&guard(&self.memory)),
         }
-        look(&held.value)
     }
 
     /// Changes the value: the newest file read under the lock, `change` made to it, and written,
@@ -109,18 +73,14 @@ impl<T: Serialize + DeserializeOwned + Default + Clone> Kept<T> {
     }
 
     fn change_within<R>(&self, within: Duration, change: impl FnOnce(&mut T) -> R) -> Result<R> {
-        let mut held = guard(&self.held);
+        let mut memory = guard(&self.memory);
         let Some(path) = &self.path else {
-            held.read = true;
-            return Ok(change(&mut held.value));
+            return Ok(change(&mut memory));
         };
         let _lock = take_lock(path, within)?;
         let mut value: T = state::load(path);
         let made = change(&mut value);
         state::save(path, &value)?;
-        held.seen = seen(path);
-        held.value = value;
-        held.read = true;
         Ok(made)
     }
 }
@@ -217,8 +177,7 @@ mod tests {
         assert_eq!(counts.get("b"), Some(&EACH), "{counts:?}");
     }
 
-    /// A file written beside the `Kept` (another run, a hand) is read again; one not changed is
-    /// not read again.
+    /// A file written beside the `Kept` (another run, a hand) is read again.
     #[test]
     fn a_file_changed_beside_is_read_again() {
         let dir = tempfile::tempdir().expect("a folder");
@@ -227,11 +186,30 @@ mod tests {
         bump(&kept, "a");
         state::save(&path, &Counts::from([("b".to_owned(), 7)])).expect("written");
         assert_eq!(kept.get(), Counts::from([("b".to_owned(), 7)]));
-        // Unchanged: what it holds is used (a file made unreadable without its time or length
-        // changing would otherwise be read).
         assert_eq!(kept.read(Counts::len), 1);
         std::fs::remove_file(&path).expect("removed");
         assert_eq!(kept.get(), Counts::new(), "gone: nothing");
+    }
+
+    /// A change that leaves the file's time, length and number as they were (written in place
+    /// within one tick of the clock) is still read: what was read before is not trusted.
+    #[test]
+    fn a_change_of_the_same_length_and_time_is_read() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let path = dir.path().join("counts.json");
+        let kept = Kept::<Counts>::new(Some(path.clone()));
+        bump(&kept, "a");
+        let modified = std::fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .expect("a time");
+        let before = std::fs::read(&path).expect("read");
+        let after = serde_json::to_vec(&Counts::from([("a".to_owned(), 2)])).expect("JSON");
+        assert_eq!(before.len(), after.len(), "the same length");
+        let file = OpenOptions::new().write(true).open(&path).expect("opened");
+        std::io::Write::write_all(&mut &file, &after).expect("written in place");
+        file.set_modified(modified).expect("the time put back");
+        drop(file);
+        assert_eq!(kept.get(), Counts::from([("a".to_owned(), 2)]));
     }
 
     /// A change waits for the other run's lock, and gives up with a reason when it is held too

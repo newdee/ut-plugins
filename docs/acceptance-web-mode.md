@@ -480,3 +480,19 @@ Each plugin's tests run its actions on its fake world, where they do their work.
 | updates | upgrade_all | U | item | error | No such package in the last check |
 | updates | hold | i | item | error | On a package: U upgrades all of a manager |
 | updates | refresh | R | view | note | Checked every manager |
+
+## CI on main (commit 066dab3): one change not read (fixed)
+
+- Windows CI: `kept::tests::two_runs_changing_in_turn_keep_both_changes` failed: the web run's
+  copy still had `"window": 1` after the window wrote `"window": 2`. Linux and macOS passed.
+- Cause, in the design of the shared save: `Kept` read the file again only when its time,
+  length or number changed. On Windows the number was 0, the clock of the file system ticks
+  every 15.6 ms, and `1` to `2` keeps the length: two writes within one tick looked the same.
+  Elsewhere a number reused within one tick does the same. The assumption ("unchanged
+  metadata, unchanged file") does not hold anywhere.
+- Fixed at that one place, which all 17 plugins' shared saves use: no copy is kept, every read
+  reads the file (a few KB, once per request; writes are renames, so a read never sees half).
+- Checked: a new test writes the same length in place and puts the time back; it fails on the
+  old code (`{"a": 1}`) and passes now. The `kept` tests passed 30 runs of 30. The web, run,
+  agents and saved-file tests of the 24 packages that use it: 199 passed, 0 failed (277 s).
+  Clippy clean on the workspace.

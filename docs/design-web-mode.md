@@ -18,7 +18,8 @@ a web page only the plugins that say it; the others are shown as "update this pl
 3. **Nothing that must stay open.** A web run starts nothing that lives past the request (an ssh
    tunnel): such an action answers a note asking the person to do it on the computer.
 4. **Saved files changed item by item.** A change takes the file's lock, reads the newest file,
-   changes its own item, and writes it; a read reads the file again when it changed.
+   changes its own item, and writes it; a read reads the file each time (a file's time and length
+   do not tell that it changed: two writes of one length within one clock tick look the same).
 
 Requests answered as in the window: `thread/get` marks read (the person read it), `log/open`
 follows, `action/run` acts (UnifyTerm asks the person first for anything that sends).
@@ -65,7 +66,7 @@ its own tests for web pass. The field is new: older UnifyTerms skip it.
 
 ```rust
 let added: Kept<Vec<Source>> = Kept::new(dir.join("added.json"));
-added.get();                          // the newest: read again when the file changed
+added.get();                          // the newest: the file read each time
 added.change(|list| list.push(one))?; // lock, read the newest, change, write, unlock
 ```
 
