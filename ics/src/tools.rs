@@ -66,14 +66,9 @@ fn events(plugin: &Ics, arguments: &Value) -> anyhow::Result<String> {
         anyhow::bail!("{}", plugin.words.no_calendars);
     }
     // What the window's run read since this run started; else the calendars now.
-    plugin.load_kept();
-    // No window's run read them within a round: read now (what was read once would stay as it
-    // was).
-    if plugin.loaded().is_empty() || plugin.kept_age().is_none_or(|age| age >= plugin.poll()) {
-        let (failed, first) = plugin.read_all(true);
-        if plugin.loaded().is_empty() && failed > 0 {
-            anyhow::bail!("{}", first.unwrap_or_default());
-        }
+    let (failed, why) = plugin.read_when_asked();
+    if plugin.loaded().is_empty() && failed > 0 {
+        anyhow::bail!("{}", why.unwrap_or_default());
     }
     let events = plugin.events(from, to, None)?;
     if events.is_empty() {

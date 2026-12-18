@@ -2,6 +2,8 @@
 //! (`unifyterm-plugin`). The window is `ut-queuewin`'s, whose own tests hold Kafka's reading
 //! against a real broker; these hold what the Kafka plugin offers. Every name here is made up.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use unifyterm_plugin::client::Client;
 use unifyterm_plugin::host::Host;
@@ -178,4 +180,67 @@ fn a_connection_is_held_to_kafka_s_address_and_kept_as_kafka() {
         "{kept}"
     );
     assert!(!kept.contains("password"), "no password is kept: {kept}");
+}
+
+/// Started for the web page beside the window: it says so, the connections added by both
+/// runs in turn are all kept, the one the window added is read by the web page at once, and
+/// nothing is told.
+#[test]
+fn a_run_for_the_web_page_shares_the_connections_with_the_window() {
+    use ut_testkit::web::{WebRun, methods};
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut window = start(&folder, json!({}));
+    let mut web = WebRun::start(
+        std::path::Path::new(&plugin()),
+        &folder.path().join("data"),
+        &json!({}),
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let fields = |name: &str| json!({"view": "connections", "fields": {"name": name, "address": "127.0.0.1:9"}});
+    let add = |window: &mut Client, name: &str| {
+        window
+            .call::<AddSource>(&serde_json::from_value(fields(name)).expect("params"))
+            .expect("added");
+    };
+    add(&mut window, "first");
+    web.call("sources/add", &fields("second")).expect("added");
+    add(&mut window, "third");
+    let kept: Value = serde_json::from_str(
+        &std::fs::read_to_string(folder.path().join("data").join("connections.json"))
+            .expect("kept"),
+    )
+    .expect("JSON");
+    assert_eq!(ids(&kept, "name"), ["first", "second", "third"]);
+    // The window's last one: read by the web page at once (refused, as nothing answers there),
+    // before anything the web page changes reads the file.
+    web.call("rows/list", &json!({"view": "topics"}))
+        .expect("listed");
+    let listed = web
+        .call("sources/list", &json!({"view": "connections"}))
+        .expect("listed");
+    let third = listed["sources"]
+        .as_array()
+        .expect("sources")
+        .iter()
+        .find(|entry| entry["id"] == "third")
+        .cloned()
+        .expect("the window's connection shown");
+    assert_eq!(third["state"]["tone"], "wrong", "read at once: {third}");
+    let taken = web
+        .call("sources/add", &fields("third"))
+        .expect_err("taken by the window");
+    assert!(
+        taken.to_string().contains("A connection has that name"),
+        "{taken}"
+    );
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "connections"}),
+    )
+    .expect("refreshed");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
 }

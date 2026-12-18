@@ -21,7 +21,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::kept::Kept as KeptFile;
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{by_count, fill, one_line};
 
@@ -71,7 +72,10 @@ pub struct Plugin {
     folder: Option<PathBuf>,
     named: Vec<Check>,
     problems: Vec<String>,
-    added: Mutex<Vec<Check>>,
+    /// The checks added, kept in the folder and shared with the other runs.
+    added: KeptFile<Vec<Check>>,
+    /// What this run found. The window's run keeps it in `history.json`; another run keeps it
+    /// in memory, shown over the window's file where it is newer.
     history: Mutex<History>,
     /// Held while the history is copied and written: the writes land in the order of the copies.
     saving: Mutex<()>,
@@ -97,14 +101,14 @@ impl Plugin {
         let folder = hello.data_dir.clone();
         let (named, mut problems) = model::named(hello.settings.get("checks"), words);
         let load = |file: &str| folder.as_ref().map(|dir| dir.join(file));
-        let file: Vec<Check> = load(ADDED_FILE)
-            .map(|path| ut_plugin_kit::state::load(&path))
-            .unwrap_or_default();
-        let (added, past) = model::kept(&named, file, words);
+        let added_file: KeptFile<Vec<Check>> = KeptFile::new(load(ADDED_FILE));
+        let (added, past) = model::kept(&named, added_file.get(), words);
         problems.extend(past);
         let all: Vec<Check> = named.iter().chain(added.iter()).cloned().collect();
+        // The window's run goes on from its file; another run starts with nothing of its own.
         let history = Self::history_of(
             load(history::FILE)
+                .filter(|_| hello.owns_window())
                 .map(|path| ut_plugin_kit::state::load(&path))
                 .unwrap_or_default(),
             &all,
@@ -125,7 +129,7 @@ impl Plugin {
             folder,
             named,
             problems,
-            added: Mutex::new(added),
+            added: added_file,
             history: Mutex::new(history),
             saving: Mutex::new(()),
             running: Mutex::new(HashSet::new()),
@@ -145,37 +149,87 @@ impl Plugin {
         }
     }
 
-    fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it checks on its timer and tells the window. Every other run (agents,
+    /// the web page) checks when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
-    /// Every check: the settings' first, then those added in the window (in a run for agents, as
-    /// the window's run last kept them).
+    /// Every check: the settings' first, then those added (by any run: the newest file, read as
+    /// `model::kept` reads it, so every run sees the same checks).
     fn checks(&self) -> Vec<Check> {
         let mut all = self.named.clone();
-        match (&self.folder, self.for_tools()) {
-            // Read as the window's run reads it (`model::kept`), so agents see the same checks.
-            (Some(dir), true) => all.extend(
-                model::kept(
-                    &self.named,
-                    ut_plugin_kit::state::load(&dir.join(ADDED_FILE)),
-                    self.words,
-                )
-                .0,
-            ),
-            _ => all.extend(guard(&self.added).iter().cloned()),
-        }
+        all.extend(model::kept(&self.named, self.added.get(), self.words).0);
         all
     }
 
-    /// What is kept: in a run for agents, as the window's run last saved it.
+    /// What is known: the window's run's own; another run's, as the window's run last saved it,
+    /// with what this run found itself where that is newer.
     fn kept(&self) -> History {
-        match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => Self::history_of(
-                ut_plugin_kit::state::load(&dir.join(history::FILE)),
-                &self.checks(),
-            ),
-            _ => guard(&self.history).clone(),
+        let (Some(dir), false) = (&self.folder, self.hello.owns_window()) else {
+            return guard(&self.history).clone();
+        };
+        let mut known = Self::history_of(
+            ut_plugin_kit::state::load(&dir.join(history::FILE)),
+            &self.checks(),
+        );
+        let own = guard(&self.history);
+        let last = |kept: &history::Kept| kept.points.last().map_or(i64::MIN, |point| point.at);
+        for (name, mine) in &own.checks {
+            if known
+                .checks
+                .get(name)
+                .is_none_or(|theirs| last(theirs) < last(mine))
+            {
+                known.checks.insert(name.clone(), mine.clone());
+            }
+        }
+        for (place, mine) in &own.certificates {
+            if known
+                .certificates
+                .get(place)
+                .is_none_or(|theirs| theirs.at < mine.at)
+            {
+                known.certificates.insert(place.clone(), mine.clone());
+            }
+        }
+        for (name, mine) in &own.domains {
+            if known
+                .domains
+                .get(name)
+                .is_none_or(|theirs| theirs.at < mine.at)
+            {
+                known.domains.insert(name.clone(), mine.clone());
+            }
+        }
+        drop(own);
+        Self::history_of(known, &self.checks())
+    }
+
+    /// Where nothing checks on a timer: starts each check not checked within its time (as far
+    /// as this run or the window's file knows), at most [`AT_ONCE`] running; its rows say
+    /// "checking" until it ends.
+    fn check_if_old(self: &Arc<Self>) {
+        if self.watches() {
+            return;
+        }
+        let known = self.kept();
+        let now = now_millis();
+        for check in self.checks() {
+            if check.kind == Kind::Domain || self.in_flight.load(Ordering::SeqCst) >= AT_ONCE {
+                continue;
+            }
+            let every = i64::try_from(check.every_seconds())
+                .unwrap_or(i64::MAX)
+                .saturating_mul(1000);
+            let old = known
+                .checks
+                .get(&check.name)
+                .and_then(|kept| kept.points.last())
+                .is_none_or(|point| now - point.at >= every);
+            if old && guard(&self.running).insert(check.name.clone()) {
+                self.start_one(check);
+            }
         }
     }
 
@@ -184,8 +238,10 @@ impl Plugin {
         ut_plugin_kit::state::save(&dir.join(file), value)
     }
 
+    /// Writes `history.json`: the window's run's only (another run keeps what it found in
+    /// memory; the window's history is not overwritten with it).
     fn save_history(&self) {
-        if self.for_tools() {
+        if !self.hello.owns_window() {
             return;
         }
         let _one_at_a_time = guard(&self.saving);
@@ -225,6 +281,10 @@ impl Plugin {
         let checks = self.checks();
         let names: HashSet<String> = checks.iter().map(|one| one.name.clone()).collect();
         guard(&self.due).retain(|name, _| names.contains(name));
+        // A check another run removed leaves nothing behind for a later one of its name.
+        guard(&self.history)
+            .checks
+            .retain(|name, _| names.contains(name));
         for check in checks {
             if check.kind == Kind::Domain || self.in_flight.load(Ordering::SeqCst) >= AT_ONCE {
                 continue;
@@ -331,18 +391,20 @@ impl Plugin {
                 history.certificates.insert(place, Served { at, chain });
             }
         }
-        for (title, body) in notices {
-            self.peer.notify(
-                "notify",
-                &json!({"view": CHECKS, "title": title, "body": body}),
-            );
+        if self.watches() {
+            for (title, body) in notices {
+                self.peer.notify(
+                    "notify",
+                    &json!({"view": CHECKS, "title": title, "body": body}),
+                );
+            }
         }
         self.told();
     }
 
     /// Tells UnifyTerm the views changed: the rows, the tab's count, the status line.
     fn told(&self) {
-        if self.for_tools() {
+        if !self.watches() {
             return;
         }
         for one in [LIST, CHECKS, CERTIFICATES, DOMAINS] {
@@ -551,7 +613,9 @@ impl Plugin {
             }
             history.domains.insert(name.to_owned(), registration);
         }
-        if let Some(title) = notice {
+        if let Some(title) = notice
+            && self.watches()
+        {
             self.peer.notify(
                 "notify",
                 &json!({"view": DOMAINS, "title": title, "body": ""}),
@@ -605,15 +669,27 @@ impl Plugin {
                 if chosen.is_empty() {
                     bail!("{}", words.on_a_check);
                 }
-                for check in &chosen {
-                    guard(&self.due).insert(check.name.clone(), 0);
+                if self.watches() {
+                    for check in &chosen {
+                        guard(&self.due).insert(check.name.clone(), 0);
+                    }
+                    self.wake();
+                } else {
+                    for check in &chosen {
+                        if guard(&self.running).insert(check.name.clone()) {
+                            self.start_one(check.clone());
+                        }
+                    }
                 }
-                self.wake();
                 Ok(json!({"note": fill(words.checking, &[("count", &chosen.len().to_string())])}))
             }
             "check_all" => {
-                guard(&self.due).clear();
-                self.wake();
+                if self.watches() {
+                    guard(&self.due).clear();
+                    self.wake();
+                } else {
+                    self.run_due(true);
+                }
                 let count = self
                     .checks()
                     .iter()
@@ -625,6 +701,10 @@ impl Plugin {
                 *guard(&self.domains_now) = true;
                 if let Some(wake) = guard(&self.wake_domains).as_ref() {
                     let _ = wake.send(());
+                } else {
+                    // No timer's thread here: read in one of its own (a read takes seconds).
+                    let plugin = Arc::clone(self);
+                    std::thread::spawn(move || plugin.read_domains());
                 }
                 let count = Self::domain_names(&self.checks()).len();
                 Ok(json!({"note": fill(words.reading_domains, &[("count", &count.to_string())])}))
@@ -664,30 +744,30 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let before = guard(&self.added)
-                    .iter()
+                let before = self
+                    .added
+                    .get()
+                    .into_iter()
                     .find(|one| one.name == id)
-                    .cloned()
                     .with_context(|| words.gone)?;
                 let changed = model::normalized(self.changed(&before, &asked)?);
                 model::sound(&changed, words)?;
-                let kept = {
-                    let mut added = guard(&self.added);
+                self.folder.as_ref().with_context(|| words.no_folder)?;
+                // On the newest file: what another run changed meanwhile stays.
+                self.added.change(|added| -> Result<()> {
                     let one = added
                         .iter_mut()
                         .find(|one| one.name == id)
                         .with_context(|| words.gone)?;
-                    *one = changed;
-                    added.clone()
-                };
-                if let Err(error) = self.save(ADDED_FILE, &kept) {
-                    if let Some(one) = guard(&self.added).iter_mut().find(|one| one.name == id) {
-                        *one = before;
-                    }
-                    return Err(error);
+                    *one = changed.clone();
+                    Ok(())
+                })??;
+                if self.watches() {
+                    guard(&self.due).insert(id, 0);
+                    self.wake();
+                } else if changed.kind != Kind::Domain {
+                    self.run_one(&changed);
                 }
-                guard(&self.due).insert(id, 0);
-                self.wake();
                 self.told();
                 Ok(json!({"note": words.changed}))
             }
@@ -696,19 +776,15 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let (at, gone, kept) = {
-                    let mut added = guard(&self.added);
+                self.folder.as_ref().with_context(|| words.no_folder)?;
+                self.added.change(|added| -> Result<()> {
                     let at = added
                         .iter()
                         .position(|one| one.name == id)
                         .with_context(|| words.gone)?;
-                    let gone = added.remove(at);
-                    (at, gone, added.clone())
-                };
-                if let Err(error) = self.save(ADDED_FILE, &kept) {
-                    guard(&self.added).insert(at, gone);
-                    return Err(error);
-                }
+                    added.remove(at);
+                    Ok(())
+                })??;
                 guard(&self.history).checks.remove(&id);
                 self.save_history();
                 self.told();
@@ -784,29 +860,30 @@ impl Plugin {
                 guard(&self.running).remove(&name);
             }
         };
-        let kept = {
-            // Asked and listed under one lock: two adds of one name cannot both pass.
-            let mut added = guard(&self.added);
-            if self
-                .named
-                .iter()
-                .chain(added.iter())
-                .any(|one| one.name == name)
-            {
-                drop(added);
-                unmark();
-                bail!("{}", words.taken);
-            }
-            if self.named.len() + added.len() >= CHECKS_MOST {
-                drop(added);
-                unmark();
-                bail!("{}", words.checks_most);
-            }
-            added.push(check.clone());
-            added.clone()
-        };
-        if let Err(error) = self.save(ADDED_FILE, &kept) {
-            guard(&self.added).retain(|one| one.name != name);
+        // Asked and listed under the file's lock: two adds of one name (any runs') cannot both
+        // pass.
+        let listed = self
+            .folder
+            .as_ref()
+            .with_context(|| words.no_folder)
+            .and_then(|_| {
+                self.added.change(|added| {
+                    if self
+                        .named
+                        .iter()
+                        .chain(added.iter())
+                        .any(|one| one.name == name)
+                    {
+                        bail!("{}", words.taken);
+                    }
+                    if self.named.len() + added.len() >= CHECKS_MOST {
+                        bail!("{}", words.checks_most);
+                    }
+                    added.push(check.clone());
+                    Ok(())
+                })?
+            });
+        if let Err(error) = listed {
             unmark();
             return Err(error);
         }
@@ -889,8 +966,19 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents acts on nothing and changes no list: held here, whatever is asked.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
+        }
+        // The web page's run checks what is old before it answers (a run for agents checks
+        // nothing: it reads what the window's run keeps).
+        if plugin.hello.person_acts()
+            && matches!(
+                method,
+                "rows/list" | "row/get" | "stats/get" | "series/list"
+            )
+        {
+            plugin.check_if_old();
         }
         match method {
             "rows/list" => Ok(view::rows(plugin, params)?),
@@ -905,10 +993,17 @@ impl rpc::Plugin for Shared {
         }
     }
 
+    /// For the web page: checks run when asked and kept in memory (the history is the
+    /// window's), the list changed on the newest file, nothing told.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
     fn start(self: Arc<Self>) {
         let plugin = Arc::clone(&self.0);
-        // A run for agents reads what the window's run keeps: it checks nothing itself.
-        if plugin.for_tools() {
+        // Only the window's run checks on a timer: another reads what it keeps, or checks when
+        // asked.
+        if !plugin.hello.owns_window() {
             return;
         }
         let (wake, woken) = std::sync::mpsc::channel();

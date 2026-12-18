@@ -389,20 +389,9 @@ fn tool(client: &mut Client, name: &str, arguments: Value) -> (bool, String) {
     (done.is_error, text)
 }
 
+/// Whether the pretend server's child `pid` still runs (not another program that took its id).
 fn alive(pid: u32) -> bool {
-    if cfg!(windows) {
-        let out = Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output()
-            .expect("tasklist");
-        String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
-    } else {
-        Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    }
+    ut_testkit::process::runs(pid, "fake_mcp")
 }
 
 fn pid_in(file: &Path) -> u32 {
@@ -449,17 +438,7 @@ impl Drop for Reaper {
         else {
             return;
         };
-        if alive(pid) {
-            let _ = if cfg!(windows) {
-                Command::new("taskkill")
-                    .args(["/F", "/PID", &pid.to_string()])
-                    .output()
-            } else {
-                Command::new("kill")
-                    .args(["-KILL", &pid.to_string()])
-                    .output()
-            };
-        }
+        ut_testkit::process::end(pid, "fake_mcp");
     }
 }
 
@@ -2401,5 +2380,105 @@ fn a_name_two_servers_answer_to_is_refused_not_guessed() {
         "nothing called"
     );
     run.shutdown();
+    window.shutdown();
+}
+
+/// Started for the web page beside the window: it says so; it lists the servers as the
+/// window does; what either run probes is the other's, and the call switch is one for both (the
+/// newest files); a server of the person's added there is the window's at once, its name refused
+/// there; nothing is told.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_run_for_the_web_page_shares_the_probes_the_call_switches_and_the_servers() {
+    use ut_testkit::web::{WebRun, methods};
+    let _turn = beside_others();
+    let fixture = Fixture::new();
+    let docs = fixture.stdio("docs", &["--era", "legacy", "--callables"]);
+    let notes = fixture.stdio("notes", &["--era", "legacy", "--callables"]);
+    fixture.claude(&json!({"docs": docs, "notes": notes}), &[]);
+    let mut window = fixture.window();
+    let settings = json!({"home": fixture.home().to_string_lossy(),
+                          "app_data": fixture.path("appdata").to_string_lossy()});
+    let mut web = WebRun::start(Path::new(&plugin()), &fixture.path("data"), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    let web_states = |web: &mut WebRun| -> BTreeMap<String, String> {
+        let answer = web
+            .call("rows/list", &json!({"view": "servers"}))
+            .expect("rows");
+        serde_json::from_value::<Vec<Row>>(answer["rows"].clone())
+            .expect("rows")
+            .iter()
+            .map(|row| (row.id.clone(), cell(row, "state")))
+            .collect()
+    };
+    assert_eq!(
+        web_states(&mut web).keys().collect::<Vec<_>>(),
+        states(&mut window).keys().collect::<Vec<_>>()
+    );
+    let web_act = |web: &mut WebRun, action: &str, item: &str| -> Value {
+        web.call(
+            "action/run",
+            &json!({"action": action, "view": "servers", "item": item}),
+        )
+        .expect("done on the web page")
+    };
+
+    assert_eq!(web_act(&mut web, "probe", "docs")["note"], "Probing…");
+    let until = Instant::now() + WAIT;
+    while states(&mut window)["docs"] != "ready" {
+        assert!(Instant::now() < until, "the web page's probe in the window");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(probe(&mut window, "notes"), "ready");
+    assert_eq!(web_states(&mut web)["notes"], "ready", "the window's probe");
+
+    let opened = || -> Vec<String> {
+        let text =
+            std::fs::read_to_string(fixture.path("data").join("calls.json")).unwrap_or_default();
+        serde_json::from_str::<BTreeMap<String, Value>>(&text)
+            .unwrap_or_default()
+            .into_keys()
+            .collect()
+    };
+    web_act(&mut web, "calls", "docs");
+    assert_eq!(opened(), ["docs"]);
+    assert_eq!(cell(&row_of(&mut window, "docs"), "calls"), "on");
+    act(&mut window, "calls", Some("docs")).expect("closed in the window");
+    assert_eq!(opened(), Vec::<String>::new());
+    web_act(&mut web, "calls", "docs");
+    assert_eq!(opened(), ["docs"], "opened again, from the newest file");
+
+    web.secrets.insert(
+        "source:added:mine:url".to_owned(),
+        "http://127.0.0.1:9/mcp".to_owned(),
+    );
+    web.call(
+        "sources/add",
+        &json!({"view": "added",
+                "fields": {"name": "mine", "url": {"secret": "source:added:mine:url"}}}),
+    )
+    .expect("added on the web page");
+    let listed = window
+        .call::<ListSources>(&SourcesListParams {
+            view: "added".into(),
+        })
+        .expect("listed");
+    assert_eq!(
+        serde_json::to_value(&listed).expect("JSON")["sources"][0]["id"],
+        "mine"
+    );
+    let taken = add(
+        &fixture,
+        &mut window,
+        "mine",
+        "http://127.0.0.1:9/mcp",
+        None,
+    )
+    .expect_err("a name taken on the web page");
+    assert_eq!(reason(&taken), "A server of yours has this name already");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
     window.shutdown();
 }

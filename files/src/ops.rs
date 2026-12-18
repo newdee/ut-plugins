@@ -313,9 +313,13 @@ fn copy_link(source: &Path, target: &Path) -> Result<()> {
         ),
     }
 }
-/// The system's trash.
+/// The system's trash. trash's words for a system's refusal carry its inner fields
+/// (`Os { code: …, description: … }`): the system's description is said instead.
 pub fn to_trash(paths: &[PathBuf]) -> Result<()> {
-    trash::delete_all(paths).map_err(|error| anyhow::anyhow!("{error}"))
+    trash::delete_all(paths).map_err(|error| match error {
+        trash::Error::Os { description, .. } => anyhow::anyhow!("{description}"),
+        other => anyhow::anyhow!("{other}"),
+    })
 }
 
 #[cfg(test)]

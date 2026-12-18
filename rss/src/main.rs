@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::http::{Fetcher, Got, Marks};
+use ut_plugin_kit::kept::Kept as KeptFile;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue, Proposals};
 use ut_plugin_kit::text::one_line;
@@ -118,6 +119,12 @@ pub struct Rss {
     /// Started for agents' tools (`ut mcp`), not for the window: lists read what the window's
     /// run keeps, and reading an article does not mark it read (the person did not read it).
     for_tools: bool,
+    hello: Hello,
+    /// The files every run changes on the newest copy (a change of one run never undoes
+    /// another's): the feeds added, what was read of each feed, the marks.
+    added_file: KeptFile<Vec<Source>>,
+    feeds_file: KeptFile<Feeds>,
+    marks_file: KeptFile<Read>,
     /// Feeds agents proposed, in the plugin's folder (none without a folder).
     proposals: Option<Proposals>,
     /// Why each feed's last read failed, by address (none: it went well).
@@ -162,9 +169,12 @@ impl Rss {
     fn greeted(hello: &Hello, peer: Peer) -> Self {
         let (mut sources, problems) = feeds::sources(hello.settings.get("feeds"));
         let folder = hello.data_dir.clone();
-        if let Some(dir) = &folder {
-            let added: Vec<Source> = ut_plugin_kit::state::load(&dir.join(ADDED_FILE));
-            for source in added {
+        let in_folder = |file: &str| folder.as_ref().map(|dir| dir.join(file));
+        let added_file: KeptFile<Vec<Source>> = KeptFile::new(in_folder(ADDED_FILE));
+        let feeds_file: KeptFile<Feeds> = KeptFile::new(in_folder("feeds.json"));
+        let marks_file: KeptFile<Read> = KeptFile::new(in_folder("marks.json"));
+        {
+            for source in added_file.get() {
                 // One the settings name now too is the settings' (removed there, not here).
                 if feeds::is_web(&source.url) && sources.iter().all(|kept| kept.url != source.url) {
                     sources.push(Source {
@@ -174,14 +184,8 @@ impl Rss {
                 }
             }
         }
-        let feeds: Feeds = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join("feeds.json")))
-            .unwrap_or_default();
-        let read: Read = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join("marks.json")))
-            .unwrap_or_default();
+        let feeds = feeds_file.get();
+        let read = marks_file.get();
         let names = names(&sources, &feeds, &Words::of(hello.chinese()).filters);
         let fetcher = |within| {
             Fetcher::new(within, FEED_MOST, USER_AGENT, hello.proxy.as_deref())
@@ -210,6 +214,10 @@ impl Rss {
                 made_tools: hello.host_at_least(0, 22),
             },
             for_tools: hello.started_for == StartedFor::Tools,
+            hello: hello.clone(),
+            added_file,
+            feeds_file,
+            marks_file,
             proposals,
             failed: Mutex::new(std::collections::HashMap::new()),
             wake: Mutex::new(None),
@@ -223,6 +231,54 @@ impl Rss {
 
     pub fn read(&self) -> MutexGuard<'_, Read> {
         self.read.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The window's run tells the window; every other run (agents, the web page) tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
+    }
+
+    fn tell_changed(&self, view: &str, items: Option<&[String]>) {
+        if self.watches() {
+            self.peer.changed(view, items);
+        }
+    }
+
+    fn manifest_again(&self) {
+        if self.watches() {
+            self.peer.manifest_changed(&self.manifest_of());
+        }
+    }
+
+    /// Changes the marks on the newest file (what another run marked stays) and holds the
+    /// result. Not kept (no lock in time, a write failed): changed here only, and said.
+    fn change_marks<R>(&self, change: impl Fn(&mut Read) -> R) -> R {
+        let mut marks = self.read();
+        match self.marks_file.change(|kept| (change(kept), kept.clone())) {
+            Ok((result, newest)) => {
+                *marks = newest;
+                result
+            }
+            Err(error) => {
+                eprintln!("rss: keeping what was read: {error:#}");
+                change(&mut marks)
+            }
+        }
+    }
+
+    /// The marks as the newest file has them (another run's marks shown at once).
+    pub fn marks_again(&self) {
+        *self.read() = self.marks_file.get();
+    }
+
+    /// The feeds as the newest `feeds.json` has them.
+    pub fn kept_feeds(&self) -> Feeds {
+        self.feeds_file.get()
+    }
+
+    /// The person acts in this run (the window's, the web page's), not an agent.
+    pub fn person_acts(&self) -> bool {
+        self.hello.person_acts()
     }
 
     fn list(&self) -> MutexGuard<'_, List> {
@@ -413,7 +469,7 @@ impl Rss {
         let article = self.article(id)?;
         // An agent reading it is not the person reading it (and the window's run keeps the marks).
         if !self.for_tools && self.mark(id, true) {
-            self.peer.changed(VIEW, Some(&[id.to_owned()]));
+            self.tell_changed(VIEW, Some(&[id.to_owned()]));
         }
         let author = if article.author.is_empty() {
             self.name_of(&article.feed)
@@ -454,29 +510,24 @@ impl Rss {
 
     /// Marks an article read or unread; whether that changed anything. Tells the count.
     fn mark(&self, id: &str, read: bool) -> bool {
-        let mut marks = self.read();
-        let changed = if read {
-            marks.read.insert(id.to_owned())
-        } else {
-            marks.read.remove(id)
-        };
+        let changed = self.change_marks(|marks| {
+            if read {
+                marks.read.insert(id.to_owned())
+            } else {
+                marks.read.remove(id)
+            }
+        });
         if changed {
-            self.save_marks(&marks);
-            self.badge(&marks);
+            self.badge(&self.read());
         }
         changed
     }
 
-    fn save_marks(&self, marks: &Read) {
-        if let Some(dir) = &self.folder
-            && let Err(error) = ut_plugin_kit::state::save(&dir.join("marks.json"), marks)
-        {
-            eprintln!("rss: keeping what was read: {error:#}");
-        }
-    }
-
     /// Tells the count of unread articles (with the marks held, so counts go in order).
     fn badge(&self, marks: &Read) {
+        if !self.watches() {
+            return;
+        }
         let unread = self
             .articles()
             .iter()
@@ -491,20 +542,22 @@ impl Rss {
     fn action(&self, params: &Value) -> Result<Value> {
         let words = self.words;
         match rpc::text(params, "action")? {
-            "refresh" => {
+            "refresh" if self.watches() => {
                 self.wake();
+                Ok(json!({"note": words.refreshing}))
+            }
+            // No rounds here: read now, whatever the age of what is kept.
+            "refresh" => {
+                tools::fresh(self, true)?;
                 Ok(json!({"note": words.refreshing}))
             }
             "add" => self.add(params),
             "remove" => self.remove(params),
             "read_all" => {
                 let ids: Vec<String> = self.articles().into_iter().map(|a| a.id).collect();
-                let mut marks = self.read();
-                marks.read.extend(ids);
-                self.save_marks(&marks);
-                self.badge(&marks);
-                drop(marks);
-                self.peer.changed(VIEW, None);
+                self.change_marks(|marks| marks.read.extend(ids.iter().cloned()));
+                self.badge(&self.read());
+                self.tell_changed(VIEW, None);
                 Ok(json!({"note": words.all_read}))
             }
             action @ ("open" | "toggle_read" | "star") => {
@@ -527,14 +580,14 @@ impl Rss {
                         }
                     }
                     _ => {
-                        let mut marks = self.read();
-                        let starred = if marks.starred.remove(id) {
-                            false
-                        } else {
-                            marks.starred.insert(id.to_owned());
-                            true
-                        };
-                        self.save_marks(&marks);
+                        let starred = self.change_marks(|marks| {
+                            if marks.starred.remove(id) {
+                                false
+                            } else {
+                                marks.starred.insert(id.to_owned());
+                                true
+                            }
+                        });
                         if starred {
                             words.starred
                         } else {
@@ -542,7 +595,7 @@ impl Rss {
                         }
                     }
                 };
-                self.peer.changed(VIEW, Some(&[id.to_owned()]));
+                self.tell_changed(VIEW, Some(&[id.to_owned()]));
                 Ok(json!({"note": note}))
             }
             other => bail!("no action {other:?}"),
@@ -667,7 +720,7 @@ impl Rss {
         if let Some(taken) = self.taken(&found.url) {
             bail!("{taken}");
         }
-        let shown = {
+        let (shown, read) = {
             let mut list = self.list();
             let mut feeds = self.feeds();
             let kept = feeds.entry(found.url.clone()).or_default();
@@ -687,17 +740,31 @@ impl Rss {
                 .chain(list.names.iter().cloned())
                 .collect();
             let shown = name_for(&source, &feeds, &taken);
-            list.sources.push(source);
+            list.sources.push(source.clone());
             list.names.push(shown.clone());
-            if let Err(error) = self.save_added(&list) {
+            // On the newest file: what another run added meanwhile stays, and the same address
+            // added there is refused here.
+            let kept = self.added_file.change(|added| {
+                if added.iter().any(|other| other.url == source.url) {
+                    bail!("{}", words.added_elsewhere);
+                }
+                added.push(source.clone());
+                Ok(())
+            });
+            if let Err(error) = kept.and_then(|kept| kept) {
                 list.sources.pop();
                 list.names.pop();
                 feeds.remove(&found.url);
                 return Err(error);
             }
-            self.save_feeds(&feeds);
-            shown
+            (shown, feeds.get(&found.url).cloned())
         };
+        // Kept once the feeds are let go (keep_feeds holds them again).
+        if let Some(read) = read {
+            self.keep_feeds(|kept| {
+                kept.insert(found.url.clone(), read);
+            });
+        }
         // Its read just now is its last: no failure from before shows.
         self.failed().remove(&found.url);
         let (count, unread) = {
@@ -713,7 +780,7 @@ impl Rss {
             self.badge(&marks);
             (count, unread)
         };
-        self.peer.changed(VIEW, None);
+        self.tell_changed(VIEW, None);
         self.sources_changed();
         // A round tells the status line (it may have said there were no feeds).
         self.wake();
@@ -730,7 +797,7 @@ impl Rss {
             note.push_str(&words.found_at.replace("{url}", &found.url));
         }
         // Its filter, and `x`, now (UnifyTerm 0.20); an older UnifyTerm passes over it.
-        self.peer.manifest_changed(&self.manifest_of());
+        self.manifest_again();
         if !self.can.live_manifest {
             note.push_str(words.filter_later);
         }
@@ -760,23 +827,26 @@ impl Rss {
             let source = list.sources.remove(at);
             let named = list.names.remove(at);
             // Kept apart first: a feed that could not be let go there stays listed here.
-            if let Err(error) = self.save_added(&list) {
+            if let Err(error) = self
+                .added_file
+                .change(|added| added.retain(|other| other.url != source.url))
+            {
                 list.sources.insert(at, source);
                 list.names.insert(at, named);
                 return Err(error);
             }
             // The names of those left stay as they were: their filters are UnifyTerm's still.
-            let mut feeds = self.feeds();
-            feeds.remove(&source.url);
-            self.save_feeds(&feeds);
-            drop(feeds);
+            self.feeds().remove(&source.url);
+            self.keep_feeds(|kept| {
+                kept.remove(&source.url);
+            });
             drop(list);
             self.failed().remove(&source.url);
         }
         self.forget_gone();
-        self.peer.changed(VIEW, None);
+        self.tell_changed(VIEW, None);
         self.sources_changed();
-        self.peer.manifest_changed(&self.manifest_of());
+        self.manifest_again();
         let later = if self.can.live_manifest {
             ""
         } else {
@@ -785,20 +855,56 @@ impl Rss {
         Ok(format!("{}{later}", words.removed.replace("{name}", name)))
     }
 
-    /// Lists the feeds added in the window as `added.json` has them now (another run of this
-    /// plugin, the window's, writes it): new ones after the others, those gone let go, the names of
-    /// those that stay kept.
-    pub fn reload_added(&self) {
-        let Some(dir) = &self.folder else { return };
-        let kept: Vec<Source> = ut_plugin_kit::state::load(&dir.join(ADDED_FILE));
+    /// Lists the feeds added as `added.json` has them now (any run adds, renames and removes):
+    /// new ones after the others, those gone let go, the names of those that stay kept (a name
+    /// given in another run taken). Whether the list changed.
+    pub fn reload_added(&self) -> bool {
+        if self.folder.is_none() {
+            return false;
+        }
+        let kept = self.added_file.get();
         let mut list = self.list();
         let feeds = self.feeds();
+        // A feed another run added is named by the title that run read (one name on both sides).
+        let newest;
+        let titles: &Feeds = if kept.iter().any(|added| !feeds.contains_key(&added.url)) {
+            let mut file = self.feeds_file.get();
+            for (url, held) in feeds.iter() {
+                file.entry(url.clone()).or_insert_with(|| held.clone());
+            }
+            newest = file;
+            &newest
+        } else {
+            &feeds
+        };
         let before = list.clone();
         let mut fresh = List::default();
         for (source, name) in before.sources.iter().zip(&before.names) {
-            if !source.added || kept.iter().any(|added| added.url == source.url) {
+            if !source.added {
                 fresh.sources.push(source.clone());
                 fresh.names.push(name.clone());
+                continue;
+            }
+            let Some(now) = kept.iter().find(|added| added.url == source.url) else {
+                continue;
+            };
+            if now.name == source.name {
+                fresh.sources.push(source.clone());
+                fresh.names.push(name.clone());
+            } else {
+                let renamed = Source {
+                    added: true,
+                    ..now.clone()
+                };
+                let taken: Vec<String> = self
+                    .words
+                    .filters
+                    .iter()
+                    .map(|&word| word.to_owned())
+                    .chain(fresh.names.iter().cloned())
+                    .collect();
+                fresh.names.push(name_for(&renamed, titles, &taken));
+                fresh.sources.push(renamed);
             }
         }
         for added in kept {
@@ -816,11 +922,29 @@ impl Rss {
                     .map(|&word| word.to_owned())
                     .chain(fresh.names.iter().cloned())
                     .collect();
-                fresh.names.push(name_for(&source, &feeds, &taken));
+                fresh.names.push(name_for(&source, titles, &taken));
                 fresh.sources.push(source);
             }
         }
+        let changed = fresh.sources != before.sources || fresh.names != before.names;
         *list = fresh;
+        changed
+    }
+
+    /// What another run changed in the shared files, taken in before answering: the feeds
+    /// added, removed or renamed (the window's filters and the feeds view told), and the marks.
+    fn take_others(&self) {
+        if self.reload_added() {
+            // What the other run read of a feed it added is shown now; the round reads it too.
+            if self.person_acts() {
+                *self.feeds() = self.feeds_file.get();
+            }
+            self.wake();
+            self.tell_changed(VIEW, None);
+            self.sources_changed();
+            self.manifest_again();
+        }
+        self.marks_again();
     }
 
     fn failed(&self) -> MutexGuard<'_, std::collections::HashMap<String, String>> {
@@ -830,7 +954,7 @@ impl Rss {
     /// Tells UnifyTerm 0.21 the sources view is to be read again: a feed added, removed, renamed
     /// or read.
     fn sources_changed(&self) {
-        if self.can.components {
+        if self.can.components && self.watches() {
             self.peer.changed(SOURCES, None);
         }
     }
@@ -1034,16 +1158,26 @@ impl Rss {
             list.sources[at].name = (!name.is_empty()).then(|| name.clone());
             let shown = name_for(&list.sources[at], &self.feeds(), &others);
             list.names[at].clone_from(&shown);
-            if let Err(error) = self.save_added(&list) {
+            let url = list.sources[at].url.clone();
+            let given = list.sources[at].name.clone();
+            let kept = self.added_file.change(|added| {
+                let one = added
+                    .iter_mut()
+                    .find(|other| other.url == url)
+                    .with_context(|| words.gone)?;
+                one.name.clone_from(&given);
+                Ok(())
+            });
+            if let Err(error) = kept.and_then(|kept| kept) {
                 (list.sources[at], list.names[at]) = before;
                 return Err(error);
             }
             shown
         };
-        self.peer.changed(VIEW, None);
+        self.tell_changed(VIEW, None);
         self.sources_changed();
         // Its filter's new name (0.20).
-        self.peer.manifest_changed(&self.manifest_of());
+        self.manifest_again();
         Ok(words.renamed.replace("{name}", &shown))
     }
 
@@ -1054,31 +1188,89 @@ impl Rss {
             .into_iter()
             .map(|article| article.id)
             .collect();
-        let mut marks = self.read();
-        let before = marks.clone();
-        marks.read.retain(|id| present.contains(id));
-        marks.starred.retain(|id| present.contains(id));
-        if *marks != before {
-            self.save_marks(&marks);
-        }
-        self.badge(&marks);
-    }
-
-    /// Keeps the feeds added in the window (`added.json`).
-    fn save_added(&self, list: &List) -> Result<()> {
-        let Some(dir) = &self.folder else {
-            return Ok(());
+        let gone = {
+            let marks = self.read();
+            marks
+                .read
+                .iter()
+                .chain(&marks.starred)
+                .any(|id| !present.contains(id))
         };
-        let added: Vec<&Source> = list.sources.iter().filter(|source| source.added).collect();
-        ut_plugin_kit::state::save(&dir.join(ADDED_FILE), &added)
+        if gone {
+            self.change_marks(|marks| {
+                marks.read.retain(|id| present.contains(id));
+                marks.starred.retain(|id| present.contains(id));
+            });
+        }
+        self.badge(&self.read());
     }
 
-    fn save_feeds(&self, feeds: &Feeds) {
-        if let Some(dir) = &self.folder
-            && let Err(error) = ut_plugin_kit::state::save(&dir.join("feeds.json"), feeds)
-        {
-            eprintln!("rss: keeping the feeds: {error:#}");
+    /// Changes `feeds.json` on the newest file (what another run read meanwhile stays) and holds
+    /// the result. Not kept (no lock in time, a write failed): said, and held as it was.
+    fn keep_feeds(&self, change: impl FnOnce(&mut Feeds)) {
+        match self.feeds_file.change(|kept| {
+            change(kept);
+            kept.clone()
+        }) {
+            Ok(newest) => *self.feeds() = newest,
+            Err(error) => eprintln!("rss: keeping the feeds: {error:#}"),
         }
+    }
+
+    /// What a read of every feed gave, taken into the feeds kept (on the newest file), with why
+    /// each failed: the new articles' ids (none of a feed's first read) and the failures said.
+    pub fn take_fetched(&self, fetched: Vec<(String, Fetched)>) -> (Vec<String>, Vec<String>) {
+        let mut failed: Vec<String> = Vec::new();
+        let mut new: Vec<String> = Vec::new();
+        // Each feed's last read: why it failed, or none.
+        let mut how: Vec<(String, Option<String>)> = Vec::new();
+        let now = chrono::Utc::now().timestamp_millis();
+        let keep = self.settings.keep;
+        {
+            // The list held too: a feed added or removed meanwhile is kept, or let go, whole.
+            let list = self.list();
+            self.keep_feeds(|feeds| {
+                for (url, got) in fetched {
+                    if list.sources.iter().all(|source| source.url != url) {
+                        // Removed while it was fetched.
+                        continue;
+                    }
+                    match got {
+                        Ok(Some((title, articles, marks))) => {
+                            let first = !feeds.contains_key(&url);
+                            let kept = feeds.entry(url.clone()).or_default();
+                            kept.marks = marks;
+                            kept.read = Some(now);
+                            how.push((url.clone(), None));
+                            let added = feeds::merge(kept, title, articles, keep);
+                            // A feed's first articles are what it has, not news.
+                            if !first {
+                                new.extend(added);
+                            }
+                        }
+                        Ok(None) => {
+                            if let Some(kept) = feeds.get_mut(&url) {
+                                kept.read = Some(now);
+                            }
+                            how.push((url, None));
+                        }
+                        Err(error) => {
+                            failed.push(format!("{url}: {error:#}"));
+                            how.push((url, Some(format!("{error:#}"))));
+                        }
+                    }
+                }
+                feeds.retain(|url, _| list.sources.iter().any(|source| &source.url == url));
+            });
+        }
+        let mut why = self.failed();
+        for (url, failure) in how {
+            match failure {
+                Some(failure) => why.insert(url, failure),
+                None => why.remove(&url),
+            };
+        }
+        (new, failed)
     }
 
     fn wake(&self) {
@@ -1161,7 +1353,8 @@ impl Rss {
             self.peer.status(self.words.reading, "waiting");
         }
         loop {
-            // A feed added in the window lists one where there was none.
+            // A feed added (here or by another run) lists one where there was none.
+            self.take_others();
             if !self.sources().is_empty() {
                 self.round();
             }
@@ -1176,59 +1369,9 @@ impl Rss {
     /// One round: every feed fetched, merged into what is kept, the new told.
     fn round(&self) {
         let fetched = self.fetch_all(false);
-        let mut failed: Vec<String> = Vec::new();
-        let mut new: Vec<String> = Vec::new();
-        // Each feed's last read: why it failed, or none.
-        let mut how: Vec<(String, Option<String>)> = Vec::new();
-        let now = chrono::Utc::now().timestamp_millis();
-        {
-            // The list held too: a feed added or removed meanwhile is kept, or let go, whole.
-            let list = self.list();
-            let mut feeds = self.feeds();
-            for (url, got) in fetched {
-                if list.sources.iter().all(|source| source.url != url) {
-                    // Removed while it was fetched.
-                    continue;
-                }
-                match got {
-                    Ok(Some((title, articles, marks))) => {
-                        let first = !feeds.contains_key(&url);
-                        let kept = feeds.entry(url.clone()).or_default();
-                        kept.marks = marks;
-                        kept.read = Some(now);
-                        how.push((url.clone(), None));
-                        let added = feeds::merge(kept, title, articles, self.settings.keep);
-                        // A feed's first articles are what it has, not news.
-                        if !first {
-                            new.extend(added);
-                        }
-                    }
-                    Ok(None) => {
-                        if let Some(kept) = feeds.get_mut(&url) {
-                            kept.read = Some(now);
-                        }
-                        how.push((url, None));
-                    }
-                    Err(error) => {
-                        failed.push(format!("{url}: {error:#}"));
-                        how.push((url, Some(format!("{error:#}"))));
-                    }
-                }
-            }
-            feeds.retain(|url, _| list.sources.iter().any(|source| &source.url == url));
-            self.save_feeds(&feeds);
-        }
-        {
-            let mut why = self.failed();
-            for (url, failure) in how {
-                match failure {
-                    Some(failure) => why.insert(url, failure),
-                    None => why.remove(&url),
-                };
-            }
-        }
+        let (new, failed) = self.take_fetched(fetched);
         self.forget_gone();
-        self.peer.changed(VIEW, None);
+        self.tell_changed(VIEW, None);
         self.sources_changed();
         self.tell(&new);
         if failed.is_empty() {
@@ -1316,10 +1459,24 @@ impl rpc::Plugin for Rss {
         self.manifest_of()
     }
 
+    /// For the web page: feeds read when asked (what is read kept for every run), the feeds
+    /// and the marks shared, nothing told.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
-        // Started for agents (UnifyTerm 0.22's `rss_read`): what the window's run keeps now.
-        if self.for_tools && matches!(method, "items/list" | "thread/get") {
-            tools::fresh(self)?;
+        // Started for agents (UnifyTerm 0.22's `rss_read`) or the web page: what is kept now,
+        // read again when it is old. The window's: what another run changed.
+        if self.hello.reads_when_asked() && matches!(method, "items/list" | "thread/get") {
+            tools::fresh(self, false)?;
+        } else if self.hello.person_acts()
+            && matches!(
+                method,
+                "items/list" | "thread/get" | "action/run" | "sources/list"
+            )
+        {
+            self.take_others();
         }
         match method {
             "items/list" => Ok(self.items(params)),

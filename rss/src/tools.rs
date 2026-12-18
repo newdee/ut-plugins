@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use ut_plugin_kit::text::one_line;
 
 use crate::Rss;
-use crate::feeds::{self, Article, Feeds, Read};
+use crate::feeds::{self, Article, Feeds};
 
 const LIST_DEFAULT: u64 = 20;
 const LIST_MOST: u64 = 200;
@@ -50,16 +50,15 @@ pub fn call(plugin: &Rss, params: &Value) -> Value {
     }
 }
 
-/// What the window's run keeps now, read again: the articles, the marks, and the feeds added or
-/// removed there (named, as there, by the titles just read). Whether the window's run wrote the
-/// articles within a round (they are as fresh as it keeps them).
+/// What is kept now, read again: the articles, the marks, and the feeds added or removed in
+/// another run (named, as there, by the titles just read). Whether the articles were written
+/// within a round (they are as fresh as the window's run keeps them).
 pub fn reload_kept(plugin: &Rss) -> bool {
     let poll = plugin.settings.poll;
     let mut kept_lately = false;
     if let Some(dir) = plugin.folder() {
         let file = dir.join("feeds.json");
-        let feeds: Feeds = ut_plugin_kit::state::load(&file);
-        let read: Read = ut_plugin_kit::state::load(&dir.join("marks.json"));
+        let feeds: Feeds = plugin.kept_feeds();
         let written_lately = std::fs::metadata(&file)
             .and_then(|meta| meta.modified())
             .ok()
@@ -67,22 +66,27 @@ pub fn reload_kept(plugin: &Rss) -> bool {
             .is_some_and(|age| age < poll);
         if !feeds.is_empty() {
             *plugin.feeds() = feeds;
-            *plugin.read() = read;
             kept_lately = written_lately;
         }
     }
+    plugin.marks_again();
     plugin.reload_added();
     kept_lately
 }
 
 /// What is kept now: the window's run may have read the feeds since this run started.
-pub fn fresh(plugin: &Rss) -> anyhow::Result<()> {
+/// `now`: read whatever the age of what is kept (the web page's refresh).
+pub fn fresh(plugin: &Rss, now: bool) -> anyhow::Result<()> {
     let poll = plugin.settings.poll;
     let kept_lately = reload_kept(plugin);
     if plugin.sources().is_empty() {
+        // An agent is told why it gets nothing; the web page shows the empty list.
+        if plugin.person_acts() {
+            return Ok(());
+        }
         anyhow::bail!("{}", plugin.words.no_feeds);
     }
-    if kept_lately {
+    if kept_lately && !now {
         return Ok(());
     }
     // No window's run keeps them: read now, once a round at most (what was read once would stay
@@ -92,14 +96,20 @@ pub fn fresh(plugin: &Rss) -> anyhow::Result<()> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .is_some_and(|at| at.elapsed() < poll);
-    if !lately || plugin.feeds().is_empty() {
+    if now || !lately || plugin.feeds().is_empty() {
         // Within UnifyTerm's wait: each feed has the time a question has, all at once.
         let fetched = plugin.fetch_all(true);
-        let mut kept = plugin.feeds();
-        for (url, got) in fetched {
-            if let Ok(Some((title, articles, _))) = got {
-                let feed = kept.entry(url).or_default();
-                feeds::merge(feed, title, articles, plugin.settings.keep);
+        if plugin.person_acts() {
+            // The web page's: kept for every run, as the window's round keeps it.
+            plugin.take_fetched(fetched);
+        } else {
+            // A run for agents writes nothing: held here only.
+            let mut kept = plugin.feeds();
+            for (url, got) in fetched {
+                if let Ok(Some((title, articles, _))) = got {
+                    let feed = kept.entry(url).or_default();
+                    feeds::merge(feed, title, articles, plugin.settings.keep);
+                }
             }
         }
         *plugin
@@ -111,7 +121,7 @@ pub fn fresh(plugin: &Rss) -> anyhow::Result<()> {
 }
 
 fn articles(plugin: &Rss, arguments: &Value) -> anyhow::Result<String> {
-    fresh(plugin)?;
+    fresh(plugin, false)?;
     let unread_only = arguments
         .get("unread")
         .and_then(Value::as_bool)
@@ -163,7 +173,7 @@ fn articles(plugin: &Rss, arguments: &Value) -> anyhow::Result<String> {
 }
 
 fn read(plugin: &Rss, arguments: &Value) -> anyhow::Result<String> {
-    fresh(plugin)?;
+    fresh(plugin, false)?;
     let id = arguments
         .get("id")
         .and_then(Value::as_str)

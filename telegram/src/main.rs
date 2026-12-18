@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
+use ut_plugin_kit::address::without_user;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{fill, one_line, plain_breaks, shortened};
@@ -106,20 +107,6 @@ impl Settings {
     }
 }
 
-/// A proxy's address without the user and password in it.
-fn without_user(url: &str) -> String {
-    match url.split_once("://") {
-        Some((scheme, rest)) => {
-            let host = rest.rsplit_once('@').map_or(rest, |(_, host)| host);
-            format!("{scheme}://{host}")
-        }
-        None => url
-            .rsplit_once('@')
-            .map_or(url, |(_, host)| host)
-            .to_owned(),
-    }
-}
-
 /// Where signing in is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -194,6 +181,7 @@ pub struct Plugin {
     pub peer: Peer,
     pub words: &'static Words,
     started_for: StartedFor,
+    hello: Hello,
     folder: Option<PathBuf>,
     settings: Settings,
     telegram: Box<dyn Telegram>,
@@ -246,6 +234,7 @@ impl Plugin {
             peer,
             words,
             started_for: hello.started_for,
+            hello: hello.clone(),
             folder,
             settings,
             telegram,
@@ -270,8 +259,11 @@ impl Plugin {
         self.started_for == StartedFor::Tools
     }
 
+    /// The window's run: it connects at once, watches the news, tells the window and keeps the
+    /// account's name. Every other run (agents, the web page) connects when asked and tells
+    /// nothing.
     fn window(&self) -> bool {
-        self.started_for == StartedFor::Window
+        self.hello.owns_window()
     }
 
     fn drafts(&self) -> Option<Drafts> {
@@ -445,7 +437,7 @@ impl Plugin {
                 );
             }
         }
-        if let Some(folder) = &self.folder {
+        if let (Some(folder), true) = (&self.folder, self.window()) {
             let mut account = guard(&self.account);
             if let Some(account) = account.as_mut()
                 && account.name != me.name
@@ -566,7 +558,7 @@ impl Plugin {
             bail!("{}", self.state_words(&self.state()).0);
         }
         let old = guard(&self.read_at)
-            .is_none_or(|(_, at)| self.for_tools() && at.elapsed() > TOOLS_FRESH);
+            .is_none_or(|(_, at)| self.hello.reads_when_asked() && at.elapsed() > TOOLS_FRESH);
         if old {
             self.read_chats()?;
         }
@@ -653,7 +645,9 @@ impl Plugin {
     }
 
     fn items(&self, params: &Value) -> Result<Value> {
-        if !self.signed() && !self.for_tools() {
+        // The window's run signs in on its own (the view shows the account's state meanwhile);
+        // another run connects now.
+        if !self.signed() && self.window() {
             return Ok(json!({"items": []}));
         }
         self.ensure()?;
@@ -833,6 +827,11 @@ impl Plugin {
                 .unwrap_or_default()
                 .to_owned()
         };
+        // Signing in keeps a connection waiting for the code: the window's run's, not the web
+        // page's (stopped when its page goes).
+        if matches!(action, "code" | "password") && !self.window() {
+            return Ok(json!({"note": words.sign_in_in_window}));
+        }
         if matches!(action, "code" | "password") && guard(&self.account).is_none() {
             bail!("{}", words.no_account);
         }
@@ -932,7 +931,9 @@ impl Plugin {
         if let Err(error) = self.read_chats() {
             eprintln!("telegram: {error:#}");
         }
-        self.peer.changed(CHATS, Some(&[chat.to_string()]));
+        if self.window() {
+            self.peer.changed(CHATS, Some(&[chat.to_string()]));
+        }
         Ok(())
     }
 
@@ -989,6 +990,10 @@ impl Plugin {
         }
         match method {
             "sources/list" => Ok(sources::listed(&self.entries(), &[])),
+            // The account is added (a code sent, then signed in) and removed in the window.
+            "sources/add" | "sources/remove" if !self.window() => {
+                bail!("{}", words.sign_in_in_window)
+            }
             "sources/add" => {
                 let folder = kept::needed(self.folder.as_deref(), words.no_folder)?;
                 if guard(&self.account).is_some() {
@@ -1232,7 +1237,8 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents reads and leaves drafts: it acts on nothing and changes no account.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow!("{}", plugin.words.only_read).into());
         }
         // The chats are read by agents only after the person said yes (tools.rs), whoever asks.
@@ -1258,8 +1264,14 @@ impl rpc::Plugin for Shared {
         answered.map_err(|error| plugin.worded(error).into())
     }
 
-    /// Only the window's run connects at once and looks for news; a run for agents connects at
-    /// its first read, and one for `ut plugin check` never.
+    /// For the web page: it connects with the kept session when asked, reads, replies and marks
+    /// read; it watches no news and signs in nowhere (the window does); it tells nothing.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
+    /// Only the window's run connects at once and looks for news; a run for agents or the web
+    /// page connects at its first read, and one for `ut plugin check` never.
     fn start(self: Arc<Self>) {
         let plugin = Arc::clone(&self.0);
         if !plugin.window() {

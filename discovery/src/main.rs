@@ -27,7 +27,8 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::kept::Kept as KeptFile;
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{one_line, shortened};
 
@@ -122,9 +123,13 @@ pub struct Plugin {
     /// The registries the settings name, and what in the setting could not be read.
     named: Vec<Registry>,
     problems: Vec<String>,
-    added: Mutex<Vec<Registry>>,
+    /// The registries added, and what probes found: kept in the folder and shared with the
+    /// other runs.
+    added: KeptFile<Vec<Registry>>,
     snapshot: Mutex<Snapshot>,
-    probes: Mutex<Probes>,
+    probes: KeptFile<Probes>,
+    /// When a run that reads when asked last read each registry, and what it read it as.
+    asked_at: Mutex<HashMap<String, (ReadOf, Instant)>>,
     /// The instances being probed, by key.
     probing: Mutex<BTreeSet<String>>,
     /// The registries being read, by name.
@@ -147,34 +152,37 @@ impl Plugin {
         let words = Words::of(hello.chinese());
         let folder = hello.data_dir.clone();
         let (named, problems) = named_registries(hello.settings.get("registries"), words);
-        let mut added: Vec<Registry> = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(ADDED_FILE)))
-            .unwrap_or_default();
-        // One the settings name now too is the settings' (removed there, not here).
-        added.retain(|registry| named.iter().all(|kept| kept.name != registry.name));
-        // The window's run starts from what it kept. A run for agents holds in memory only what it
-        // read itself; it reads the kept files at each call (`tools::fresh`), so a stale file is
-        // never taken for its own read.
-        let window = hello.started_for == StartedFor::Window;
-        let load = |file: &str| folder.as_ref().filter(|_| window).map(|dir| dir.join(file));
-        let mut snapshot: Snapshot = load(kept::REGISTRY_FILE)
-            .map(|path| ut_plugin_kit::state::load(&path))
-            .unwrap_or_default();
-        let mut probes: Probes = load(kept::PROBES_FILE)
+        let file = |name: &str| folder.as_ref().map(|dir| dir.join(name));
+        let added: KeptFile<Vec<Registry>> = KeptFile::new(file(ADDED_FILE));
+        let probes: KeptFile<Probes> = KeptFile::new(file(kept::PROBES_FILE));
+        // The window's run starts from what it kept (`registry.json` is the window's). Another
+        // run holds in memory only what it read itself (a run for agents reads the window's file
+        // at each call, `tools::fresh`), so a stale file is never taken for its own read.
+        let window = hello.owns_window();
+        let mut snapshot: Snapshot = file(kept::REGISTRY_FILE)
+            .filter(|_| window)
             .map(|path| ut_plugin_kit::state::load(&path))
             .unwrap_or_default();
         // A registry changed in the settings, or gone, since: its read and probes are not its.
+        let now_added = added.get();
+        let mut gone = Vec::new();
         snapshot.retain(|name, kept| {
             let still = named
                 .iter()
-                .chain(&added)
+                .chain(&now_added)
                 .any(|registry| registry.name == *name && registry.read_of() == kept.of);
             if !still {
-                kept::drop_registry(&mut probes, name);
+                gone.push(name.clone());
             }
             still
         });
+        if !gone.is_empty() {
+            let _ = probes.change(|probes| {
+                for name in &gone {
+                    kept::drop_registry(probes, name);
+                }
+            });
+        }
         Self {
             peer,
             words,
@@ -190,9 +198,10 @@ impl Plugin {
             },
             named,
             problems,
-            added: Mutex::new(added),
+            added,
             snapshot: Mutex::new(snapshot),
-            probes: Mutex::new(probes),
+            probes,
+            asked_at: Mutex::new(HashMap::new()),
             probing: Mutex::new(BTreeSet::new()),
             reading: Mutex::new(BTreeSet::new()),
             tokens: Mutex::new(HashMap::new()),
@@ -207,20 +216,28 @@ impl Plugin {
         }
     }
 
-    fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    pub fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
-    fn added(&self) -> MutexGuard<'_, Vec<Registry>> {
-        self.added.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Tells the window `view` changed (a run that reads when asked tells nothing).
+    pub fn tell_changed(&self, view: &str) {
+        if self.watches() {
+            self.peer.changed(view, None);
+        }
+    }
+
+    /// Says `text` in the window's status line (a run that reads when asked says nothing).
+    fn tell_status(&self, text: &str, tone: &str) {
+        if self.watches() {
+            self.peer.status(text, tone);
+        }
     }
 
     fn snapshot(&self) -> MutexGuard<'_, Snapshot> {
         self.snapshot.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn probes(&self) -> MutexGuard<'_, Probes> {
-        self.probes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn probing(&self) -> MutexGuard<'_, BTreeSet<String>> {
@@ -261,14 +278,11 @@ impl Plugin {
         self.tokens.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Every registry: the settings' first, then those added here (in a run for agents, as the
-    /// window's run last kept them).
+    /// Every registry: the settings' first, then those added (by any run: the newest file; one
+    /// the settings name now too is the settings').
     pub fn registries(&self) -> Vec<Registry> {
         let mut all = self.named.clone();
-        let added: Vec<Registry> = match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(ADDED_FILE)),
-            _ => self.added().clone(),
-        };
+        let added = self.added.get();
         all.extend(
             added
                 .into_iter()
@@ -277,12 +291,9 @@ impl Plugin {
         all
     }
 
-    /// The probes as kept: in a run for agents, as the window's run last wrote them.
+    /// What the probes found, as the newest file has them (any run's probes).
     pub fn kept_probes(&self) -> Probes {
-        match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(kept::PROBES_FILE)),
-            _ => self.probes().clone(),
-        }
+        self.probes.get()
     }
 
     pub fn folder(&self) -> Option<&PathBuf> {
@@ -878,7 +889,12 @@ impl Plugin {
             "refresh" => {
                 // Contents asked again too: a 2.x list gives no md5 to tell a changed one by.
                 self.held().contents.clear();
-                self.wake();
+                if self.watches() {
+                    self.wake();
+                } else {
+                    self.asked_at().clear();
+                    self.read_if_old();
+                }
                 Ok(json!({"note": words.rereading}))
             }
             "probe" => {
@@ -901,7 +917,7 @@ impl Plugin {
                     return Ok(json!({"note": words.already_probing}));
                 }
                 let count = queue.len();
-                self.peer.changed(SERVICES, None);
+                self.tell_changed(SERVICES);
                 let queue = Arc::new(Mutex::new(queue));
                 for _ in 0..PROBES_AT_ONCE.min(count) {
                     let plugin = Arc::clone(self);
@@ -1007,8 +1023,8 @@ impl Plugin {
             Err(why) => {
                 // Nothing is known of the instance: what it was is kept as it was.
                 self.probing().remove(key);
-                self.peer.changed(SERVICES, None);
-                self.peer.status(
+                self.tell_changed(SERVICES);
+                self.tell_status(
                     &shortened(&format!("{}: {why}", words.needs_grpcurl), REASON_MOST),
                     "wrong",
                 );
@@ -1034,29 +1050,68 @@ impl Plugin {
                             .any(|each| kept::key(&registry.name, service, each) == key)
                     })
                 });
+            // On the newest file: what another run probed meanwhile stays.
             shown.then(|| {
-                let mut all = self.probes();
-                all.insert(key.to_owned(), probe);
-                self.save(kept::PROBES_FILE, &*all)
+                self.probes
+                    .change(|all| all.insert(key.to_owned(), probe))
+                    .map(drop)
             })
         };
         self.probing().remove(key);
-        self.peer.changed(SERVICES, None);
+        self.tell_changed(SERVICES);
         let Some(saved) = saved else { return };
         match saved {
-            Ok(()) => self
-                .peer
-                .status(&shortened(&one_line(&note), REASON_MOST), tone),
-            Err(error) => self
-                .peer
-                .status(&format!("{}: {error:#}", words.not_kept), "wrong"),
+            Ok(()) => self.tell_status(&shortened(&one_line(&note), REASON_MOST), tone),
+            Err(error) => self.tell_status(&format!("{}: {error:#}", words.not_kept), "wrong"),
         }
     }
 
-    fn save<T: Serialize>(&self, file: &str, value: &T) -> Result<()> {
+    /// Keeps what the window's run read, for agents (`registry.json` is the window's: another
+    /// run keeps its reads in memory).
+    fn save_snapshot(&self, snapshot: &Snapshot) -> Result<()> {
         match &self.folder {
-            Some(dir) => ut_plugin_kit::state::save(&dir.join(file), value),
-            None => Ok(()),
+            Some(dir) if self.hello.owns_window() => {
+                ut_plugin_kit::state::save(&dir.join(kept::REGISTRY_FILE), snapshot)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Drops the probes of `name`'s instances (a run for agents changes no file).
+    fn drop_probes(&self, name: &str) {
+        if self.hello.person_acts() {
+            let _ = self
+                .probes
+                .change(|probes| kept::drop_registry(probes, name));
+        }
+    }
+
+    fn asked_at(&self) -> MutexGuard<'_, HashMap<String, (ReadOf, Instant)>> {
+        self.asked_at.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Where nothing reads in rounds: reads each registry not read as it is now, or not within
+    /// `refresh_seconds` (one failing waits as long).
+    fn read_if_old(&self) {
+        if self.watches() {
+            return;
+        }
+        for registry in self.registries() {
+            let of = registry.read_of();
+            let fresh = self
+                .asked_at()
+                .get(&registry.name)
+                .is_some_and(|(read_of, at)| {
+                    *read_of == of && at.elapsed() < self.settings.refresh
+                });
+            if fresh {
+                continue;
+            }
+            self.asked_at()
+                .insert(registry.name.clone(), (of, Instant::now()));
+            self.reading().insert(registry.name.clone());
+            let read = self.read_registry(&registry, Instant::now() + READ_WITHIN);
+            self.keep_read(&registry, read);
         }
     }
 
@@ -1204,7 +1259,7 @@ impl Plugin {
         }
         for registry in &registries {
             self.reading().insert(registry.name.clone());
-            self.peer.changed(SERVICES, None);
+            self.tell_changed(SERVICES);
             let read = self.read_registry(registry, Instant::now() + READ_WITHIN);
             self.keep_read(registry, read);
         }
@@ -1234,11 +1289,14 @@ impl Plugin {
             let was_failing = entry.failure.is_some();
             let failed_now = match read {
                 Ok(read) => {
+                    // Written only when an instance probed is gone (a run for agents writes none).
+                    let mut probes = self.kept_probes();
+                    if kept::drop_gone(&mut probes, &registry.name, &read.services)
+                        && self.hello.person_acts()
                     {
-                        let mut probes = self.probes();
-                        if kept::drop_gone(&mut probes, &registry.name, &read.services) {
-                            let _ = self.save(kept::PROBES_FILE, &*probes);
-                        }
+                        let _ = self.probes.change(|probes| {
+                            kept::drop_gone(probes, &registry.name, &read.services);
+                        });
                     }
                     // The configs' failure keeps their last good list, as a registry's does.
                     let (configs, configs_cut, configs_failure) = match read.configs {
@@ -1267,20 +1325,19 @@ impl Plugin {
                     (!was_failing).then_some(reason)
                 }
             };
-            if let Err(error) = self.save(kept::REGISTRY_FILE, &*snapshot) {
-                self.peer
-                    .status(&format!("{}: {error:#}", words.not_kept), "wrong");
+            if let Err(error) = self.save_snapshot(&snapshot) {
+                self.tell_status(&format!("{}: {error:#}", words.not_kept), "wrong");
             }
             failed_now
         };
         self.reading().remove(&registry.name);
-        self.peer.changed(SERVICES, None);
-        self.peer.changed(configs::CONFIGS, None);
+        self.tell_changed(SERVICES);
+        self.tell_changed(configs::CONFIGS);
         if self.hello.host_at_least(0, 21) {
-            self.peer.changed(REGISTRIES, None);
+            self.tell_changed(REGISTRIES);
         }
         if let Some(reason) = failed_now {
-            self.peer.status(
+            self.tell_status(
                 &shortened(
                     &one_line(&format!("{}: {reason}", registry.name)),
                     REASON_MOST,
@@ -1306,13 +1363,12 @@ impl Plugin {
                 if self.named.iter().any(|registry| registry.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let changed = {
-                    let mut added = self.added();
+                // On the newest file: what another run changed meanwhile stays.
+                self.added.change(|added| -> Result<()> {
                     let registry = added
                         .iter_mut()
                         .find(|registry| registry.name == id)
                         .with_context(|| words.gone)?;
-                    let before = registry.clone();
                     if asked.fields.contains_key("namespace") {
                         registry.namespace = one_line(asked.text("namespace"));
                     }
@@ -1328,29 +1384,18 @@ impl Plugin {
                         }
                         _ => {}
                     }
-                    (before, registry.clone())
-                };
-                if let Err(error) = self.save_added() {
-                    let mut added = self.added();
-                    if let Some(registry) = added.iter_mut().find(|registry| registry.name == id) {
-                        *registry = changed.0;
-                    }
-                    return Err(error);
-                }
+                    Ok(())
+                })??;
                 // Another account or namespace: the old login and read are not this one's.
                 self.forget_login(id);
                 {
                     let mut snapshot = self.snapshot();
                     snapshot.remove(id);
-                    let _ = self.save(kept::REGISTRY_FILE, &*snapshot);
+                    let _ = self.save_snapshot(&snapshot);
                 }
-                {
-                    let mut probes = self.probes();
-                    kept::drop_registry(&mut probes, id);
-                    let _ = self.save(kept::PROBES_FILE, &*probes);
-                }
-                self.peer.changed(SERVICES, None);
-                self.peer.changed(REGISTRIES, None);
+                self.drop_probes(id);
+                self.tell_changed(SERVICES);
+                self.tell_changed(REGISTRIES);
                 self.wake();
                 Ok(json!({"note": words.changed}))
             }
@@ -1359,31 +1404,23 @@ impl Plugin {
                 if self.named.iter().any(|registry| registry.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let (at, gone) = {
-                    let mut added = self.added();
+                self.added.change(|added| -> Result<()> {
                     let at = added
                         .iter()
                         .position(|registry| registry.name == id)
                         .with_context(|| words.gone)?;
-                    (at, added.remove(at))
-                };
-                if let Err(error) = self.save_added() {
-                    self.added().insert(at, gone);
-                    return Err(error);
-                }
+                    added.remove(at);
+                    Ok(())
+                })??;
                 self.forget_login(id);
                 {
                     let mut snapshot = self.snapshot();
                     snapshot.remove(id);
-                    let _ = self.save(kept::REGISTRY_FILE, &*snapshot);
+                    let _ = self.save_snapshot(&snapshot);
                 }
-                {
-                    let mut probes = self.probes();
-                    kept::drop_registry(&mut probes, id);
-                    let _ = self.save(kept::PROBES_FILE, &*probes);
-                }
-                self.peer.changed(SERVICES, None);
-                self.peer.changed(REGISTRIES, None);
+                self.drop_probes(id);
+                self.tell_changed(SERVICES);
+                self.tell_changed(REGISTRIES);
                 Ok(json!({"note": words.removed}))
             }
             other => bail!("no method {other:?}"),
@@ -1400,13 +1437,6 @@ impl Plugin {
         if name.contains(SEP) {
             bail!("{}", words.name_needed);
         }
-        if self
-            .registries()
-            .iter()
-            .any(|registry| registry.name == name)
-        {
-            bail!("{}", words.taken);
-        }
         let address = one_line(asked.text("address"));
         if !nacos::is_address(&address) {
             bail!("{}", words.not_an_address);
@@ -1415,22 +1445,31 @@ impl Plugin {
             Some(FieldValue::Secret(secret)) => Some(secret.clone()),
             _ => None,
         };
-        self.added().push(Registry {
+        let registry = Registry {
             name: name.clone(),
             address,
             namespace: one_line(asked.text("namespace")),
             username: one_line(asked.text("username")),
             password_secret,
             from_settings: false,
-        });
-        if let Err(error) = self.save_added() {
-            self.added().retain(|registry| registry.name != name);
-            return Err(error);
-        }
+        };
+        // On the newest file: a name another run took meanwhile is refused.
+        self.added.change(|added| {
+            let taken = self
+                .named
+                .iter()
+                .chain(added.iter())
+                .any(|one| one.name == name);
+            if taken {
+                bail!("{}", words.taken);
+            }
+            added.push(registry);
+            Ok(())
+        })??;
         // A login of one removed under this name, and still under way, is not this one's.
         self.forget_login(&name);
-        self.peer.changed(SERVICES, None);
-        self.peer.changed(REGISTRIES, None);
+        self.tell_changed(SERVICES);
+        self.tell_changed(REGISTRIES);
         self.wake();
         Ok(json!({"id": name, "note": words.added_reading}))
     }
@@ -1446,10 +1485,6 @@ impl Plugin {
     fn forget_login(&self, name: &str) {
         self.edits.fetch_add(1, Ordering::SeqCst);
         self.tokens().remove(name);
-    }
-
-    fn save_added(&self) -> Result<()> {
-        self.save(ADDED_FILE, &*self.added())
     }
 
     /// The registries as the sources view shows them.
@@ -1714,8 +1749,16 @@ impl rpc::Plugin for Shared {
         let plugin = &self.0;
         // A run for agents probes nothing and never writes the plugin's files. Held here, not
         // left to what UnifyTerm asks of it.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
+        }
+        // A run that reads when asked reads what is old before it answers from it.
+        if matches!(
+            method,
+            "rows/list" | "row/get" | "stats/get" | "sources/list"
+        ) {
+            plugin.read_if_old();
         }
         match method {
             "rows/list" => Ok(plugin.rows(params)?),
@@ -1730,6 +1773,12 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: registries read when asked, probes as asked, nothing told, the
+    /// registries and the probes changed on the newest files.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {
@@ -1863,16 +1912,17 @@ mod tests {
             }
             // A probe that found one not serving: trouble, and gRPC by the probe.
             let probed = &services[4];
-            plugin.probes().insert(
-                kept::key("a", probed, &probed.instances[0]),
-                Probe {
-                    at: 1,
-                    address: String::new(),
-                    tls: false,
-                    health: Health::NotServing,
-                    methods: Methods::NotAsked,
-                },
-            );
+            let probe = Probe {
+                at: 1,
+                address: String::new(),
+                tls: false,
+                health: Health::NotServing,
+                methods: Methods::NotAsked,
+            };
+            plugin
+                .probes
+                .change(|probes| probes.insert(kept::key("a", probed, &probed.instances[0]), probe))
+                .expect("kept");
             for query in [None, Some("grpc"), Some("ok"), Some("nothing")] {
                 let mut seen = Vec::new();
                 for (at, filter) in plugin.words.filters.iter().enumerate() {

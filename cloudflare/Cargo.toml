@@ -1,0 +1,45 @@
+[package]
+name = "unifyterm-cloudflare"
+description = "Cloudflare in UnifyTerm: your zones and DNS with their traffic, Workers and Pages with live logs, D1, KV and R2, and tunnels, over Cloudflare's own cf CLI; read only."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Its entry in plugins.json, UnifyTerm's plugin source (`cargo xtask catalog`).
+[package.metadata.ut-plugin]
+name = "cloudflare"
+title = "Cloudflare"
+description = "Your Cloudflare over Cloudflare's own cf CLI, in one window, read only: zones with their status, plan and the day's requests, cache share and 5xx, with an hourly chart; each zone's DNS records; Workers with their requests, errors and CPU time, and their logs live; Pages projects and their deployments; D1 databases, KV namespaces and R2 buckets; cloudflared tunnels with their state, told when one goes down; sign-in through cf in a tab; traffic numbers with an optional read-only analytics token; agents read everything and change nothing"
+needs = ["cf"]
+
+[package.metadata.ut-plugin.translations.zh]
+title = "Cloudflare"
+description = "在一个窗口里通过 Cloudflare 官方的 cf 命令行看你的 Cloudflare，只读：域名的状态、套餐和当天的请求数、缓存占比、5xx 比例，附按小时的图；每个域名的 DNS 记录；Workers 的请求数、错误数和 CPU 时间，以及实时日志；Pages 项目和部署；D1 数据库、KV 命名空间和 R2 存储桶；cloudflared 隧道的状态，掉线时提醒；在标签页里通过 cf 登录；流量数字需要另加一个只读的分析令牌；agent 能读全部内容，但不能改任何东西"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "unifyterm-cloudflare"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "socks-proxy"] }
+urlencoding = "2"
+ut-plugin-kit = { path = "../kit" }
+
+[dev-dependencies]
+tempfile = "3"
+# The newest UnifyTerm's keys, for the check that no action's key is taken first.
+ut-testkit = { path = "../testkit" }
+# UnifyTerm's own reading of the protocol: the tests hold this plugin's answers to it.
+unifyterm-plugin = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }
+# UnifyTerm's secrets, as the analytics token is kept.
+unifyterm-secrets = { git = "https://github.com/newdee/unifyterm", tag = "v0.40.0" }

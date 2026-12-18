@@ -1,5 +1,6 @@
 //! What this repository's UnifyTerm plugins share.
 //!
+//! - [`kept`]: a saved file two runs of a plugin share, changed item by item under a lock.
 //! - [`rpc`]: UnifyTerm's plugin protocol 1 (JSON-RPC 2.0, one message a line on standard input
 //!   and output; `docs/plan-plugins.md` in UnifyTerm): the hello, the requests in order, the
 //!   notices, and the plugin's own asks of UnifyTerm (`secret/*`, `host/open`). The keys
@@ -20,6 +21,7 @@ pub mod address;
 pub mod command;
 #[cfg(feature = "http")]
 pub mod http;
+pub mod kept;
 pub mod rpc;
 pub mod rules;
 pub mod series;

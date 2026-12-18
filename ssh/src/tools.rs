@@ -16,7 +16,7 @@ use crate::tunnels::{self, State};
 use crate::{Plugin, TUNNELS_FILE, classes, forwards_of, indirect, probe_of, reach_word};
 
 /// The window's run writes its tunnels every 10 s: a file older than this is of no run.
-const KEPT_FOR_MS: i64 = 30_000;
+pub const KEPT_FOR_MS: i64 = 30_000;
 const LIMIT_DEFAULT: u64 = 200;
 const LIMIT_MOST: u64 = 2000;
 const NAME_MOST: usize = 200;

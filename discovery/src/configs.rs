@@ -401,7 +401,7 @@ impl Plugin {
         );
         drop(held);
         // The modified column fills now.
-        self.peer.changed(CONFIGS, None);
+        self.tell_changed(CONFIGS);
         Ok(full)
     }
 
@@ -438,7 +438,7 @@ impl Plugin {
             held.changes.retain(|(config, _), _| *config == key);
             held.history = Some((key.clone(), changes));
         }
-        self.peer.changed(HISTORY, None);
+        self.tell_changed(HISTORY);
         let mut answer = json!({"note": fill(ut_plugin_kit::text::by_count(count, words.versions_one, words.versions_n),
                                               &[("n", &count.to_string()), ("config", &key.data_id)])});
         if count > 0 {

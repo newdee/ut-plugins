@@ -3,7 +3,7 @@
 //! the CLI v2 answers moto and AWS: the shapes were read from a real CLI). Every account, name
 //! and key here is made up.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -1010,6 +1010,215 @@ fn a_function_s_logs_come_as_they_are_written_until_closed() {
         why,
         "The log ended: ResourceNotFoundException: The specified log group does not exist."
     );
+    client.shutdown();
+}
+
+/// Two functions' logs followed at once (`ut plugin serve` opens one for each web page): each
+/// stream has its own function's lines, and closing one leaves the other followed.
+/// Started for the web page beside the window: it says so, shares the shown profiles with
+/// the window (each run's change kept, none lost to the other's copy), reads a profile the window
+/// showed, reads again on refresh, follows a log from after `since`, and tells nothing but the log.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_run_for_the_web_page_shares_the_shown_profiles_and_reads_when_asked() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new(&world());
+    let (mut window, _) = started(&fixture);
+    let settings = fixture.settings(json!({"refresh_seconds": 600}));
+    let mut web = WebRun::start(
+        Path::new(&plugin()),
+        &fixture.folder.path().join("data"),
+        &settings,
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let web_ids = |web: &mut WebRun, view: &str| -> Vec<String> {
+        web.call("rows/list", &json!({"view": view}))
+            .expect("listed")["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .filter_map(|row| row["id"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(web_ids(&mut web, "machines").len(), 3, "read when asked");
+
+    // Shown in turn by the window, the web page, the window: every one kept.
+    act(&mut window, "profiles", "show", &["work"]).expect("shown");
+    // A profile the window showed: read by the web page at once, though within its refresh.
+    assert!(
+        web_ids(&mut web, "machines").contains(&id(&["m", "work", "us-east-1", "i-0work"])),
+        "a profile the window showed is read"
+    );
+    let done = web
+        .call(
+            "action/run",
+            &json!({"action": "show", "view": "profiles", "item": "nokeys"}),
+        )
+        .expect("shown from the web page");
+    assert_eq!(done["note"], "nokeys is shown");
+    act(&mut window, "profiles", "show", &["expired"]).expect("shown");
+    let kept: BTreeSet<String> = serde_json::from_str(
+        &std::fs::read_to_string(fixture.folder.path().join("data").join("shown.json"))
+            .expect("kept"),
+    )
+    .expect("JSON");
+    assert_eq!(
+        kept,
+        BTreeSet::from(["default", "work", "nokeys", "expired"].map(str::to_owned))
+    );
+
+    // A machine started meanwhile: kept within the refresh, read on refresh. (Listed first: the
+    // profile the window showed last is read now.)
+    web_ids(&mut web, "machines");
+    let mut later = world();
+    later["places"]["default eu-west-1"]["instances"]
+        .as_array_mut()
+        .expect("instances")
+        .push(instance("i-0later", Some("later"), "running", "t3.micro"));
+    fixture.set_world(&later);
+    assert!(
+        !web_ids(&mut web, "machines").contains(&machine("i-0later")),
+        "kept within the refresh"
+    );
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "profiles"}),
+    )
+    .expect("refreshed");
+    assert!(
+        web_ids(&mut web, "machines").contains(&machine("i-0later")),
+        "read again on refresh"
+    );
+
+    // A log opened again after its first line: only the lines after it.
+    let first = world()["places"]["default eu-west-1"]["logs"]["orders"][0]["timestamp"]
+        .as_i64()
+        .expect("its time");
+    let opened = web
+        .call(
+            "log/open",
+            &json!({"view": "logs", "item": id(&["f", "default", "eu-west-1", "orders"]),
+                    "since": first}),
+        )
+        .expect("opened");
+    let stream = opened["stream"].clone();
+    let mut texts = Vec::new();
+    let until = Instant::now() + WAIT;
+    while texts.is_empty() {
+        assert!(Instant::now() < until, "the log told nothing");
+        for notice in web.notices(Duration::from_millis(200)) {
+            assert_eq!(notice["method"], "log/lines", "only the log is told");
+            if notice["params"]["stream"] == stream {
+                for line in notice["params"]["lines"].as_array().expect("lines") {
+                    texts.push(line["text"].as_str().unwrap_or_default().to_owned());
+                }
+            }
+        }
+    }
+    assert_eq!(texts, ["[ERROR] KeyError: 'id'"]);
+    assert!(
+        fixture
+            .calls()
+            .iter()
+            .any(|call| call.contains("--since 20") && call.contains("logs tail")),
+        "the CLI asked from that time"
+    );
+    web.call("log/close", &json!({"stream": stream}))
+        .expect("closed");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}
+
+#[test]
+fn two_logs_followed_at_once_keep_their_own_lines_and_close_apart() {
+    let mut world = world();
+    world["places"]["default eu-west-1"]["logs"]["thumbnails"] =
+        json!([event(28, "thumbnail made")]);
+    let fixture = Fixture::new(&world);
+    let (mut client, _) = started(&fixture);
+    let open = |client: &mut Client, name: &str| {
+        client
+            .call::<OpenLog>(&LogOpenParams {
+                view: "logs".into(),
+                item: Some(id(&["f", "default", "eu-west-1", name])),
+                filter: None,
+                since: None,
+            })
+            .expect("opened")
+            .stream
+    };
+    let orders = open(&mut client, "orders");
+    let thumbnails = open(&mut client, "thumbnails");
+    assert_ne!(orders, thumbnails, "two streams");
+    let mut told: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let take = |client: &mut Client, told: &mut std::collections::BTreeMap<String, Vec<String>>| {
+        for notice in client.notices(Duration::from_millis(200)) {
+            if let Notice::LogLines(lines) = notice {
+                told.entry(lines.stream)
+                    .or_default()
+                    .extend(lines.lines.into_iter().map(|line| line.text));
+            }
+        }
+    };
+    let has = |told: &std::collections::BTreeMap<String, Vec<String>>, stream: &str, text: &str| {
+        told.get(stream)
+            .is_some_and(|texts| texts.iter().any(|told| told == text))
+    };
+    let until = Instant::now() + WAIT;
+    while !(has(&told, &orders, "[ERROR] KeyError: 'id'")
+        && has(&told, &thumbnails, "thumbnail made"))
+    {
+        assert!(Instant::now() < until, "both read in time: {told:?}");
+        take(&mut client, &mut told);
+    }
+    assert!(!has(&told, &orders, "thumbnail made"), "{told:?}");
+    assert!(
+        !has(&told, &thumbnails, "START RequestId: made-up-1"),
+        "{told:?}"
+    );
+
+    // A line both tails print later comes to each stream once.
+    let line =
+        |text: &str| format!("2026-12-10T19:00:00.000000+00:00 2026/12/10/[$LATEST]abc {text}\n");
+    std::fs::write(fixture.dir().join("tail-more"), line("both later")).expect("written");
+    let until = Instant::now() + WAIT;
+    while !(has(&told, &orders, "both later") && has(&told, &thumbnails, "both later")) {
+        assert!(Instant::now() < until, "both told in time: {told:?}");
+        take(&mut client, &mut told);
+    }
+
+    // One closed: the other is still followed, the closed one told nothing more.
+    client
+        .call::<CloseLog>(&LogCloseParams {
+            stream: orders.clone(),
+        })
+        .expect("closed");
+    take(&mut client, &mut told);
+    let orders_before = told.get(&orders).map_or(0, Vec::len);
+    std::fs::write(
+        fixture.dir().join("tail-more"),
+        format!("{}{}", line("both later"), line("after close")),
+    )
+    .expect("written");
+    let until = Instant::now() + WAIT;
+    while !has(&told, &thumbnails, "after close") {
+        assert!(Instant::now() < until, "the open one still told: {told:?}");
+        take(&mut client, &mut told);
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    take(&mut client, &mut told);
+    assert_eq!(
+        told.get(&orders).map_or(0, Vec::len),
+        orders_before,
+        "the closed stream told nothing more: {told:?}"
+    );
+    client
+        .call::<CloseLog>(&LogCloseParams { stream: thumbnails })
+        .expect("closed");
     client.shutdown();
 }
 

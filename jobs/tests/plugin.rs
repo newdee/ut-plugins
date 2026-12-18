@@ -1728,3 +1728,71 @@ fn tools_given_wrong_input_say_what_is_needed() {
     client.shutdown();
     assert_eq!(triggers(&admin), Vec::<String>::new());
 }
+
+/// Started for the web page beside the window: it says so; it reads the jobs when asked,
+/// a job's parameter shown (the person reads it, not agents); an admin added on the web page is
+/// the window's at once (one file); refresh reads now; nothing is told.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_admins() {
+    use ut_testkit::web::{WebRun, methods};
+    let admin = Arc::new(Mutex::new(admin(Version::Three)));
+    let address = serve(Arc::clone(&admin));
+    let folder = tempfile::tempdir().expect("a folder");
+    let settings = settings(&address);
+    let mut window = start(&folder, StartedFor::Window, settings.clone());
+    let mut web = WebRun::start(
+        std::path::Path::new(&plugin()),
+        &folder.path().join("data"),
+        &settings,
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let jobs = web
+        .call("rows/list", &json!({"view": "jobs"}))
+        .expect("rows");
+    assert_eq!(jobs["rows"].as_array().map(Vec::len), Some(6), "{jobs}");
+    let report = web
+        .call(
+            "row/get",
+            &json!({"view": "jobs", "id": id(&["j", "shop", "11"])}),
+        )
+        .expect("details");
+    let parameter = report["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .find(|field| field["label"] == "Parameter")
+        .and_then(|field| field["value"].as_str())
+        .map(str::to_owned);
+    assert_eq!(parameter.as_deref(), Some(REPORT_PARAMETER), "the person's");
+
+    web.call(
+        "sources/add",
+        &json!({"view": "admins", "fields": {"name": "lab", "address": address, "user": "admin"}}),
+    )
+    .expect("added");
+    let listed = window
+        .call::<unifyterm_plugin::wire::ListSources>(
+            &serde_json::from_value(json!({"view": "admins"})).expect("params"),
+        )
+        .expect("listed");
+    let names: Vec<String> = serde_json::to_value(&listed).expect("JSON")["sources"]
+        .as_array()
+        .expect("sources")
+        .iter()
+        .filter_map(|entry| entry["fields"]["name"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(names, ["shop", "lab"], "the web page's at once");
+
+    let asked = admin.lock().expect("the admin").asked.len();
+    web.call("action/run", &json!({"action": "refresh", "view": "jobs"}))
+        .expect("refreshed");
+    assert!(
+        admin.lock().expect("the admin").asked.len() > asked,
+        "refresh reads now"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

@@ -2051,3 +2051,119 @@ fn unifyterm_0_24_shows_a_rich_text_message_as_markdown() {
     );
     client.shutdown();
 }
+
+/// The web page's chats: (id, unread, subtitle), as [list] gives the window's.
+fn web_list(web: &mut ut_testkit::web::WebRun) -> Vec<(String, bool, String)> {
+    let listed = web
+        .call("items/list", &json!({"view": "chats"}))
+        .expect("listed on the web page");
+    listed["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| {
+            (
+                item["id"].as_str().unwrap_or_default().to_owned(),
+                item["unread"].as_bool().unwrap_or_default(),
+                item["subtitle"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Started for the web page beside the window: it says so; it reads the chats when asked
+/// (no rounds, no event connection) and again on refresh; a chat read on either side is read on
+/// the other; nothing is told.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_what_was_read() {
+    use ut_testkit::web::{WebRun, methods};
+    let _turn = beside_others();
+    let fixture = Fixture::new(&world());
+    let mut window = fixture.start("en");
+    notices_until(&mut window, synced);
+    let settings = json!({
+        "lark_cli": [fake_lark().to_string_lossy(), "--fake-dir", fixture.lark().to_string_lossy()],
+        "poll_seconds": 3600
+    });
+    let mut web = WebRun::start(Path::new(&plugin()), &fixture.data(), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    let rows = web_list(&mut web);
+    assert_eq!(
+        rows,
+        list(&mut window, None),
+        "read when asked, as the window shows them"
+    );
+
+    web.call("thread/get", &json!({"view": "chats", "id": "oc_lin"}))
+        .expect("read on the web page");
+    web.call("thread/get", &json!({"view": "chats", "id": "oc_ops"}))
+        .expect("read on the web page");
+    assert_eq!(
+        list(&mut window, Some("Unread")),
+        [],
+        "read on the web page"
+    );
+
+    let mut world = fixture.world();
+    world["messages"]
+        .as_array_mut()
+        .expect("messages")
+        .push(message(
+            "om_o6",
+            "oc_ops",
+            6,
+            ("ou_ann", "Ann"),
+            "2026-11-30 09:20",
+            "The page is down",
+        ));
+    fixture.set_world(&world);
+    web.call("action/run", &json!({"action": "refresh", "view": "chats"}))
+        .expect("read now");
+    let ops = |rows: &[(String, bool, String)]| {
+        rows.iter()
+            .find(|row| row.0 == "oc_ops")
+            .cloned()
+            .expect("ops")
+    };
+    assert_eq!(
+        ops(&web_list(&mut web)),
+        (
+            "oc_ops".to_owned(),
+            true,
+            "Ann: The page is down".to_owned()
+        )
+    );
+    window
+        .call::<GetThread>(&ThreadGetParams {
+            view: "chats".into(),
+            id: "oc_ops".into(),
+        })
+        .expect("read in the window");
+    // The web page saves what it read with marks older than the window's: the furthest stays.
+    web.call("thread/get", &json!({"view": "chats", "id": "oc_bot"}))
+        .expect("read on the web page");
+    assert!(!ops(&web_list(&mut web)).1, "read in the window");
+    // A reply sent on the web page shows in its list at once, not a poll later.
+    web.call(
+        "action/run",
+        &json!({"action": "reply", "view": "chats", "item": "oc_lin", "compose": {"body": "Thursday works"}}),
+    )
+    .expect("sent from the web page");
+    let lin = web_list(&mut web)
+        .into_iter()
+        .find(|row| row.0 == "oc_lin")
+        .expect("lin");
+    assert!(lin.2.ends_with("Thursday works"), "{lin:?}");
+    assert!(
+        fixture
+            .calls()
+            .iter()
+            .all(|call| !call.to_string().contains("event")),
+        "no event connection"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

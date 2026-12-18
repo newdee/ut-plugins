@@ -1316,3 +1316,83 @@ fn unifyterm_0_21_lists_adds_recolors_and_removes_calendars_in_their_own_view() 
     );
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it shows the window's copy of
+/// a calendar without reading it again; a calendar the window adds is listed at once; a color
+/// changed on the web page is kept in the one file; refresh reads now; nothing is told.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_calendars() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let mut settings = fixture.settings();
+    settings["poll_seconds"] = json!(3600);
+    // Started before the window read anything: what it shows is read when asked.
+    let mut web = WebRun::start(
+        std::path::Path::new(env!("CARGO_BIN_EXE_unifyterm-ics")),
+        &fixture.folder.path().join("data"),
+        &settings,
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let (mut window, _) = fixture.start_with(&settings, StartedFor::Window);
+    notices_until(&mut window, synced);
+    let in_window = week(&mut window, None).expect("a week");
+    let hits = fixture.server.hits("/work.ics");
+    let monday = monday();
+    let listed = web
+        .call(
+            "events/list",
+            &json!({"view": "calendar", "from": millis(monday, 0, 0),
+                    "to": millis(monday + chrono::Duration::days(7), 0, 0)}),
+        )
+        .expect("a week");
+    let titles_on_web: Vec<&str> = listed["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .filter_map(|event| event["title"].as_str())
+        .collect();
+    assert_eq!(titles_on_web, titles(&in_window), "the window's copy");
+    assert_eq!(fixture.server.hits("/work.ics"), hits, "not read again");
+
+    add(&mut window, "Home", &fixture.server.url("/home.ics")).expect("added");
+    let names = |web: &mut WebRun| -> Vec<String> {
+        web.call("sources/list", &json!({"view": "calendars"}))
+            .expect("listed")["sources"]
+            .as_array()
+            .expect("sources")
+            .iter()
+            .filter_map(|entry| entry["fields"]["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(names(&mut web), ["Work", "Home"], "the window's at once");
+    let home = web
+        .call("sources/list", &json!({"view": "calendars"}))
+        .expect("listed")["sources"][1]["id"]
+        .clone();
+    web.call(
+        "sources/update",
+        &json!({"view": "calendars", "id": home, "fields": {"color": "red"}}),
+    )
+    .expect("recolored");
+    let kept: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixture.folder.path().join("data").join("calendars.json"))
+            .expect("kept"),
+    )
+    .expect("JSON");
+    assert_eq!(kept[0]["name"], "Home");
+    assert_eq!(kept[0]["color"], "red", "{kept}");
+
+    // The window gone: only the web page reads.
+    window.shutdown();
+    let hits = fixture.server.hits("/work.ics");
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "calendar"}),
+    )
+    .expect("refreshed");
+    assert!(fixture.server.hits("/work.ics") > hits, "refresh reads now");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+}

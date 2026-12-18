@@ -440,6 +440,91 @@ fn the_journal_s_sources_and_errors_are_counted_and_grouped() {
     client.shutdown();
 }
 
+/// Two sources' logs followed at once (`ut plugin serve` opens one for each web page): each
+/// stream has its own source's lines, and closing one leaves the other followed.
+#[test]
+fn two_logs_followed_at_once_keep_their_own_lines_and_close_apart() {
+    let fixture = Fixture::new();
+    let mut client = fixture.window(fixture.journal());
+    list(&mut client, "sources", None);
+    let web = id(&["s", "made-up-web.service"]);
+    let api = id(&["s", "made-up-api.service"]);
+    let (web_stream, _, web_lines) = open(&mut client, Some(&web), 2);
+    let (api_stream, _, _) = open(&mut client, Some(&api), 1);
+    assert_ne!(web_stream, api_stream, "two streams");
+    assert_eq!(
+        texts(&web_lines),
+        ["served / to 10.0.0.9", "served /about to 10.0.0.9"]
+    );
+    let push = |lines: &[(&str, &str, &str)]| {
+        let mut journal: Vec<Value> = serde_json::from_str(
+            &std::fs::read_to_string(fixture.dir().join("journal.json")).expect("read"),
+        )
+        .expect("JSON");
+        for (unit, ident, text) in lines {
+            journal.push(record(0, 6, Some(unit), ident, text));
+        }
+        fixture.write("journal.json", &json!(journal));
+    };
+    let take = |client: &mut Client, web_told: &mut Vec<String>, api_told: &mut Vec<String>| {
+        for notice in client.notices(Duration::from_millis(100)) {
+            if let Notice::LogLines(told) = notice {
+                let texts = told.lines.into_iter().map(|line| line.text);
+                if told.stream == web_stream {
+                    web_told.extend(texts);
+                } else if told.stream == api_stream {
+                    api_told.extend(texts);
+                }
+            }
+        }
+    };
+    let has = |told: &[String], text: &str| told.iter().any(|t| t == text);
+
+    // A line of each comes to its own stream only.
+    push(&[
+        ("made-up-web.service", "made-up-web", "web later"),
+        ("made-up-api.service", "made-up-api", "api later"),
+    ]);
+    let (mut web_told, mut api_told) = (Vec::new(), Vec::new());
+    let until = Instant::now() + WAIT;
+    while !(has(&web_told, "web later") && has(&api_told, "api later")) {
+        assert!(
+            Instant::now() < until,
+            "both told: {web_told:?} {api_told:?}"
+        );
+        take(&mut client, &mut web_told, &mut api_told);
+    }
+    assert!(!has(&web_told, "api later"), "{web_told:?}");
+    assert!(!has(&api_told, "web later"), "{api_told:?}");
+
+    // One closed: the other is still followed, the closed one told nothing more.
+    client
+        .call::<CloseLog>(&params(json!({"stream": web_stream})))
+        .expect("closed");
+    std::thread::sleep(Duration::from_millis(500));
+    take(&mut client, &mut web_told, &mut api_told);
+    let web_before = web_told.len();
+    push(&[
+        ("made-up-web.service", "made-up-web", "web after close"),
+        ("made-up-api.service", "made-up-api", "api after close"),
+    ]);
+    let until = Instant::now() + WAIT;
+    while !has(&api_told, "api after close") {
+        assert!(
+            Instant::now() < until,
+            "the open one still told: {api_told:?}"
+        );
+        take(&mut client, &mut web_told, &mut api_told);
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    take(&mut client, &mut web_told, &mut api_told);
+    assert_eq!(web_told.len(), web_before, "closed: {web_told:?}");
+    client
+        .call::<CloseLog>(&params(json!({"stream": api_stream})))
+        .expect("closed");
+    client.shutdown();
+}
+
 #[test]
 #[allow(clippy::too_many_lines)]
 fn a_source_s_log_is_shown_followed_searched_and_closed() {
@@ -624,6 +709,49 @@ fn macos_s_unified_log_is_read_the_same_way() {
     assert_eq!(title, "All sources · Made-Up · last 1 hour");
     assert_eq!(lines.len(), 4, "{:?}", texts(&lines));
     client.shutdown();
+}
+
+/// Started for the web page: it says so, reads nothing until asked, reads again only once
+/// older than its refresh, tells nothing, and acts (an agent's run is held).
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_acts() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let mut settings = fixture.journal();
+    settings["refresh_seconds"] = json!(60);
+    let program = PathBuf::from(plugin());
+    let mut web = WebRun::start(&program, &fixture.dir().join("data"), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(fixture.calls().len(), 0, "nothing read until asked");
+    let sources = |web: &mut WebRun| {
+        web.call("rows/list", &json!({"view": "sources"}))
+            .expect("listed")["rows"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    assert_eq!(sources(&mut web), 3, "read when asked");
+    let read = fixture.calls().len();
+    assert!(read > 0);
+    assert_eq!(sources(&mut web), 3);
+    assert_eq!(
+        fixture.calls().len(),
+        read,
+        "not read again within the refresh"
+    );
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "sources"}),
+    )
+    .expect("the person acts here");
+    assert!(
+        fixture.calls().len() > read,
+        "read again: no rounds to wake"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(2))),
+        Vec::<String>::new()
+    );
 }
 
 #[test]

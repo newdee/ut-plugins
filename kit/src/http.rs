@@ -40,7 +40,8 @@ impl Fetcher {
             .http_status_as_error(false)
             .user_agent(user_agent);
         if let Some(proxy) = proxy {
-            let proxy = ureq::Proxy::new(proxy).with_context(|| format!("the proxy {proxy}"))?;
+            let proxy = ureq::Proxy::new(proxy)
+                .with_context(|| format!("the proxy {}", crate::address::without_user(proxy)))?;
             config = config.proxy(Some(proxy));
         }
         Ok(Self {

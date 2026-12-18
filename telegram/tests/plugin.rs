@@ -1358,3 +1358,74 @@ fn settings_take_effect() {
     );
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it connects with the session
+/// kept and lists the chats as the window does; it watches no news; a chat opened there is marked
+/// read (the person read it); signing in and the account are the window's; nothing is told.
+#[test]
+fn a_run_for_the_web_page_reads_with_the_session_kept_and_signs_in_nowhere() {
+    use ut_testkit::web::{WebRun, methods};
+    let setup = Setup::new(&world(), true);
+    let mut window = setup.start(StartedFor::Window);
+    let in_window = items_when(&mut window, "All", |items| !items.is_empty());
+    let watches = setup.calls_named("watch").len();
+    let mut web = WebRun::start_command(
+        &[plugin(), "--made-up-account".to_owned()],
+        "web",
+        &setup.data(),
+        &json!({"mark_read_on_open": true}),
+    );
+    web.secrets
+        .insert(SESSION.to_owned(), format!("made-up-session:{PHONE}"));
+    assert_eq!(web.manifest["startedFor"], "web");
+    let listed = web
+        .call("items/list", &json!({"view": "chats", "filter": "All"}))
+        .expect("listed on the web page");
+    let on_web: Vec<Item> = serde_json::from_value(listed["items"].clone()).expect("items");
+    assert_eq!(ids(&on_web), ids(&in_window));
+    assert_eq!(setup.calls_named("watch").len(), watches, "no news watched");
+
+    let marked = setup.calls_named("mark_read").len();
+    web.call("thread/get", &json!({"view": "chats", "id": "101"}))
+        .expect("read on the web page");
+    assert_eq!(
+        setup.calls_named("mark_read").len(),
+        marked + 1,
+        "the person read it"
+    );
+
+    let account = std::fs::read(setup.data().join("account.json")).expect("kept");
+    for action in ["code", "password"] {
+        let done = web
+            .call(
+                "action/run",
+                &json!({"action": action, "view": "account", "item": "account",
+                        "form": {"code": CODE, "password": CLOUD}}),
+            )
+            .expect("answered with a note");
+        assert_eq!(
+            done["note"],
+            "Signing in and the account are done in UnifyTerm's window on the computer: do it there"
+        );
+    }
+    let refused = web
+        .call(
+            "sources/remove",
+            &json!({"view": "account", "id": "account"}),
+        )
+        .expect_err("removed in the window only");
+    assert!(
+        refused.to_string().contains("in UnifyTerm's window"),
+        "{refused}"
+    );
+    assert_eq!(
+        std::fs::read(setup.data().join("account.json")).expect("kept"),
+        account
+    );
+    assert!(setup.calls_named("sign_in").is_empty() && setup.calls_named("sign_out").is_empty());
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

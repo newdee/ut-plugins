@@ -195,6 +195,8 @@ pub struct Weeks {
     out: Peer,
     words: &'static Words,
     fresh: Duration,
+    /// The window's run tells UnifyTerm a time it read later; the web page's tells nothing.
+    tells: bool,
     kept: Arc<(Mutex<Times>, Condvar)>,
 }
 
@@ -204,12 +206,14 @@ impl Weeks {
         out: Peer,
         words: &'static Words,
         fresh: Duration,
+        tells: bool,
     ) -> Self {
         Self {
             lark,
             out,
             words,
             fresh,
+            tells,
             kept: Arc::default(),
         }
     }
@@ -273,6 +277,7 @@ impl Weeks {
             return;
         };
         let (kept, out, words) = (Arc::clone(&self.kept), self.out.clone(), self.words);
+        let tells = self.tells;
         std::thread::spawn(move || {
             let read = read(&lark, key.0, key.1, words, READ_WITHIN);
             let (all, changed) = &*kept;
@@ -304,7 +309,7 @@ impl Weeks {
             forget_oldest(&mut all);
             drop(all);
             changed.notify_all();
-            if news {
+            if news && tells {
                 out.notify("view/changed", &json!({"view": VIEW}));
             }
         });
@@ -454,6 +459,7 @@ mod tests {
             Peer::default(),
             &Words::EN,
             Duration::from_secs(30),
+            true,
         );
         weeks.read_this_week();
         assert!(

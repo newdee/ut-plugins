@@ -2909,3 +2909,124 @@ fn real_nacos_configs() {
     assert!(added.contains("port: 8080"), "{added}");
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it reads the registries when
+/// asked and keeps its reads to itself (`registry.json` is the window's); what either run probes
+/// is the other's (the newest file); a registry it adds is the window's at once, its name refused
+/// there; refresh reads now; nothing is told.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_probes_and_registries() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let nacos = Nacos::start(3);
+    nacos.put("public", shop());
+    let mut window = fixture.window(&one(&nacos));
+    let in_window = read(&mut window);
+    let settings = json!({"registries": one(&nacos), "grpcurl": fixture.grpcurl()});
+    let mut web = WebRun::start(Path::new(&plugin()), &fixture.path("data"), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    let web_rows = |web: &mut WebRun| -> BTreeMap<String, Row> {
+        let answer = web
+            .call("rows/list", &json!({"view": "services"}))
+            .expect("rows");
+        named(&serde_json::from_value::<Vec<Row>>(answer["rows"].clone()).expect("rows"))
+    };
+    let on_web = web_rows(&mut web);
+    assert_eq!(
+        on_web.keys().collect::<Vec<_>>(),
+        in_window.keys().collect::<Vec<_>>(),
+        "read when asked"
+    );
+
+    let done = web
+        .call(
+            "action/run",
+            &json!({"action": "probe", "view": "services", "item": on_web["orders"].id}),
+        )
+        .expect("probing on the web page");
+    assert_eq!(done["note"], "Probing 3 instances");
+    until(&mut window, "the web page's probes in the window", |rows| {
+        rows.get("orders/127.0.0.1:50051")
+            .is_some_and(|row| !cell(row, "probed").is_empty())
+    });
+    act(&mut window, "probe", Some(&in_window["payments"].id)).expect("probing in the window");
+    let deadline = Instant::now() + WAIT;
+    while !web_rows(&mut web)
+        .iter()
+        .any(|(key, row)| key.starts_with("payments/") && !cell(row, "probed").is_empty())
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the window's probe on the web page"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let names = |listed: Value| -> Vec<String> {
+        listed["sources"]
+            .as_array()
+            .expect("sources")
+            .iter()
+            .map(|one| one["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    web.call(
+        "sources/add",
+        &json!({"view": "registries",
+                "fields": {"name": "second", "address": nacos.address()}}),
+    )
+    .expect("added on the web page");
+    let listed = window
+        .call::<ListSources>(&SourcesListParams {
+            view: "registries".into(),
+        })
+        .expect("listed");
+    assert_eq!(
+        names(serde_json::to_value(&listed).expect("JSON")),
+        ["dev", "second"]
+    );
+    let taken = window
+        .call::<AddSource>(&SourceAddParams {
+            view: "registries".into(),
+            fields: [("name", "second"), ("address", &*nacos.address())]
+                .iter()
+                .map(|(id, value)| ((*id).to_owned(), SourceValue::Text((*value).to_owned())))
+                .collect(),
+            proposal: None,
+        })
+        .expect_err("a name taken on the web page");
+    assert_eq!(reason(&taken), "Another registry has this name");
+    assert!(
+        web_rows(&mut web).contains_key("[second]"),
+        "the web page reads the registry it added"
+    );
+    let kept =
+        std::fs::read_to_string(fixture.path("data").join("registry.json")).expect("the window's");
+    assert!(
+        !kept.contains("\"second\""),
+        "the web page's read is its own: {kept}"
+    );
+
+    let mut more = shop();
+    more.push(service("refunds", "SHOP", &[]));
+    nacos.put("public", more);
+    assert!(
+        !web_rows(&mut web).contains_key("refunds"),
+        "read within its time"
+    );
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "services"}),
+    )
+    .expect("refreshed");
+    assert!(
+        web_rows(&mut web).contains_key("refunds"),
+        "refresh reads now"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

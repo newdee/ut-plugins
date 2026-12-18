@@ -1081,3 +1081,90 @@ fn odd_files_are_read_or_left_out_and_never_stop_it() {
     assert!(error, "{text}");
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it lists the hosts as the
+/// window does; what it probes is the window's (the newest file); it shows the window's tunnels
+/// and starts or stops none (a tunnel lives with the run that started it): a note says to do it
+/// in the window; nothing is told.
+#[test]
+fn a_run_for_the_web_page_probes_for_both_and_leaves_tunnels_to_the_window() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let up = server(Some(b"SSH-2.0-OpenSSH_9.6p1 Ubuntu-3\r\n"));
+    fixture.write(
+        "config",
+        &format!(
+            "Host up\n  HostName 127.0.0.1\n  Port {up}\n\
+             Host db\n  HostName 192.0.2.3\n  LocalForward 5432 localhost:5432\n"
+        ),
+    );
+    let mut window = fixture.window();
+    let mut web = WebRun::start(
+        std::path::Path::new(&plugin()),
+        &fixture.path("data"),
+        &fixture.settings(),
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let web_rows = |web: &mut WebRun, view: &str| -> BTreeMap<String, Row> {
+        let answer = web.call("rows/list", &json!({"view": view})).expect("rows");
+        by_id(&serde_json::from_value::<Vec<Row>>(answer["rows"].clone()).expect("rows"))
+    };
+    assert_eq!(
+        web_rows(&mut web, "hosts").keys().collect::<Vec<_>>(),
+        by_id(&rows_of(&mut window, "hosts", None, None))
+            .keys()
+            .collect::<Vec<_>>()
+    );
+
+    web.call(
+        "action/run",
+        &json!({"action": "probe", "view": "hosts", "item": host_id("up")}),
+    )
+    .expect("probing on the web page");
+    let rows = until(&mut window, "hosts", "the web page's probe", |rows| {
+        !cell(&rows[&host_id("up")], "probed").is_empty()
+    });
+    assert_eq!(cell(&rows[&host_id("up")], "reach"), "OpenSSH_9.6p1");
+
+    let port = started_db(&fixture, &mut window, 0);
+    let deadline = Instant::now() + WAIT;
+    while cell(&web_rows(&mut web, "tunnels")["db"], "state") != "running" {
+        assert!(
+            Instant::now() < deadline,
+            "the window's tunnel on the web page"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for action in ["start", "stop"] {
+        let done = web
+            .call(
+                "action/run",
+                &json!({"action": action, "view": "tunnels", "item": "db"}),
+            )
+            .expect("answered with a note");
+        assert_eq!(
+            done["note"],
+            "A tunnel runs in UnifyTerm's window on the computer: start or stop it there"
+        );
+    }
+    assert!(
+        TcpStream::connect(("127.0.0.1", port)).is_ok(),
+        "still running"
+    );
+    assert_eq!(
+        fixture
+            .log()
+            .iter()
+            .filter(|line| line.contains("-N"))
+            .count(),
+        1,
+        "the web page started no ssh"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    run(&mut window, "tunnels", "stop", Some("db"), None, None).expect("stopped");
+    until_closed(port);
+    window.shutdown();
+}

@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-rabbitmq"
 description = "RabbitMQ in UnifyTerm: queues with their backlog, their consumers, and the next messages, read through the management API, for you and for agents."
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

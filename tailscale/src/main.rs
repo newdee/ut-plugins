@@ -247,6 +247,10 @@ impl Plugin {
             (changed, notes, line)
         };
         self.read.notify_all();
+        // The window's run tells the window; one that reads when asked tells nothing.
+        if !self.watching.load(Ordering::Relaxed) {
+            return;
+        }
         if changed {
             self.peer.changed(MACHINES, None);
         }
@@ -456,6 +460,11 @@ impl rpc::Plugin for Plugin {
             "action/run" => Ok(self.act(params)?),
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: the status read when asked, nothing told, no notes.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

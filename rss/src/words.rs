@@ -56,6 +56,7 @@ pub struct Words {
     pub filter_later_gone: &'static str,
     /// `{name}`.
     pub not_added: &'static str,
+    pub added_elsewhere: &'static str,
     // The sources view (UnifyTerm 0.21).
     pub sources_view: &'static str,
     pub state_fine: &'static str,
@@ -124,6 +125,7 @@ const ZH: Words = Words {
     removed: "已删除「{name}」",
     filter_later_gone: "；它的过滤器在插件重启后消失",
     not_added: "「{name}」不是在这里加的订阅源（设置里的请改设置）",
+    added_elsewhere: "这个订阅源刚在另一边（窗口或网页）加上了",
     sources_view: "订阅源",
     state_fine: "正常",
     state_waiting: "还没读",
@@ -185,6 +187,7 @@ const EN: Words = Words {
     removed: "Removed {name}",
     filter_later_gone: "; its filter goes once the plugin starts again",
     not_added: "{name} was not added here (one in the settings is removed there)",
+    added_elsewhere: "This feed was just added on the other side (the window or the web page)",
     sources_view: "Sources",
     state_fine: "Fine",
     state_waiting: "Not read yet",

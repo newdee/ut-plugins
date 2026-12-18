@@ -1473,3 +1473,146 @@ fn a_list_waiting_for_the_link_gets_less_time_not_more() {
     assert!(took < Duration::from_millis(9500), "{took:?}: {why}");
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it reads the schemas when asked
+/// and runs statements, kept in the one history; connections and the writes switch are one for
+/// both runs (the newest files); refresh reads now; nothing is told.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_connections() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let mut window = fixture.window();
+    until(&mut window, "tables", "the window's tables", |rows| {
+        by_id(rows).contains_key(&table("customers"))
+    });
+    let mut web = WebRun::start(
+        std::path::Path::new(&plugin()),
+        &fixture.path("data"),
+        &fixture.settings(),
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let tables = |web: &mut WebRun| -> Vec<String> {
+        web.call("rows/list", &json!({"view": "tables"}))
+            .expect("rows")["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .map(|row| row["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    assert!(
+        tables(&mut web).contains(&table("customers")),
+        "read when asked"
+    );
+
+    let names = |listed: Value| -> Vec<String> {
+        listed["sources"]
+            .as_array()
+            .expect("sources")
+            .iter()
+            .map(|one| one["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    web.call(
+        "sources/add",
+        &json!({"view": "connections",
+                "fields": {"name": "copy", "engine": "sqlite", "address": fixture.shop()}}),
+    )
+    .expect("added on the web page");
+    let listed = window
+        .call::<ListSources>(&SourcesListParams {
+            view: "connections".into(),
+        })
+        .expect("listed");
+    assert_eq!(
+        names(serde_json::to_value(&listed).expect("JSON")),
+        ["shop", "copy"]
+    );
+    let taken = window
+        .call_waiting::<AddSource>(
+            &SourceAddParams {
+                view: "connections".into(),
+                fields: [
+                    ("name", "copy"),
+                    ("engine", "sqlite"),
+                    ("address", &*fixture.shop()),
+                ]
+                .iter()
+                .map(|(id, value)| ((*id).to_owned(), SourceValue::Text((*value).to_owned())))
+                .collect(),
+                proposal: None,
+            },
+            Duration::from_mins(1),
+        )
+        .expect_err("a name taken on the web page");
+    assert!(reason(&taken).contains("taken"), "{}", reason(&taken));
+
+    let switch = |web: &mut WebRun| {
+        web.call(
+            "action/run",
+            &json!({"action": "writes", "view": "connections", "item": "shop"}),
+        )
+        .expect("switched")
+    };
+    let kept = || -> Value {
+        serde_json::from_str(
+            &std::fs::read_to_string(fixture.path("data").join("writes.json")).expect("kept"),
+        )
+        .expect("JSON")
+    };
+    switch(&mut web);
+    assert!(kept().get("shop").is_some(), "on: {}", kept());
+    run(&mut window, "connections", "writes", Some("shop"), None).expect("off in the window");
+    assert!(kept().get("shop").is_none(), "off: {}", kept());
+    switch(&mut web);
+    assert!(
+        kept().get("shop").is_some(),
+        "on again, from the newest: {}",
+        kept()
+    );
+
+    web.call(
+        "action/run",
+        &json!({"action": "query", "view": "result",
+                "form": {"connection": "shop", "sql": "SELECT count(*) FROM customers",
+                         "run": "read only"}}),
+    )
+    .expect("run on the web page");
+    let deadline = Instant::now() + WAIT;
+    while !fixture
+        .history()
+        .iter()
+        .any(|ran| ran["sql"] == "SELECT count(*) FROM customers")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "in the history: {:?}",
+            fixture.history()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let made = rusqlite::Connection::open(fixture.path("shop.db")).expect("open");
+    made.execute_batch("CREATE TABLE refunds (id INTEGER PRIMARY KEY)")
+        .expect("made");
+    drop(made);
+    assert!(
+        !tables(&mut web).contains(&table("refunds")),
+        "read within its time"
+    );
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "tables"}),
+    )
+    .expect("refreshed");
+    assert!(
+        tables(&mut web).contains(&table("refunds")),
+        "refresh reads now"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

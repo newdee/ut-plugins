@@ -1970,3 +1970,114 @@ fn unifyterm_0_21_lists_adds_renames_and_removes_feeds_in_their_own_view() {
     assert_eq!(again, [blog.id.clone(), failed.id.clone()]);
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it reads the feeds itself when
+/// nothing kept is fresh, and again when asked to; an article read on either side is read on the
+/// other; a feed added on the web page is listed and read in the window, and refused there again;
+/// nothing is told.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_feeds_and_marks() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let settings = json!({"feeds": [{"url": fixture.server.url("/blog"), "name": "Blog"}], "poll_seconds": 3600});
+    let data = fixture.folder.path().join("data");
+    let mut web = WebRun::start(
+        std::path::Path::new(env!("CARGO_BIN_EXE_unifyterm-rss")),
+        &data,
+        &settings,
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let web_items = |web: &mut WebRun| -> Vec<Item> {
+        let answer = web
+            .call("items/list", &json!({"view": "articles", "filter": "All"}))
+            .expect("items");
+        serde_json::from_value(answer["items"].clone()).expect("items")
+    };
+    let by_title = |items: &[Item], title: &str| -> Item {
+        items
+            .iter()
+            .find(|item| item.title == title)
+            .unwrap_or_else(|| panic!("no {title:?} in {:?}", titles(items)))
+            .clone()
+    };
+    // Nothing kept yet: read on the web page, and kept for every run.
+    let items = web_items(&mut web);
+    assert_eq!(titles(&items), ["Weekly notes", "Older post"]);
+    assert!(
+        std::fs::read_to_string(data.join("feeds.json"))
+            .expect("kept")
+            .contains("Weekly notes")
+    );
+
+    let mut window = fixture.start_at(&settings, StartedFor::Window, None, "0.22.0");
+    notices_until(&mut window, synced);
+    let weekly = by_title(&items, "Weekly notes").id;
+    web.call("thread/get", &json!({"view": "articles", "id": weekly}))
+        .expect("read on the web page");
+    let in_window = list(&mut window, Some("All"));
+    assert!(
+        !by_title(&in_window, "Weekly notes").unread,
+        "read on the web page"
+    );
+    let older = by_title(&in_window, "Older post").id;
+    act(&mut window, "toggle_read", Some(&older)).expect("read in the window");
+    assert!(
+        !by_title(&web_items(&mut web), "Older post").unread,
+        "read in the window"
+    );
+
+    let added = web
+        .call(
+            "action/run",
+            &json!({"action": "add", "view": "articles",
+                    "form": {"url": fixture.server.url("/news"), "name": ""}}),
+        )
+        .expect("added on the web page");
+    assert!(
+        added["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("News")),
+        "{added}"
+    );
+    assert!(
+        titles(&list(&mut window, Some("All"))).contains(&"Release out"),
+        "the web page's feed in the window"
+    );
+    let again = act_form(
+        &mut window,
+        "add",
+        &[("url", &fixture.server.url("/news")), ("name", "")],
+    )
+    .expect_err("added on the web page already");
+    assert!(
+        format!("{again:#}").contains("Already a feed: News"),
+        "{again:#}"
+    );
+
+    fixture.server.set(
+        "/blog",
+        200,
+        &rss(
+            "Blog",
+            &[item(
+                "b3",
+                "Fresh post",
+                "Wed, 02 Dec 2026 08:00:00 GMT",
+                "new",
+            )],
+        ),
+        Some("\"v2\""),
+    );
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "articles"}),
+    )
+    .expect("read now");
+    assert!(titles(&web_items(&mut web)).contains(&"Fresh post"));
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

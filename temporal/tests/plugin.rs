@@ -1771,3 +1771,92 @@ fn a_hand_edited_list_of_added_connections_keeps_only_what_can_be_used() {
     );
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it reads the workflows when
+/// asked, a connection the window adds at once; the writes switch is one for both runs (the
+/// newest file); refresh reads now; nothing is told.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_switches() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new(&world());
+    let mut staging = world();
+    staging["workflows"] = json!([workflow(
+        "ship-5",
+        "r-5",
+        "ShipWorkflow",
+        "RUNNING",
+        "ship",
+        3,
+        None
+    )]);
+    fixture.set_world("world-staging.json", &staging);
+    let settings = json!({"connections": [{"name": "local"}], "refresh_seconds": 3600});
+    let mut window = fixture.start(&settings, StartedFor::Window, NEW);
+    rows(&mut window, "workflows", None);
+    let mut web = WebRun::start(
+        Path::new(&plugin()),
+        &fixture.folder.path().join("data"),
+        &fixture.settings(&settings),
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let workflows = |web: &mut WebRun| -> Vec<String> {
+        web.call("rows/list", &json!({"view": "workflows"}))
+            .expect("rows")["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .map(|row| row["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    let (in_window, _) = rows(&mut window, "workflows", None);
+    assert_eq!(workflows(&mut web), ids(&in_window), "read when asked");
+
+    source(
+        &mut window,
+        "add",
+        json!({"fields": {"name": "staging", "namespace": "staging"}}),
+    )
+    .expect("added");
+    assert!(
+        workflows(&mut web).contains(&"staging/r-5/ship-5".to_owned()),
+        "the window's connection read at once"
+    );
+
+    let switch = |web: &mut WebRun| {
+        web.call(
+            "action/run",
+            &json!({"action": "writes", "view": "connections", "item": "local"}),
+        )
+        .expect("switched")
+    };
+    let kept = || -> Value {
+        serde_json::from_str(
+            &std::fs::read_to_string(fixture.folder.path().join("data").join("writes.json"))
+                .expect("kept"),
+        )
+        .expect("JSON")
+    };
+    switch(&mut web);
+    assert!(kept().get("local").is_some(), "on: {}", kept());
+    act(&mut window, "connections", "writes", Some("local"), None).expect("off in the window");
+    assert!(kept().get("local").is_none(), "off: {}", kept());
+    switch(&mut web);
+    assert!(
+        kept().get("local").is_some(),
+        "on again, from the newest: {}",
+        kept()
+    );
+
+    let calls = fixture.calls().len();
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "workflows"}),
+    )
+    .expect("refreshed");
+    assert!(fixture.calls().len() > calls, "refresh reads now");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

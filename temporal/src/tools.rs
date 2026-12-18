@@ -98,9 +98,6 @@ pub fn offered() -> Value {
 }
 
 pub fn call(plugin: &Plugin, params: &Value) -> Value {
-    if plugin.for_tools() {
-        plugin.load_kept();
-    }
     let name = params
         .get("name")
         .and_then(Value::as_str)

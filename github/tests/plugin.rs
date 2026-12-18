@@ -2304,3 +2304,88 @@ fn the_runs_table_gives_the_same_bytes_for_the_same_world() {
     assert_eq!(dumps[0], dumps[1]);
     assert_eq!(dumps[1], dumps[2]);
 }
+
+/// Started for the web page beside the window: it says so; it reads the lists when asked
+/// (nothing syncs); a notification read on either side is read on both (one file, the marks
+/// merged); refresh reads at once; no badge, news or status is told.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_read_marks() {
+    use ut_testkit::web::{WebRun, methods};
+    let _turn = beside_others();
+    let fixture = Fixture::new(&world());
+    let settings = json!({"gh": [fake_gh().to_string_lossy(), "--fake-dir", fixture.gh().to_string_lossy()],
+                          "poll_seconds": 3600, "mark_read": false});
+    let mut window = fixture.start_with(
+        &json!({"poll_seconds": 3600, "mark_read": false}),
+        StartedFor::Window,
+        None,
+    );
+    notices_until(&mut window, synced);
+    let mut web = WebRun::start(
+        Path::new(&plugin()),
+        &fixture.folder.path().join("data"),
+        &settings,
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let unread = |web: &mut WebRun| -> Vec<String> {
+        let listed = web
+            .call("items/list", &json!({"view": "inbox", "filter": "Unread"}))
+            .expect("listed");
+        listed["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|item| item["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    // A notification the window has not read (it reads every hour): read when asked.
+    let add = |id: &str, title: &str| {
+        let mut world = fixture.world();
+        world["notifications"]
+            .as_array_mut()
+            .expect("notifications")
+            .push(note(
+                id,
+                true,
+                "mention",
+                "Issue",
+                "https://api.github.com/repos/acme/app/issues/98",
+                title,
+                "2026-12-02T10:00:00Z",
+            ));
+        fixture.set_world(&world);
+    };
+    add("105", "Slow start");
+    assert_eq!(unread(&mut web), ["105", "101", "103"], "newest first");
+
+    web.call("thread/get", &json!({"view": "inbox", "id": "101"}))
+        .expect("opened");
+    assert_eq!(
+        ids(&list(&mut window, "inbox", Some("Unread"), None)),
+        ["105", "103"],
+        "read on the web page: read in the window"
+    );
+    open(&mut window, "inbox", "103").expect("opened");
+    assert_eq!(
+        unread(&mut web),
+        ["105"],
+        "read in the window: read on the web page"
+    );
+
+    add("106", "Slow end");
+    web.call("action/run", &json!({"action": "refresh", "view": "inbox"}))
+        .expect("refreshed");
+    assert_eq!(
+        unread(&mut web),
+        ["105", "106"],
+        "read at once (the same time: as given)"
+    );
+
+    let told = methods(&web.notices(Duration::from_secs(1)));
+    assert!(
+        told.iter()
+            .all(|method| !["badge", "notify", "status"].contains(&method.as_str())),
+        "{told:?}"
+    );
+    window.shutdown();
+}

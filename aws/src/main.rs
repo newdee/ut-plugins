@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::{Following, Printed, Program, Stopper};
+use ut_plugin_kit::kept::Kept;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::text::{fill, one_line, shortened};
 
@@ -323,8 +324,8 @@ pub struct Plugin {
     refresh: Duration,
     /// The CLI's profiles, as last listed (and why they could not be).
     profiles: Mutex<std::result::Result<Vec<Profile>, String>>,
-    /// The profiles the resource views show (kept in the folder).
-    shown: Mutex<Vec<String>>,
+    /// The profiles the resource views show (kept in the folder, shared with the other runs).
+    shown: Kept<Vec<String>>,
     signed: Mutex<BTreeMap<String, Signed>>,
     known: Mutex<BTreeMap<(String, String), Snapshot>>,
     /// A machine's CPU points, by its row's id, and when they were read.
@@ -353,10 +354,7 @@ impl Plugin {
             })
             .map_err(|_| words.no_cli.to_owned());
         let folder = hello.data_dir.clone();
-        let shown = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(SHOWN_FILE)))
-            .unwrap_or_default();
+        let shown = Kept::new(folder.as_ref().map(|dir| dir.join(SHOWN_FILE)));
         Self {
             peer,
             words,
@@ -371,7 +369,7 @@ impl Plugin {
                 REFRESH_MOST,
             )),
             profiles: Mutex::new(Ok(Vec::new())),
-            shown: Mutex::new(shown),
+            shown,
             signed: Mutex::new(BTreeMap::new()),
             known: Mutex::new(BTreeMap::new()),
             cpu: Mutex::new(HashMap::new()),
@@ -385,8 +383,10 @@ impl Plugin {
         }
     }
 
-    pub fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    pub fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
     pub fn aws(&self) -> Result<&Aws> {
@@ -413,13 +413,14 @@ impl Plugin {
 
     /// The names of the profiles shown, of those listed: those kept, else (none kept, or none of
     /// them listed any more) `AWS_PROFILE`'s, else `default`, else the first. One is always
-    /// shown while any is listed (`w` keeps the last). A run for agents reads the file each time
-    /// (the window may have changed it).
+    /// shown while any is listed (`w` keeps the last). The file is read again when another run
+    /// (the window, the web page) changed it.
     pub fn shown(&self) -> Vec<String> {
-        let kept: Vec<String> = match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(SHOWN_FILE)),
-            _ => guard(&self.shown).clone(),
-        };
+        self.shown_of(&self.shown.get())
+    }
+
+    /// The names shown when `kept` are those kept.
+    fn shown_of(&self, kept: &[String]) -> Vec<String> {
         let listed = self.profiles();
         let mut shown: Vec<String> = listed
             .iter()
@@ -764,16 +765,19 @@ impl Plugin {
         guard(&self.signed).retain(|name, _| names.contains(name));
     }
 
-    /// A run for agents: reads when nothing was read within `refresh_seconds`.
+    /// A run that reads when asked (agents, the web page): reads when nothing was read within
+    /// `refresh_seconds`, or a profile shown (by another run, meanwhile) was never read.
     pub fn read_if_old(&self) {
         let fresh = i64::try_from(self.refresh.as_millis()).unwrap_or(i64::MAX);
         let now = now_millis();
+        let shown = self.shown();
         let old = {
             let signed = guard(&self.signed);
             signed.is_empty()
                 || signed
                     .values()
                     .any(|one| one.at.is_none_or(|at| now - at >= fresh))
+                || shown.iter().any(|name| !signed.contains_key(name))
         };
         if old {
             self.read_all();
@@ -970,7 +974,7 @@ impl Plugin {
     // ---- Rows ----
 
     fn rows(&self, params: &Value) -> Result<Value> {
-        if self.for_tools() {
+        if !self.watches() {
             self.read_if_old();
         }
         if let Err(why) = &self.aws {
@@ -1975,7 +1979,7 @@ impl Plugin {
         match rpc::text(params, "action")? {
             "refresh" => {
                 self.read_again();
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": words.reading_again}))
             }
             verb @ ("start" | "stop" | "reboot") => self.change_machines(verb, params),
@@ -2172,26 +2176,40 @@ impl Plugin {
         if !self.profiles().iter().any(|one| one.name == name) {
             bail!("{}", words.gone);
         }
-        let mut shown = self.shown();
-        let note = if let Some(at) = shown.iter().position(|one| one == name) {
-            if shown.len() == 1 {
-                bail!("{}", fill(words.last_shown, &[("profile", name)]));
-            }
-            shown.remove(at);
-            fill(words.hidden_note, &[("profile", name)])
-        } else {
-            shown.push(name.to_owned());
-            fill(words.shown_note, &[("profile", name)])
-        };
-        let dir = self.folder.as_ref().with_context(|| words.no_folder)?;
-        ut_plugin_kit::state::save(&dir.join(SHOWN_FILE), &shown)?;
-        *guard(&self.shown) = shown;
+        self.folder.as_ref().with_context(|| words.no_folder)?;
+        // On the newest file: what another run (the window, the web page) showed meanwhile stays.
+        let note = self.shown.change(|kept| -> Result<String> {
+            let mut shown = self.shown_of(kept);
+            let note = if let Some(at) = shown.iter().position(|one| one == name) {
+                if shown.len() == 1 {
+                    bail!("{}", fill(words.last_shown, &[("profile", name)]));
+                }
+                shown.remove(at);
+                fill(words.hidden_note, &[("profile", name)])
+            } else {
+                shown.push(name.to_owned());
+                fill(words.shown_note, &[("profile", name)])
+            };
+            *kept = shown;
+            Ok(note)
+        })??;
         self.read_again();
-        for view in [PROFILES, MACHINES, ALARMS, FUNCTIONS] {
-            self.peer.changed(view, None);
+        if self.watches() {
+            for view in [PROFILES, MACHINES, ALARMS, FUNCTIONS] {
+                self.peer.changed(view, None);
+            }
         }
-        self.wake();
+        self.read_soon();
         Ok(json!({"note": note}))
+    }
+
+    /// Reads again soon: the window's rounds woken, else (no rounds) now.
+    fn read_soon(&self) {
+        if self.watches() {
+            self.wake();
+        } else {
+            self.read_all();
+        }
     }
 
     /// Before reading again: a read under way is let go.
@@ -2218,13 +2236,22 @@ impl Plugin {
             bail!("{}", words.on_a_function);
         };
         let group = format!("/aws/lambda/{function}");
+        // Opened again (`since`: its last line's time): from just after it, else the last 10
+        // minutes.
+        let since = params.get("since").and_then(Value::as_i64);
+        let from = since
+            .and_then(|since| chrono::DateTime::from_timestamp_millis(since + 1))
+            .map_or_else(
+                || "10m".to_owned(),
+                |at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            );
         let following = self.aws()?.follow(
             Place {
                 profile,
                 region: Some(region),
             },
             &[
-                "logs", "tail", &group, "--follow", "--since", "10m", "--format", "detailed",
+                "logs", "tail", &group, "--follow", "--since", &from, "--format", "detailed",
             ],
         )?;
         let stream = format!("log-{}", self.streams_made.fetch_add(1, Ordering::Relaxed));
@@ -2236,12 +2263,13 @@ impl Plugin {
         );
         let plugin = Arc::clone(self);
         let told = stream.clone();
-        std::thread::spawn(move || plugin.tell_lines(&told, &following));
+        std::thread::spawn(move || plugin.tell_lines(&told, &following, since));
         Ok(json!({"stream": stream, "title": function, "sources": []}))
     }
 
-    /// Tells a followed log's lines as they come, gathered a moment at a time, then its end.
-    fn tell_lines(&self, stream: &str, following: &Following) {
+    /// Tells a followed log's lines as they come, gathered a moment at a time, then its end; none
+    /// at or before `since` (already shown, should the CLI's time be coarser).
+    fn tell_lines(&self, stream: &str, following: &Following, since: Option<i64>) {
         let mut gathered: Vec<Value> = Vec::new();
         let mut last = now_millis();
         let mut said_last = String::new();
@@ -2250,7 +2278,10 @@ impl Plugin {
             let quiet = matches!(got, Err(RecvTimeoutError::Timeout));
             let ended = match got {
                 Ok(Printed::Out(line)) => {
-                    gathered.push(log_line(&line, &mut last));
+                    let told = log_line(&line, &mut last);
+                    if since.is_none_or(|since| told["time"].as_i64() > Some(since)) {
+                        gathered.push(told);
+                    }
                     None
                 }
                 Ok(Printed::Err(line)) => {
@@ -2463,7 +2494,7 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents changes nothing: held here, whatever is asked.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("log/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("log/")) {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -2477,6 +2508,12 @@ impl rpc::Plugin for Shared {
             "tool/call" => Ok(tools::call(plugin, params)),
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: read when asked, nothing told, the shown profiles changed on the newest
+    /// file, actions and logs as in the window.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

@@ -18,7 +18,6 @@ mod words;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -27,6 +26,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
+use ut_plugin_kit::kept::Kept as KeptFile;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{one_line, shortened};
@@ -52,7 +52,7 @@ pub const LISTED_MOST: usize = 1000;
 /// One read of a list in the background, and one read the person waits for (UnifyTerm waits
 /// about 10 s for an answer).
 const READ_WITHIN: Duration = Duration::from_secs(20);
-const ASKED_READ_WITHIN: Duration = Duration::from_secs(8);
+const ASKED_READ_WITHIN: Duration = ut_plugin_kit::rpc::ASKED_WITHIN;
 /// A write the person asked for.
 const WRITE_WITHIN: Duration = Duration::from_secs(20);
 /// Task queues described for each connection, and how long a read of them stands.
@@ -202,12 +202,13 @@ pub struct Plugin {
     pub words: &'static Words,
     hello: Hello,
     cli: std::result::Result<Cli, String>,
-    folder: Option<PathBuf>,
     /// Connections from the settings.
     named: Vec<Connection>,
     problems: Vec<String>,
-    added: Mutex<Vec<Connection>>,
-    writes: Mutex<Writes>,
+    /// The connections added here, and the connections writes are on for: kept in the folder
+    /// and shared with the other runs.
+    added: KeptFile<Vec<Connection>>,
+    writes: KeptFile<Writes>,
     refresh: Duration,
     kept: Mutex<Kept>,
     read: Condvar,
@@ -226,16 +227,20 @@ impl Plugin {
             .map_err(|error| format!("{error:#}"));
         let (named, problems) = named_connections(hello.settings.get("connections"), words);
         let folder = hello.data_dir.clone();
-        let plugin = Self {
+        let file = |name: &str| folder.as_ref().map(|dir| dir.join(name));
+        let (added, writes) = (
+            KeptFile::new(file(kept::ADDED_FILE)),
+            KeptFile::new(file(kept::WRITES_FILE)),
+        );
+        Self {
             peer,
             words,
             hello: hello.clone(),
             cli,
-            folder,
             named,
             problems,
-            added: Mutex::new(Vec::new()),
-            writes: Mutex::new(Writes::new()),
+            added,
+            writes,
             refresh: Duration::from_secs(hello.number("refresh_seconds", REFRESH_DEFAULT, 5, 3600)),
             kept: Mutex::new(Kept::default()),
             read: Condvar::new(),
@@ -243,23 +248,20 @@ impl Plugin {
             wake: Mutex::new(None),
             ended_again: AtomicBool::new(false),
             queues_reading: AtomicBool::new(false),
-        };
-        plugin.load_kept();
-        plugin
+        }
     }
 
-    /// Reads `added.json` and `writes.json` (a run for agents reads them before each call: the
-    /// window may have changed them).
-    pub fn load_kept(&self) {
-        let Some(folder) = &self.folder else { return };
-        let mut added: Vec<Connection> = ut_plugin_kit::state::load(&folder.join(kept::ADDED_FILE));
-        added.retain(|one| kept::refusal(one).is_none());
-        *guard(&self.added) = added;
-        *guard(&self.writes) = ut_plugin_kit::state::load(&folder.join(kept::WRITES_FILE));
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
-    pub fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// Tells the window `view` changed (a run that reads when asked tells nothing).
+    fn tell_changed(&self, view: &str) {
+        if self.watches() {
+            self.peer.changed(view, None);
+        }
     }
 
     fn at_least(&self, (major, minor): (u64, u64)) -> bool {
@@ -273,9 +275,10 @@ impl Plugin {
     /// Every connection: the settings', then those added here; none: the CLI's defaults.
     pub fn connections(&self) -> Vec<Connection> {
         let mut all = self.named.clone();
-        for one in guard(&self.added).iter() {
-            if !all.iter().any(|named| named.name == one.name) {
-                all.push(one.clone());
+        // The newest file's (another run's too); one changed by hand that cannot be used is not.
+        for one in self.added.get() {
+            if kept::refusal(&one).is_none() && !all.iter().any(|named| named.name == one.name) {
+                all.push(one);
             }
         }
         if all.is_empty() {
@@ -291,30 +294,23 @@ impl Plugin {
             .with_context(|| format!("{}: {name}", self.words.no_connection))
     }
 
-    /// Whether writes are on for `connection`. A run for agents reads `writes.json` each time:
-    /// the window may have turned them off a moment ago (while the person was being asked).
+    /// Whether writes are on for `connection`, as the newest file says: another run may have
+    /// turned them off a moment ago (while the person was being asked).
     pub fn writes_on(&self, connection: &Connection) -> bool {
-        match (&self.folder, self.for_tools()) {
-            (Some(folder), true) => {
-                let writes: Writes = ut_plugin_kit::state::load(&folder.join(kept::WRITES_FILE));
-                kept::writes_on(&writes, connection)
-            }
-            _ => kept::writes_on(&guard(&self.writes), connection),
-        }
+        self.writes
+            .read(|writes| kept::writes_on(writes, connection))
     }
 
     pub fn ask(&self, method: &str, params: &Value, within: Duration) -> Result<Value> {
         self.peer.ask(method, params, within)
     }
 
-    fn save<T: serde::Serialize>(&self, file: &str, value: &T) -> Result<()> {
-        if self.for_tools() {
+    /// A run for agents changes nothing.
+    fn may_change(&self) -> Result<()> {
+        if !self.hello.person_acts() {
             bail!("{}", self.words.agents_only_read);
         }
-        match &self.folder {
-            Some(folder) => ut_plugin_kit::state::save(&folder.join(file), value),
-            None => Ok(()),
-        }
+        Ok(())
     }
 
     // ---- The manifest ----
@@ -426,7 +422,7 @@ impl Plugin {
     }
 
     fn manifest_again(&self) {
-        if !self.for_tools() {
+        if self.watches() {
             self.peer.manifest_changed(&self.manifest_of());
         }
     }
@@ -596,6 +592,9 @@ impl Plugin {
             })
         };
         self.read.notify_all();
+        if !self.watches() {
+            return;
+        }
         if changed {
             self.peer.changed(WORKFLOWS, None);
             if self.at_least(SOURCES_FROM) {
@@ -610,6 +609,9 @@ impl Plugin {
     /// The reads as known now, of the connections there are now (one removed is left out before
     /// the next read): the first waited for up to `within`.
     fn reads(&self, within: Duration) -> Result<BTreeMap<String, Read>> {
+        if !self.watches() {
+            self.read_if_old();
+        }
         let mut reads = {
             let kept = guard(&self.kept);
             let (kept, _) = self
@@ -629,6 +631,35 @@ impl Plugin {
     fn wake(&self) {
         if let Some(wake) = guard(&self.wake).as_ref() {
             let _ = wake.send(());
+        }
+    }
+
+    /// Reads again soon: the window's rounds woken, else (no rounds) now.
+    fn read_soon(&self) {
+        if self.watches() {
+            self.wake();
+        } else {
+            self.read_all();
+        }
+    }
+
+    /// Where nothing reads in rounds: reads now when a connection was never read, or its read
+    /// is older than `refresh_seconds`.
+    fn read_if_old(&self) {
+        let every = i64::try_from(self.refresh.as_millis()).unwrap_or(i64::MAX);
+        let now = now_millis();
+        let connections = self.connections();
+        let old = {
+            let kept = guard(&self.kept);
+            !kept.first
+                || connections.iter().any(|one| {
+                    kept.reads
+                        .get(&one.name)
+                        .is_none_or(|read| now - read.at >= every)
+                })
+        };
+        if old {
+            self.read_all();
         }
     }
 
@@ -1011,7 +1042,7 @@ impl Plugin {
                 kept.queues_at = Some(Instant::now());
             }
             plugin.queues_reading.store(false, Ordering::Relaxed);
-            plugin.peer.changed(QUEUES, None);
+            plugin.tell_changed(QUEUES);
         });
     }
 
@@ -1095,10 +1126,10 @@ impl Plugin {
             "refresh" => {
                 self.ended_again.store(true, Ordering::Relaxed);
                 guard(&self.kept).queues_at = None;
-                self.wake();
-                self.peer.changed(QUEUES, None);
+                self.read_soon();
+                self.tell_changed(QUEUES);
                 if self.at_least(TIMELINES_FROM) {
-                    self.peer.changed(TIMELINE, None);
+                    self.tell_changed(TIMELINE);
                 }
                 Ok(json!({"note": words.refreshing}))
             }
@@ -1212,22 +1243,18 @@ impl Plugin {
     fn switch_writes(&self, name: &str) -> Result<Value> {
         let words = self.words;
         let connection = self.connection(name)?;
-        let on = {
-            let mut writes = guard(&self.writes);
-            if kept::writes_on(&writes, &connection) {
+        self.may_change()?;
+        // On the newest file: switched from what it says now.
+        let on = self.writes.change(|writes| {
+            if kept::writes_on(writes, &connection) {
                 writes.remove(&connection.name);
                 false
             } else {
                 writes.insert(connection.name.clone(), connection.identity());
                 true
             }
-        };
-        let saved = self.save(kept::WRITES_FILE, &*guard(&self.writes));
-        if let Err(error) = saved {
-            self.load_kept();
-            return Err(error);
-        }
-        self.peer.changed(CONNECTIONS, None);
+        })?;
+        self.tell_changed(CONNECTIONS);
         let note = if on {
             words.writes_now_on
         } else {
@@ -1305,17 +1332,22 @@ impl Plugin {
                     ..Connection::default()
                 };
                 self.check(&one)?;
-                if self
-                    .named
-                    .iter()
-                    .chain(guard(&self.added).iter())
-                    .any(|other| other.name == one.name)
-                {
-                    bail!("{}: {}", words.name_taken, one.name);
-                }
+                self.may_change()?;
                 let id = one.name.clone();
-                guard(&self.added).push(one);
-                self.saved_added()?;
+                // On the newest file: a name another run took meanwhile is refused.
+                self.added.change(|added| {
+                    if self
+                        .named
+                        .iter()
+                        .chain(added.iter())
+                        .any(|other| other.name == one.name)
+                    {
+                        bail!("{}: {}", words.name_taken, one.name);
+                    }
+                    added.push(one);
+                    Ok(())
+                })??;
+                self.saved_added();
                 Ok(json!({"id": id, "note": words.added}))
             }
             "sources/update" => {
@@ -1337,10 +1369,13 @@ impl Plugin {
                     }
                 }
                 self.check(&changed)?;
-                if let Some(one) = guard(&self.added).iter_mut().find(|one| one.name == id) {
-                    *one = changed;
-                }
-                self.saved_added()?;
+                self.may_change()?;
+                self.added.change(|added| {
+                    if let Some(one) = added.iter_mut().find(|one| one.name == id) {
+                        *one = changed;
+                    }
+                })?;
+                self.saved_added();
                 Ok(json!({"note": words.changed}))
             }
             "sources/remove" => {
@@ -1350,11 +1385,12 @@ impl Plugin {
                 {
                     bail!("{}", words.in_settings);
                 }
-                guard(&self.added).retain(|one| one.name != id);
-                self.saved_added()?;
+                self.may_change()?;
+                self.added
+                    .change(|added| added.retain(|one| one.name != id))?;
                 // Writes on for a name removed are not on for a new connection of that name.
-                guard(&self.writes).remove(&id);
-                self.save(kept::WRITES_FILE, &*guard(&self.writes))?;
+                self.writes.change(|writes| writes.remove(&id))?;
+                self.saved_added();
                 Ok(json!({"note": words.removed}))
             }
             other => bail!("no method {other:?}"),
@@ -1368,22 +1404,16 @@ impl Plugin {
         Ok(())
     }
 
-    /// Keeps the added connections (on failure, reads back what was kept), and reads again.
-    fn saved_added(&self) -> Result<()> {
-        let added = guard(&self.added).clone();
-        if let Err(error) = self.save(kept::ADDED_FILE, &added) {
-            self.load_kept();
-            return Err(error);
-        }
+    /// After the added connections changed: the manifest again (the window's), and a read.
+    fn saved_added(&self) {
         {
             let mut kept = guard(&self.kept);
             kept.queues_at = None;
         }
         self.ended_again.store(true, Ordering::Relaxed);
         self.manifest_again();
-        self.peer.changed(CONNECTIONS, None);
-        self.wake();
-        Ok(())
+        self.tell_changed(CONNECTIONS);
+        self.read_soon();
     }
 }
 
@@ -1742,7 +1772,8 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents acts on nothing and changes no list: held here, whatever is asked.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -1759,6 +1790,12 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: read when asked, nothing told, the connections and the writes switched
+    /// on the newest files.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

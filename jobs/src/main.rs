@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
+use ut_plugin_kit::kept::Kept;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{fill, one_line, shortened};
@@ -206,7 +207,8 @@ pub struct Plugin {
     /// Admins from the settings, and why the others were not taken.
     named: Vec<Admin>,
     problems: Vec<String>,
-    added: Mutex<Vec<Admin>>,
+    /// The admins added here, kept in the folder and shared with the other runs.
+    added: Kept<Vec<Admin>>,
     refresh: Duration,
     runs_hours: i64,
     known: Mutex<BTreeMap<String, Snapshot>>,
@@ -228,10 +230,7 @@ impl Plugin {
         let words = Words::of(hello.chinese());
         let (named, problems) = named_admins(hello.settings.get("admins"), words);
         let folder = hello.data_dir.clone();
-        let added = folder
-            .as_ref()
-            .map(|dir| load_added(&dir.join(kept::ADDED_FILE)))
-            .unwrap_or_default();
+        let added = Kept::new(folder.as_ref().map(|dir| dir.join(kept::ADDED_FILE)));
         let hours = hello.number("runs_hours", RUNS_HOURS_DEFAULT, 1, RUNS_HOURS_MOST);
         Self {
             peer,
@@ -240,7 +239,7 @@ impl Plugin {
             folder,
             named,
             problems,
-            added: Mutex::new(added),
+            added,
             refresh: Duration::from_secs(hello.number(
                 "refresh_seconds",
                 REFRESH_DEFAULT,
@@ -257,23 +256,25 @@ impl Plugin {
         }
     }
 
+    /// A run for agents: what only the person may see (a job's parameter) is hidden.
     pub fn for_tools(&self) -> bool {
         self.hello.started_for == StartedFor::Tools
+    }
+
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
     fn at_least(&self, (major, minor): (u64, u64)) -> bool {
         self.hello.host_at_least(major, minor)
     }
 
-    /// Every admin: the settings', then those added here (a run for agents reads `added.json`
-    /// each time: the window may have changed it).
+    /// Every admin: the settings', then those added here (by any run: the newest file).
     pub fn admins(&self) -> Vec<Admin> {
-        let added = match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => load_added(&dir.join(kept::ADDED_FILE)),
-            _ => guard(&self.added).clone(),
-        };
         let mut all = self.named.clone();
-        for one in added {
+        for one in usable(self.added.get()) {
             if !all.iter().any(|named| named.name == one.name) {
                 all.push(one);
             }
@@ -468,6 +469,15 @@ impl Plugin {
         }
     }
 
+    /// Reads again soon: the window's rounds woken, else (no rounds) now.
+    fn read_soon(&self) {
+        if self.watches() {
+            self.wake();
+        } else {
+            self.read_all(READ_WITHIN);
+        }
+    }
+
     fn watch(&self, woken: &Receiver<()>) {
         loop {
             self.read_all(READ_WITHIN);
@@ -585,7 +595,7 @@ impl Plugin {
     // ---- Rows ----
 
     fn rows(&self, params: &Value) -> Result<Value> {
-        if self.for_tools() {
+        if !self.watches() {
             self.read_if_old();
         }
         let view = rpc::text(params, "view")?;
@@ -1168,7 +1178,7 @@ impl Plugin {
         match action {
             "refresh" => {
                 self.read_again(None);
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": words.reading_again}))
             }
             "run" => {
@@ -1309,16 +1319,16 @@ impl Plugin {
 
     // ---- Admins (the sources view) ----
 
-    fn save_added(&self) -> Result<()> {
-        if self.for_tools() {
+    /// The admins added changed by `change` on the newest file (what another run changed
+    /// meanwhile stays).
+    fn change_added<R>(&self, change: impl FnOnce(&mut Vec<Admin>) -> Result<R>) -> Result<R> {
+        if !self.hello.person_acts() {
             bail!("{}", self.words.agents_only_read);
         }
-        match &self.folder {
-            Some(dir) => {
-                ut_plugin_kit::state::save(&dir.join(kept::ADDED_FILE), &*guard(&self.added))
-            }
-            None => bail!("{}", self.words.no_folder),
+        if self.folder.is_none() {
+            bail!("{}", self.words.no_folder);
         }
+        self.added.change(change)?
     }
 
     fn entries(&self) -> Vec<Entry> {
@@ -1394,11 +1404,14 @@ impl Plugin {
                     bail!("{}", words.taken);
                 }
                 let name = admin.name.clone();
-                guard(&self.added).push(admin);
-                if let Err(error) = self.save_added() {
-                    guard(&self.added).retain(|one| one.name != name);
-                    return Err(error);
-                }
+                // A name another run took meanwhile is refused.
+                self.change_added(|added| {
+                    if added.iter().any(|one| one.name == name) {
+                        bail!("{}", words.taken);
+                    }
+                    added.push(admin);
+                    Ok(())
+                })?;
                 self.changed_admins(&name);
                 Ok(json!({"id": name, "note": words.added}))
             }
@@ -1407,8 +1420,7 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let before = {
-                    let mut added = guard(&self.added);
+                self.change_added(|added| {
                     let one = added
                         .iter_mut()
                         .find(|one| one.name == id)
@@ -1434,14 +1446,9 @@ impl Plugin {
                     if let Some(field) = kept::refusal(&changed) {
                         bail!("{}", fill(words.field_refused, &[("field", field)]));
                     }
-                    std::mem::replace(one, changed)
-                };
-                if let Err(error) = self.save_added() {
-                    if let Some(one) = guard(&self.added).iter_mut().find(|one| one.name == id) {
-                        *one = before;
-                    }
-                    return Err(error);
-                }
+                    *one = changed;
+                    Ok(())
+                })?;
                 self.changed_admins(&id);
                 Ok(json!({"note": words.changed}))
             }
@@ -1450,12 +1457,10 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let before = guard(&self.added).clone();
-                guard(&self.added).retain(|one| one.name != id);
-                if let Err(error) = self.save_added() {
-                    *guard(&self.added) = before;
-                    return Err(error);
-                }
+                self.change_added(|added| {
+                    added.retain(|one| one.name != id);
+                    Ok(())
+                })?;
                 self.changed_admins(&id);
                 Ok(json!({"note": words.removed}))
             }
@@ -1483,9 +1488,11 @@ impl Plugin {
     fn changed_admins(&self, name: &str) {
         guard(&self.clients).remove(name);
         self.read_again(Some(name));
-        self.peer.manifest_changed(&self.manifest_of());
-        self.peer.changed(ADMINS, None);
-        self.wake();
+        if self.watches() {
+            self.peer.manifest_changed(&self.manifest_of());
+            self.peer.changed(ADMINS, None);
+        }
+        self.read_soon();
     }
 }
 
@@ -1546,8 +1553,8 @@ pub fn job_of(id: &str) -> Option<(String, i64)> {
     }
 }
 
-fn load_added(path: &std::path::Path) -> Vec<Admin> {
-    let mut added: Vec<Admin> = ut_plugin_kit::state::load(path);
+/// The admins added that can be used (a file changed by hand may hold others).
+fn usable(mut added: Vec<Admin>) -> Vec<Admin> {
     added.retain(|one| kept::refusal(one).is_none());
     added
 }
@@ -1608,7 +1615,8 @@ impl rpc::Plugin for Shared {
         let plugin = &self.0;
         // A run for agents acts on nothing and changes no list: held here, whatever is asked.
         // (`jobs_run` runs a job only after the person says yes in that run.)
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -1624,6 +1632,12 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: read when asked, nothing told, the admins changed on the newest file,
+    /// the parameters shown (the person reads them).
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

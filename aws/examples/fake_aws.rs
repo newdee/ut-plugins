@@ -12,8 +12,8 @@
 //!
 //! Each call is added to DIR/calls.jsonl (its arguments), and DIR/env.json holds the proxy, pager
 //! and prompt variables the last call had. DIR/slow holds milliseconds to wait
-//! before answering. `logs tail --follow` prints the function's events, then DIR/tail-more's lines
-//! as they are added, until stopped.
+//! before answering. `logs tail --follow` prints the function's events (from `--since` on, when it
+//! is a time), then DIR/tail-more's lines as they are added, until stopped.
 
 #![allow(clippy::too_many_lines)]
 
@@ -254,8 +254,14 @@ fn main() {
                     "An error occurred (ResourceNotFoundException) when calling the FilterLogEvents operation: The specified log group does not exist.",
                 );
             };
+            // `--since`: a time (from it on), or a length back (`10m`: all of them here).
+            let from = option("--since")
+                .and_then(|since| chrono::DateTime::parse_from_rfc3339(&since).ok())
+                .map_or(i64::MIN, |since| since.timestamp_millis());
             for event in events {
-                tail_line(event);
+                if event["timestamp"].as_i64().unwrap_or_default() >= from {
+                    tail_line(event);
+                }
             }
             let mut told = 0;
             loop {

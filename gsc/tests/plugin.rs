@@ -1308,3 +1308,87 @@ fn nothing_the_plugin_says_holds_the_private_key() {
     );
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it reads Google when asked, with
+/// the key the person keeps; a key added on either side is the other's at once (the newest file),
+/// a name taken is refused; refresh reads now; nothing is told.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_shares_the_keys() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let mut window = fixture.with_key();
+    let command = [
+        plugin(),
+        "--pretend-google".to_owned(),
+        fixture.google.clone(),
+    ];
+    let mut web = WebRun::start_command(&command, "web", &fixture.data(), &json!({"period": 28}));
+    assert_eq!(web.manifest["startedFor"], "web");
+    web.secrets
+        .insert("shop-key".to_owned(), keys().0.0.clone());
+    let sites = |web: &mut WebRun| -> Vec<String> {
+        web.call("rows/list", &json!({"view": "sites"}))
+            .expect("rows")["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .map(|row| row["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    let in_window: Vec<String> = wait_rows(&mut window, "sites", 3)
+        .iter()
+        .map(|row| row["id"].as_str().expect("an id").to_owned())
+        .collect();
+    assert_eq!(sites(&mut web), in_window, "read when asked");
+
+    let key_names = |listed: Value| -> Vec<String> {
+        listed["sources"]
+            .as_array()
+            .expect("sources")
+            .iter()
+            .map(|one| one["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    web.call(
+        "sources/add",
+        &json!({"view": "keys", "fields": {"name": "second", "key": {"secret": "shop-key"}}}),
+    )
+    .expect("added on the web page");
+    let listed = window
+        .call::<ListSources>(&params(json!({"view": "keys"})))
+        .expect("listed");
+    assert_eq!(
+        key_names(serde_json::to_value(&listed).expect("JSON")),
+        ["shop", "second"]
+    );
+    add(&mut window, "second", "shop-key").expect_err("a name taken on the web page");
+    add(&mut window, "third", "shop-key").expect("added in the window");
+    let listed = web
+        .call("sources/list", &json!({"view": "keys"}))
+        .expect("listed");
+    assert_eq!(key_names(listed), ["shop", "second", "third"]);
+    web.call("sources/remove", &json!({"view": "keys", "id": "third"}))
+        .expect("removed on the web page");
+    let listed = window
+        .call::<ListSources>(&params(json!({"view": "keys"})))
+        .expect("listed");
+    assert_eq!(
+        key_names(serde_json::to_value(&listed).expect("JSON")),
+        ["shop", "second"]
+    );
+
+    let before = sites(&mut web).len();
+    fixture.asked.extra.store(1, Ordering::SeqCst);
+    web.call("action/run", &json!({"action": "read", "view": "sites"}))
+        .expect("read");
+    assert_eq!(
+        sites(&mut web).len(),
+        before + 2,
+        "refresh reads now: one more for each of the two keys"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

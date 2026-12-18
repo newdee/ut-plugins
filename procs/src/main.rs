@@ -1000,6 +1000,12 @@ impl rpc::Plugin for Plugin {
         self.watching.store(true, Ordering::Relaxed);
         std::thread::spawn(move || self.watch(&woken));
     }
+
+    /// For the web page: nothing watched (`start` is the window's), a sample taken again when
+    /// asked and older than `refresh`, no files kept.
+    fn knows_web(&self) -> bool {
+        true
+    }
 }
 
 fn main() {

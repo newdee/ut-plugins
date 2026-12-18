@@ -164,7 +164,10 @@ fn http(check: &Check, setting: &Setting<'_>, timeout: Duration, outcome: &mut O
         match ureq::Proxy::new(proxy) {
             Ok(proxy) => config = config.proxy(Some(proxy)),
             Err(error) => {
-                outcome.error = Some(error_text(&format!("the proxy {proxy}: {error}")));
+                outcome.error = Some(error_text(&format!(
+                    "the proxy {}: {error}",
+                    ut_plugin_kit::address::without_user(proxy)
+                )));
                 return;
             }
         }

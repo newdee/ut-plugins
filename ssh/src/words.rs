@@ -74,6 +74,7 @@ pub struct Words {
     pub bad_quick: &'static str,
     pub agent_absent: &'static str,
     pub no_window: &'static str,
+    pub tunnels_in_window: &'static str,
     pub batch_note: &'static str,
 }
 
@@ -147,6 +148,7 @@ const ENGLISH: Words = Words {
     bad_quick: "write it as user@host:port, host:port or host",
     agent_absent: "no agent",
     no_window: "no UnifyTerm window runs this plugin, so no tunnel runs",
+    tunnels_in_window: "A tunnel runs in UnifyTerm's window on the computer: start or stop it there",
     batch_note: "a tunnel starts with keys and the agent only (BatchMode): one that needs a password is started from a tab",
 };
 
@@ -220,6 +222,7 @@ const CHINESE: Words = Words {
     bad_quick: "请写成 user@host:port、host:port 或 host",
     agent_absent: "没有 agent",
     no_window: "没有 UnifyTerm 窗口在运行这个插件，所以没有隧道在运行",
+    tunnels_in_window: "隧道在电脑上的 UnifyTerm 窗口里运行：请在那里开启或停止",
     batch_note: "隧道只用密钥和 agent 启动（BatchMode）：要密码的隧道请在标签页里启动",
 };
 

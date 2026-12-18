@@ -5,11 +5,11 @@
 //! a chat read, so opening it here is kept here, in `seen`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use ut_plugin_kit::kept::Kept as KeptFile;
 
 use crate::lark::{Chat, Msg};
 use crate::words::Words;
@@ -40,7 +40,9 @@ impl Filter {
 }
 
 /// What is kept between runs: up to where the person has read each chat here, and who the person
-/// is (so the run for agents' tools knows without asking lark-cli). Only the window's run writes it.
+/// is (so the run for agents' tools knows without asking lark-cli). The window's run and the web
+/// page's both write it, each change merged into the newest file (a chat read on either side is
+/// read on both).
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
 pub struct Kept {
     #[serde(default)]
@@ -52,11 +54,6 @@ pub struct Kept {
 impl Kept {
     pub fn load(path: &Path) -> Self {
         ut_plugin_kit::state::load(path)
-    }
-
-    /// Writes it whole or not at all.
-    pub fn save(&self, path: &Path) -> Result<()> {
-        ut_plugin_kit::state::save(path, self)
     }
 }
 /// Something new that came: told at the window's foot.
@@ -78,8 +75,8 @@ pub struct Inbox {
     /// What Feishu says of messages: read or not.
     pub read: HashMap<String, bool>,
     pub kept: Kept,
-    /// Where `kept` is written; none: not written.
-    pub kept_at: Option<PathBuf>,
+    /// Where `kept` is written, shared with the other runs; none: not written.
+    pub kept_file: Option<KeptFile<Kept>>,
     /// The chats loaded at least once (their newest message known, or known to have none).
     pub loaded: HashSet<String>,
 }
@@ -189,11 +186,31 @@ impl Inbox {
         self.me = Some(me);
     }
 
-    fn save(&self) {
-        if let Some(path) = &self.kept_at
-            && let Err(error) = self.kept.save(path)
-        {
-            eprintln!("feishu: {error:#}");
+    /// Writes what is kept, merged into the newest file: each chat read up to the furthest
+    /// either run read it; then holds the merged marks.
+    fn save(&mut self) {
+        let Some(file) = &self.kept_file else { return };
+        let mine = self.kept.clone();
+        match file.change(|newest| {
+            for (chat, position) in &mine.seen {
+                let seen = newest.seen.entry(chat.clone()).or_default();
+                *seen = (*seen).max(*position);
+            }
+            if mine.me.is_some() {
+                newest.me.clone_from(&mine.me);
+            }
+            newest.clone()
+        }) {
+            Ok(merged) => self.kept = merged,
+            Err(error) => eprintln!("feishu: {error:#}"),
+        }
+    }
+
+    /// The marks as the newest file has them: a chat another run read is read here too (the
+    /// file has every run's marks, this one's included).
+    pub fn reload_kept(&mut self) {
+        if let Some(file) = &self.kept_file {
+            self.kept = file.get();
         }
     }
 
@@ -530,7 +547,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("a folder");
         let path = folder.path().join("deep").join("state.json");
         let mut inbox = Inbox {
-            kept_at: Some(path.clone()),
+            kept_file: Some(KeptFile::new(Some(path.clone()))),
             ..inbox()
         };
         assert!(inbox.seen("oc_a", 4));

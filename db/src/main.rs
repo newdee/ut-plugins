@@ -22,7 +22,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::kept::Kept as KeptFile;
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{by_count, fill, one_line, shortened};
 
@@ -157,8 +158,10 @@ pub struct Plugin {
     pub query_within: Duration,
     named: Vec<Connection>,
     problems: Vec<String>,
-    added: Mutex<Vec<Connection>>,
-    writes: Mutex<Writes>,
+    /// The connections added, and the writes switches: kept in the folder and shared with the
+    /// other runs.
+    added: KeptFile<Vec<Connection>>,
+    writes: KeptFile<Writes>,
     open: Arc<Mutex<HashMap<String, Slot>>>,
     states: Mutex<HashMap<String, (State, i64)>>,
     schemas: Mutex<HashMap<String, SchemaRead>>,
@@ -183,15 +186,11 @@ impl Plugin {
         let words = Words::of(hello.chinese());
         let folder = hello.data_dir.clone();
         let (named, problems) = named_connections(hello.settings.get("connections"), words);
-        let mut added: Vec<Connection> = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(kept::ADDED_FILE)))
-            .unwrap_or_default();
-        added.retain(|one| named.iter().all(|kept| kept.name != one.name));
-        let writes: Writes = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(kept::WRITES_FILE)))
-            .unwrap_or_default();
+        let file = |name: &str| folder.as_ref().map(|dir| dir.join(name));
+        let (added, writes) = (
+            KeptFile::new(file(kept::ADDED_FILE)),
+            KeptFile::new(file(kept::WRITES_FILE)),
+        );
         Self {
             peer,
             words,
@@ -204,8 +203,8 @@ impl Plugin {
             )),
             named,
             problems,
-            added: Mutex::new(added),
-            writes: Mutex::new(writes),
+            added,
+            writes,
             open: Arc::new(Mutex::new(HashMap::new())),
             states: Mutex::new(HashMap::new()),
             schemas: Mutex::new(HashMap::new()),
@@ -218,22 +217,35 @@ impl Plugin {
         }
     }
 
-    pub fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
+    }
+
+    /// Tells the window `view` changed (a run that reads when asked tells nothing).
+    fn tell_changed(&self, view: &str) {
+        if self.watches() {
+            self.peer.changed(view, None);
+        }
+    }
+
+    /// A run for agents changes nothing.
+    fn may_change(&self) -> Result<()> {
+        if !self.hello.person_acts() {
+            bail!("{}", self.words.agents_only_read);
+        }
+        Ok(())
     }
 
     fn tree(&self) -> bool {
         self.hello.host_at_least(TREE_FROM.0, TREE_FROM.1)
     }
 
-    /// Every connection: the settings' first, then those added in the window (in a run for
-    /// agents, as the window's run last kept them).
+    /// Every connection: the settings' first, then those added (by any run: the newest file).
     pub fn connections(&self) -> Vec<Connection> {
         let mut all = self.named.clone();
-        let added: Vec<Connection> = match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(kept::ADDED_FILE)),
-            _ => guard(&self.added).clone(),
-        };
+        let added = self.added.get();
         all.extend(
             added
                 .into_iter()
@@ -249,12 +261,9 @@ impl Plugin {
             .with_context(|| fill(self.words.no_connection, &[("name", name)]))
     }
 
-    /// The writes switches: in a run for agents, as the window's run last kept them.
+    /// The writes switches, as the newest file has them (another run may have switched one).
     pub fn kept_writes(&self) -> Writes {
-        match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(kept::WRITES_FILE)),
-            _ => guard(&self.writes).clone(),
-        }
+        self.writes.get()
     }
 
     pub fn writes_on(&self, connection: &Connection) -> bool {
@@ -380,9 +389,7 @@ impl Plugin {
                 Err(error) => {
                     let why = format!("{error:#}");
                     self.set_state(&connection.name, State::Failing(why.clone()));
-                    if !self.for_tools() {
-                        self.peer.changed(CONNECTIONS, None);
-                    }
+                    self.tell_changed(CONNECTIONS);
                     bail!("{why}");
                 }
             }
@@ -429,7 +436,7 @@ impl Plugin {
         }
         let open = Arc::clone(&self.open);
         let peer = self.peer.clone();
-        let window = !self.for_tools();
+        let window = self.watches();
         let history = self.folder.as_ref().map(|dir| dir.join(kept::HISTORY_FILE));
         std::thread::spawn(move || {
             let mut length = history.as_ref().map_or(0, |path| file_length(path));
@@ -595,7 +602,7 @@ impl Plugin {
     }
 
     fn manifest_again(&self) {
-        if !self.for_tools() {
+        if self.watches() {
             self.peer.manifest_changed(&self.manifest_of());
         }
     }
@@ -609,10 +616,31 @@ impl Plugin {
         }
     }
 
+    /// Where nothing reads in rounds: reads the connections whose schemas were not read as they
+    /// are now, or not within [`READ_EVERY`] (one failing is tried again after it).
+    fn read_if_old(&self) {
+        if self.watches() {
+            return;
+        }
+        let every = i64::try_from(READ_EVERY.as_millis()).unwrap_or(i64::MAX);
+        let now = now_millis();
+        for connection in self.connections() {
+            let read = guard(&self.schemas)
+                .get(&connection.name)
+                .is_some_and(|read| read.of == connection);
+            let fresh = self.state_of(&connection.name).is_some_and(|(state, at)| {
+                now - at < every && (read || matches!(state, State::Failing(_)))
+            });
+            if !fresh {
+                self.read_one(&connection);
+            }
+        }
+    }
+
     fn read_one(&self, connection: &Connection) {
         self.set_state(&connection.name, State::Reading);
-        self.peer.changed(CONNECTIONS, None);
-        self.peer.changed(TABLES, None);
+        self.tell_changed(CONNECTIONS);
+        self.tell_changed(TABLES);
         let read = self.with_link(connection, Instant::now() + READ_BUDGET, |link, _| {
             let mut names = link.schemas()?;
             let schemas_cut = names.len() > SCHEMAS_MOST;
@@ -642,13 +670,22 @@ impl Plugin {
                 }
             }
         }
-        self.peer.changed(CONNECTIONS, None);
-        self.peer.changed(TABLES, None);
+        self.tell_changed(CONNECTIONS);
+        self.tell_changed(TABLES);
     }
 
     fn wake(&self) {
         if let Some(wake) = guard(&self.wake).as_ref() {
             let _ = wake.send(());
+        }
+    }
+
+    /// Reads again soon: the window's rounds woken, else (no rounds) now.
+    fn read_soon(&self) {
+        if self.watches() {
+            self.wake();
+        } else {
+            self.read_all();
         }
     }
 
@@ -686,6 +723,7 @@ impl Plugin {
     }
 
     fn table_rows(&self, params: &Value) -> Value {
+        self.read_if_old();
         let query = params
             .get("query")
             .and_then(Value::as_str)
@@ -1217,7 +1255,7 @@ impl Plugin {
                     self.close(&connection.name);
                 }
                 guard(&self.counts).clear();
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": words.refreshing}))
             }
             "preview" => {
@@ -1272,7 +1310,9 @@ impl Plugin {
                     .map(|cell| cell.shown(100))
                     .unwrap_or_default();
                 guard(&self.counts).insert(item.to_owned(), count.clone());
-                self.peer.changed(TABLES, Some(&[item.to_owned()]));
+                if self.watches() {
+                    self.peer.changed(TABLES, Some(&[item.to_owned()]));
+                }
                 let one = count.trim().parse::<u64>().unwrap_or(0);
                 let said = counted_words(one, words.counted_one, words.counted);
                 Ok(json!({"note": fill(said, &[("table", table), ("n", &count)])}))
@@ -1312,28 +1352,21 @@ impl Plugin {
             }
             "writes" => {
                 let connection = self.connection(connection_of(rpc::text(params, "item")?))?;
-                let on = !self.writes_on(&connection);
-                {
-                    let mut writes = guard(&self.writes);
+                self.may_change()?;
+                // On the newest file: switched from what it says now.
+                let on = self.writes.change(|writes| {
+                    let on = !kept::writes_on(writes, &connection);
                     if on {
                         writes.insert(connection.name.clone(), connection.identity());
                     } else {
                         writes.remove(&connection.name);
                     }
-                }
-                if let Err(error) = self.save(kept::WRITES_FILE, &*guard(&self.writes)) {
-                    let mut writes = guard(&self.writes);
-                    if on {
-                        writes.remove(&connection.name);
-                    } else {
-                        writes.insert(connection.name.clone(), connection.identity());
-                    }
-                    return Err(error);
-                }
+                    on
+                })?;
                 // The open link was opened as the old switch said.
                 self.close(&connection.name);
-                self.peer.changed(CONNECTIONS, None);
-                self.peer.changed(TABLES, None);
+                self.tell_changed(CONNECTIONS);
+                self.tell_changed(TABLES);
                 let said = if on {
                     words.writes_turned_on
                 } else {
@@ -1394,7 +1427,7 @@ impl Plugin {
         self.page(&connection, &preview, (0, 1, 100), until)?;
         *guard(&self.preview) = Some(preview);
         self.manifest_again();
-        self.peer.changed(ROWS, None);
+        self.tell_changed(ROWS);
         Ok(json!({"note": fill(words.previewing, &[("table", table)]),
                   "open": {"view": ROWS, "item": "r0"}}))
     }
@@ -1438,7 +1471,7 @@ impl Plugin {
             sql: sql.clone(),
         });
         self.manifest_again();
-        self.peer.changed(RESULT, None);
+        self.tell_changed(RESULT);
         let running = fill(words.running_on, &[("name", &connection.name)]);
         let plugin = Arc::clone(self);
         let connection = connection.clone();
@@ -1525,9 +1558,11 @@ impl Plugin {
                 changing: mode == Mode::MayChange,
             });
             plugin.manifest_again();
-            plugin.peer.changed(RESULT, None);
-            plugin.peer.changed(HISTORY, None);
-            plugin.peer.status(&note.0, note.1);
+            if plugin.watches() {
+                plugin.peer.changed(RESULT, None);
+                plugin.peer.changed(HISTORY, None);
+                plugin.peer.status(&note.0, note.1);
+            }
         });
         Ok(json!({"note": running,
                   "open": {"view": RESULT, "item": "r0"}}))
@@ -1538,12 +1573,12 @@ impl Plugin {
         if let Some(dir) = &self.folder
             && let Err(error) = kept::append(&dir.join(kept::HISTORY_FILE), ran)
         {
-            // Not kept: said where it can be seen (UnifyTerm's log for a run for agents).
+            // Not kept: said where it can be seen (UnifyTerm's log for a run that tells nothing).
             let why = format!("history.jsonl: {error:#}");
-            if self.for_tools() {
-                eprintln!("{why}");
-            } else {
+            if self.watches() {
                 self.peer.status(&why, "wrong");
+            } else {
+                eprintln!("{why}");
             }
         }
     }
@@ -1648,16 +1683,6 @@ impl Plugin {
         Ok((host, port))
     }
 
-    fn save<T: serde::Serialize>(&self, file: &str, value: &T) -> Result<()> {
-        if self.for_tools() {
-            bail!("{}", self.words.agents_only_read);
-        }
-        match &self.folder {
-            Some(dir) => ut_plugin_kit::state::save(&dir.join(file), value),
-            None => Ok(()),
-        }
-    }
-
     // ---- The connections view ----
 
     #[allow(clippy::too_many_lines)]
@@ -1668,20 +1693,23 @@ impl Plugin {
             bail!("no sources view {:?}", asked.view);
         }
         match method {
-            "sources/list" => Ok(sources::listed(&self.entries(), &[])),
+            "sources/list" => {
+                self.read_if_old();
+                Ok(sources::listed(&self.entries(), &[]))
+            }
             "sources/add" => self.add(&asked),
             "sources/update" => {
                 let id = asked.id()?.to_owned();
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let before = {
-                    let mut added = guard(&self.added);
+                self.may_change()?;
+                // On the newest file: what another run changed meanwhile stays.
+                self.added.change(|added| -> Result<()> {
                     let one = added
                         .iter_mut()
                         .find(|one| one.name == id)
                         .with_context(|| words.gone)?;
-                    let before = one.clone();
                     let mut changed = one.clone();
                     if asked.fields.contains_key("address") {
                         one_line(asked.text("address"))
@@ -1717,20 +1745,14 @@ impl Plugin {
                     }
                     check(&changed, words)?;
                     *one = changed;
-                    before
-                };
-                if let Err(error) = self.save(kept::ADDED_FILE, &*guard(&self.added)) {
-                    if let Some(one) = guard(&self.added).iter_mut().find(|one| one.name == id) {
-                        *one = before;
-                    }
-                    return Err(error);
-                }
+                    Ok(())
+                })??;
                 self.close(&id);
                 guard(&self.schemas).remove(&id);
                 self.forget_preview(&id);
-                self.peer.changed(CONNECTIONS, None);
-                self.peer.changed(TABLES, None);
-                self.wake();
+                self.tell_changed(CONNECTIONS);
+                self.tell_changed(TABLES);
+                self.read_soon();
                 Ok(json!({"note": words.changed}))
             }
             "sources/remove" => {
@@ -1738,27 +1760,23 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let (at, gone) = {
-                    let mut added = guard(&self.added);
+                self.may_change()?;
+                self.added.change(|added| -> Result<()> {
                     let at = added
                         .iter()
                         .position(|one| one.name == id)
                         .with_context(|| words.gone)?;
-                    (at, added.remove(at))
-                };
-                if let Err(error) = self.save(kept::ADDED_FILE, &*guard(&self.added)) {
-                    guard(&self.added).insert(at, gone);
-                    return Err(error);
-                }
+                    added.remove(at);
+                    Ok(())
+                })??;
                 self.close(&id);
                 guard(&self.schemas).remove(&id);
                 // Writes on for a name removed are not on for a new connection of that name.
-                guard(&self.writes).remove(&id);
-                let saved = self.save(kept::WRITES_FILE, &*guard(&self.writes));
+                let saved = self.writes.change(|writes| writes.remove(&id)).map(drop);
                 self.forget_preview(&id);
                 self.manifest_again();
-                self.peer.changed(CONNECTIONS, None);
-                self.peer.changed(TABLES, None);
+                self.tell_changed(CONNECTIONS);
+                self.tell_changed(TABLES);
                 // Removed either way; a writes file not saved is said, not hidden.
                 let note = match saved {
                     Ok(()) => words.removed.to_owned(),
@@ -1773,9 +1791,7 @@ impl Plugin {
     fn add(&self, asked: &Asked) -> Result<Value> {
         let words = self.words;
         let name = one_line(asked.text("name")).trim().to_owned();
-        if self.connections().iter().any(|one| one.name == name) {
-            bail!("{}", words.taken);
-        }
+        self.may_change()?;
         let password_secret = match asked.fields.get("password") {
             Some(FieldValue::Secret(secret)) => Some(secret.clone()),
             _ => None,
@@ -1794,17 +1810,25 @@ impl Plugin {
             from_settings: false,
         };
         check(&connection, words)?;
-        guard(&self.added).push(connection);
-        if let Err(error) = self.save(kept::ADDED_FILE, &*guard(&self.added)) {
-            guard(&self.added).retain(|one| one.name != name);
-            return Err(error);
-        }
+        // On the newest file: a name another run took meanwhile is refused.
+        self.added.change(|added| {
+            let taken = self
+                .named
+                .iter()
+                .chain(added.iter())
+                .any(|one| one.name == name);
+            if taken {
+                bail!("{}", words.taken);
+            }
+            added.push(connection);
+            Ok(())
+        })??;
         // A link or writes of one removed under this name are not this one's.
         self.close(&name);
         self.manifest_again();
-        self.peer.changed(CONNECTIONS, None);
-        self.peer.changed(TABLES, None);
-        self.wake();
+        self.tell_changed(CONNECTIONS);
+        self.tell_changed(TABLES);
+        self.read_soon();
         Ok(json!({"id": name, "note": words.added}))
     }
 
@@ -1817,7 +1841,7 @@ impl Plugin {
             *preview = None;
             drop(preview);
             self.manifest_again();
-            self.peer.changed(ROWS, None);
+            self.tell_changed(ROWS);
         }
     }
 
@@ -2147,7 +2171,8 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents acts on nothing and changes no list: held here, whatever is asked.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -2163,6 +2188,12 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: schemas read when asked, nothing told, the connections and the writes
+    /// switched on the newest files.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

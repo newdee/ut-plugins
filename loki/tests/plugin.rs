@@ -852,6 +852,227 @@ fn a_followed_search_tells_each_new_line_once() {
     client.shutdown();
 }
 
+/// Two searches followed at once (`ut plugin serve` opens one for each web page): each stream has
+/// its own search's lines, and closing one leaves the other followed.
+/// Started for the web page beside the window: it says so; two searches made one after the
+/// other are each followed by their own live log, opened after both (each page follows its
+/// own); a live log opened again goes on from after `since`; the searches made by both runs are
+/// all kept; nothing is told but the logs.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_run_for_the_web_page_follows_each_search_of_its_own_and_shares_the_searches() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let mut window = fixture.window();
+    read_labels(&mut window);
+    let mut web = WebRun::start(
+        &PathBuf::from(plugin()),
+        &fixture.data(),
+        &fixture.settings(),
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let search = |web: &mut WebRun, service: &str| -> String {
+        web.call(
+            "action/run",
+            &json!({"action": "search", "view": "search",
+                    "form": search_form(&format!("{{service_name=\"{service}\"}}"), "")}),
+        )
+        .expect("searched");
+        let done = web
+            .call("action/run", &json!({"action": "follow", "view": "search"}))
+            .expect("follows");
+        done["open"]["item"]
+            .as_str()
+            .expect("the search")
+            .to_owned()
+    };
+    let worker_item = search(&mut web, "worker");
+    let api_item = search(&mut web, "api");
+    let open = |web: &mut WebRun, item: &str, since: Option<i64>| -> Value {
+        let mut asked = json!({"view": "live", "item": item});
+        if let Some(since) = since {
+            asked["since"] = json!(since);
+        }
+        web.call("log/open", &asked).expect("opened")["stream"].clone()
+    };
+    // Opened after both searches: each follows the search its item names.
+    let worker = open(&mut web, &worker_item, None);
+    let api = open(&mut web, &api_item, None);
+    let mut told: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let take = |web: &mut WebRun, told: &mut BTreeMap<String, Vec<String>>| {
+        for notice in web.notices(Duration::from_millis(200)) {
+            assert_eq!(notice["method"], "log/lines", "only the logs are told");
+            let stream = notice["params"]["stream"].to_string();
+            for line in notice["params"]["lines"].as_array().expect("lines") {
+                told.entry(stream.clone())
+                    .or_default()
+                    .push(line["text"].as_str().unwrap_or_default().to_owned());
+            }
+        }
+    };
+    let until = Instant::now() + WAIT;
+    while told.get(&worker.to_string()).map_or(0, Vec::len) < 3
+        || told.get(&api.to_string()).map_or(0, Vec::len) < 2
+    {
+        assert!(Instant::now() < until, "both told: {told:?}");
+        take(&mut web, &mut told);
+    }
+    assert_eq!(
+        (
+            told[&worker.to_string()].len(),
+            told[&api.to_string()].len()
+        ),
+        (3, 2),
+        "each its own search: {told:?}"
+    );
+    for stream in [&worker, &api] {
+        web.call("log/close", &json!({"stream": stream}))
+            .expect("closed");
+    }
+
+    // Opened again after the lines shown: only a line made after `since`.
+    let since = now();
+    std::thread::sleep(Duration::from_millis(5));
+    let again = open(&mut web, &worker_item, Some(since));
+    fixture.world.lock().expect("the world").add(
+        "worker",
+        0,
+        "level=info msg=\"worker after since\"",
+    );
+    let mut told = BTreeMap::new();
+    let until = Instant::now() + WAIT;
+    while told.get(&again.to_string()).is_none_or(Vec::is_empty) {
+        assert!(Instant::now() < until, "the later line not told");
+        take(&mut web, &mut told);
+    }
+    assert_eq!(
+        told[&again.to_string()],
+        ["level=info msg=\"worker after since\""]
+    );
+    web.call("log/close", &json!({"stream": again}))
+        .expect("closed");
+
+    // A search made in the window after the web page's: all three kept.
+    act(
+        &mut window,
+        "search",
+        "search",
+        None,
+        search_form("{env=\"lab\"}", ""),
+    )
+    .expect("searched");
+    let kept: Value = serde_json::from_str(
+        &std::fs::read_to_string(fixture.data().join("searches.json")).expect("kept"),
+    )
+    .expect("JSON");
+    assert_eq!(
+        kept["records"].as_array().map(Vec::len),
+        Some(3),
+        "every run's searches: {kept}"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}
+
+#[test]
+fn two_logs_followed_at_once_keep_their_own_lines_and_close_apart() {
+    let fixture = Fixture::new();
+    let mut client = fixture.window();
+    read_labels(&mut client);
+    // Each followed as soon as it is searched: the live log follows the search shown when it is
+    // opened (one search shown at a time).
+    let follow = |client: &mut Client, service: &str, count: usize| {
+        act(
+            client,
+            "search",
+            "search",
+            None,
+            search_form(&format!("{{service_name=\"{service}\"}}"), ""),
+        )
+        .expect("searched");
+        let done = act(client, "search", "follow", None, json!({})).expect("follows");
+        log_lines(client, "live", &done.open.expect("live").item, count)
+    };
+    let (worker, _, worker_lines) = follow(&mut client, "worker", 3);
+    let (api, _, api_lines) = follow(&mut client, "api", 2);
+    assert_ne!(worker, api, "two streams");
+    assert_eq!(
+        (worker_lines.len(), api_lines.len()),
+        (3, 2),
+        "each its own"
+    );
+    let add = |service: &str, line: &str| {
+        fixture
+            .world
+            .lock()
+            .expect("the world")
+            .add(service, 0, line);
+    };
+
+    // Both streams' lines are taken from the same notices: either may come first.
+    let take = |client: &mut Client, worker_told: &mut Vec<String>, api_told: &mut Vec<String>| {
+        for notice in client.notices(Duration::from_millis(100)) {
+            if let Notice::LogLines(told) = notice {
+                let texts = told.lines.into_iter().map(|line| line.text);
+                if told.stream == worker {
+                    worker_told.extend(texts);
+                } else if told.stream == api {
+                    api_told.extend(texts);
+                }
+            }
+        }
+    };
+
+    // A new line of each comes to its own stream only.
+    add("worker", "level=info msg=\"worker later\"");
+    add("api", "level=info msg=\"api later\"");
+    let (mut worker_told, mut api_told) = (Vec::new(), Vec::new());
+    let until = Instant::now() + WAIT;
+    while worker_told.is_empty() || api_told.is_empty() {
+        assert!(
+            Instant::now() < until,
+            "both told: {worker_told:?} {api_told:?}"
+        );
+        take(&mut client, &mut worker_told, &mut api_told);
+    }
+    assert_eq!(worker_told, ["level=info msg=\"worker later\""]);
+    assert_eq!(api_told, ["level=info msg=\"api later\""]);
+
+    // One closed: the other is still followed, the closed one told nothing more.
+    client
+        .call::<CloseLog>(&params(json!({"stream": worker})))
+        .expect("closed");
+    std::thread::sleep(Duration::from_millis(500));
+    take(&mut client, &mut worker_told, &mut api_told);
+    let worker_before = worker_told.len();
+    add("worker", "level=info msg=\"worker after close\"");
+    add("api", "level=info msg=\"api after close\"");
+    let until = Instant::now() + WAIT;
+    while api_told.len() < 2 {
+        assert!(
+            Instant::now() < until,
+            "the open one still told: {api_told:?}"
+        );
+        take(&mut client, &mut worker_told, &mut api_told);
+    }
+    assert_eq!(api_told[1], "level=info msg=\"api after close\"");
+    // The search is made again every few seconds: wait past one more before looking.
+    std::thread::sleep(Duration::from_millis(4500));
+    take(&mut client, &mut worker_told, &mut api_told);
+    assert_eq!(
+        worker_told.len(),
+        worker_before,
+        "the closed one told nothing: {worker_told:?}"
+    );
+    client
+        .call::<CloseLog>(&params(json!({"stream": api})))
+        .expect("closed");
+    client.shutdown();
+}
+
 #[test]
 fn a_tenant_is_sent_and_a_connection_is_read_before_it_is_added() {
     let fixture = Fixture::new();

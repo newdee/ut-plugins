@@ -301,6 +301,48 @@ fn read_again(client: &mut Client, fixture: &Fixture, more: usize) -> Vec<Notice
     said
 }
 
+/// Started for the web page: it says so, reads nothing until asked, keeps what it read
+/// within its refresh, reads again on refresh, and tells nothing (no status, no notes) even when a
+/// machine went away.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_tells_nothing() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new(&world());
+    let settings = json!({"tailscale": [fake_tailscale().to_string_lossy(), "--fake-dir",
+                                        fixture.ts().to_string_lossy()],
+                          "refresh_seconds": 600, "notify": true});
+    let program = PathBuf::from(plugin());
+    let mut web = WebRun::start(&program, &fixture.folder.path().join("data"), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(reads(&fixture), 0, "nothing read until asked");
+    let machines = |web: &mut WebRun| {
+        web.call("rows/list", &json!({"view": "machines"}))
+            .expect("listed")["rows"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    let shown = machines(&mut web);
+    assert!(shown > 1, "read when asked");
+    let mut fewer = world();
+    fewer["Peer"]
+        .as_object_mut()
+        .expect("peers")
+        .retain(|_, peer| peer["HostName"] != "birch");
+    fixture.set_world(&fewer);
+    assert_eq!(machines(&mut web), shown, "kept within the refresh");
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "machines"}),
+    )
+    .expect("refreshed");
+    assert_eq!(machines(&mut web), shown - 1, "read again on refresh");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+}
+
 #[test]
 #[allow(clippy::too_many_lines)]
 fn unifyterm_0_26_shows_the_machines_this_one_first() {

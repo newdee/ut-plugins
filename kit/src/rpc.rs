@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
@@ -50,6 +50,10 @@ pub enum StartedFor {
     Check,
     /// `ut mcp`: its tools, for an agent.
     Tools,
+    /// `ut plugin serve` (UnifyTerm 0.41): the web page. The person reads and acts, as in
+    /// the window, beside the window's run: nothing read in the background, no long connection,
+    /// none of the window's files written. See `docs/design-web-mode.md`.
+    Web,
 }
 
 /// What UnifyTerm's hello (`initialize`) tells.
@@ -92,6 +96,7 @@ impl Hello {
             Some(value) => match value.as_str() {
                 Some("window") => StartedFor::Window,
                 Some("tools") => StartedFor::Tools,
+                Some("web") => StartedFor::Web,
                 _ => StartedFor::Check,
             },
         };
@@ -118,6 +123,27 @@ impl Hello {
             proxy,
             nerd_font: params.pointer("/host/nerdFont") == Some(&Value::Bool(true)),
         }
+    }
+
+    /// The person acts here (the window, the web page): actions run and lists change. A run for
+    /// agents only reads; a check does nothing.
+    #[must_use]
+    pub fn person_acts(&self) -> bool {
+        matches!(self.started_for, StartedFor::Window | StartedFor::Web)
+    }
+
+    /// What is shown is read when asked (and again when older than the refresh time), never by a
+    /// loop in the background: every run but the window's.
+    #[must_use]
+    pub fn reads_when_asked(&self) -> bool {
+        self.started_for != StartedFor::Window
+    }
+
+    /// This run owns the window's files (what agents read as "now") and what stays open (a
+    /// tunnel): the window's run only.
+    #[must_use]
+    pub fn owns_window(&self) -> bool {
+        self.started_for == StartedFor::Window
     }
 
     /// The person reads Chinese.
@@ -354,6 +380,216 @@ pub trait Plugin: Send + Sync + 'static {
     /// Before the process ends (`shutdown`, or UnifyTerm closed standard input): end every
     /// program it started that would run on (a process ending does not end its children).
     fn stop(&self) {}
+    /// It keeps the web run's promises (`docs/design-web-mode.md`): its hello then says
+    /// `"startedFor": "web"`, and only then does UnifyTerm show it on the web page.
+    fn knows_web(&self) -> bool {
+        false
+    }
+}
+
+/// The hello's answer: the plugin's manifest, saying `"startedFor": "web"` when started for the
+/// web page by a plugin that knows it.
+fn hello_answer<P: Plugin>(plugin: &P, hello: &Hello) -> Value {
+    let mut manifest = plugin.manifest();
+    if hello.started_for == StartedFor::Web
+        && plugin.knows_web()
+        && let Some(fields) = manifest.as_object_mut()
+    {
+        fields.insert("startedFor".into(), json!("web"));
+    }
+    manifest
+}
+
+/// How long UnifyTerm (and serve) wait for an answer that is not an action's.
+const HOST_WAITS: Duration = Duration::from_secs(10);
+
+/// How long a web run's request (not an action) may take before the kit answers for it (see
+/// [`WebAnswers`]): serve waits [`HOST_WAITS`] for it, then takes the plugin for stuck and starts
+/// it again. Later than [`ASKED_WITHIN`], which plugins bound their own reads by: a read so
+/// bounded answers in its own words (what it read, or why not).
+pub const WEB_ANSWER_WITHIN: Duration = Duration::from_secs(9);
+
+const _: () = assert!(
+    ASKED_WITHIN.as_millis() < WEB_ANSWER_WITHIN.as_millis()
+        && WEB_ANSWER_WITHIN.as_millis() < HOST_WAITS.as_millis()
+);
+
+/// The exit code of a process whose main thread panicked (Rust's own).
+const PANICKED: i32 = 101;
+
+/// A request that only reads (`rows/list`, `stats/get`, …), by the protocol's names: its last
+/// answer may be given again. Not one that opens, adds or runs something (`log/open`,
+/// `sources/add`, `tool/call`, `action/run`).
+fn only_reads(method: &str) -> bool {
+    method.ends_with("/list") || method.ends_with("/get")
+}
+
+/// How many reads' last answers a web run keeps: its views', and the queries typed last.
+const LAST_ANSWERS_KEPT: usize = 32;
+
+/// The last answers to the reads the web page asked for, by method and parameters, the one
+/// answered last at the end. Only the plugin's thread keeps answers, in the order it gave them, so
+/// an older answer never takes a newer one's place.
+#[derive(Default)]
+struct LastAnswers(Vec<(String, Result<Value, Refusal>)>);
+
+impl LastAnswers {
+    /// The key a request's answer is kept by: a read's only.
+    fn key(method: &str, params: &Value) -> Option<String> {
+        only_reads(method).then(|| format!("{method} {params}"))
+    }
+
+    fn get(&self, key: &str) -> Option<Result<Value, Refusal>> {
+        self.0
+            .iter()
+            .find(|(kept, _)| kept == key)
+            .map(|(_, answer)| answer.clone())
+    }
+
+    fn keep(&mut self, key: String, answer: Result<Value, Refusal>) {
+        self.0.retain(|(kept, _)| *kept != key);
+        if self.0.len() >= LAST_ANSWERS_KEPT {
+            drop(self.0.remove(0));
+        }
+        self.0.push((key, answer));
+    }
+}
+
+type SharedAnswers = Arc<Mutex<LastAnswers>>;
+
+fn lock(last: &SharedAnswers) -> std::sync::MutexGuard<'_, LastAnswers> {
+    last.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A web run's requests, done one at a time on a thread of their own (the plugin answers one
+/// request at a time, as in every run); each is answered from a thread of its own, its time
+/// counted from when it came, so one under way (a slow read, an action's minute) never makes the
+/// next late. One that takes longer than [`WEB_ANSWER_WITHIN`] goes on,
+/// and is answered by the kit: a read the page asked before, by its last answer (the rows shown
+/// stay while they are read again); anything else, "still working". When it ends, its view is told
+/// changed, so the page asks again and is given what was read. Reads that take long (a cloud's
+/// every region, a slow server) are read in full without serve giving up on the plugin.
+struct WebAnswers {
+    jobs: Sender<Job>,
+    peer: Peer,
+    last: SharedAnswers,
+    still_working: &'static str,
+}
+
+struct Job {
+    method: String,
+    params: Value,
+    done: Sender<Result<Value, Refusal>>,
+}
+
+impl WebAnswers {
+    fn start<P: Plugin>(plugin: Arc<P>, peer: Peer, hello: &Hello) -> Self {
+        let (jobs, taken) = channel::<Job>();
+        let last = SharedAnswers::default();
+        let kept = Arc::clone(&last);
+        std::thread::spawn(move || {
+            while let Ok(job) = taken.recv() {
+                // A panic ends the process, as it does when the plugin answers on the main
+                // thread: UnifyTerm then sees the plugin end (the panic's words went to standard
+                // error) and can start it again.
+                let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    plugin.answer(&job.method, &job.params)
+                }));
+                match answer {
+                    Ok(answer) => {
+                        if let Some(key) = LastAnswers::key(&job.method, &job.params) {
+                            lock(&kept).keep(key, answer.clone());
+                        }
+                        let _ = job.done.send(answer);
+                    }
+                    Err(_) => std::process::exit(PANICKED),
+                }
+            }
+        });
+        Self {
+            jobs,
+            peer,
+            last,
+            still_working: if hello.chinese() {
+                "还在处理（比网页等的时间长）：做完后这个视图会自己再读一次"
+            } else {
+                "Still working on it (longer than the page waits): the view reads again once it is done"
+            },
+        }
+    }
+
+    /// Takes a request and answers it from a thread of its own, so the next request is read at
+    /// once: each request's time is counted from when it came, whatever is under way before it.
+    fn take(&self, request: Request) {
+        let Request {
+            id,
+            method,
+            params,
+            came,
+        } = request;
+        let (done, answered) = channel();
+        let job = Job {
+            method: method.clone(),
+            params: params.clone(),
+            done,
+        };
+        let sent = self.jobs.send(job).is_ok();
+        let peer = self.peer.clone();
+        let last = Arc::clone(&self.last);
+        let still_working = self.still_working;
+        std::thread::spawn(move || {
+            let (answer, late) = if sent {
+                web_answer(&last, still_working, &method, &params, came, &answered)
+            } else {
+                (Err(stopped_answering()), false)
+            };
+            match answer {
+                Ok(result) => peer.line(&json!({"jsonrpc": "2.0", "id": id, "result": result})),
+                Err(refusal) => peer.refuse(&id, refusal.code, &refusal.message),
+            }
+            // Answered for by the kit: once the plugin's own answer comes, the view is read again.
+            if late
+                && answered.recv().is_ok()
+                && let Some(view) = params.get("view").and_then(Value::as_str)
+            {
+                peer.changed(view, None);
+            }
+        });
+    }
+}
+
+fn stopped_answering() -> Refusal {
+    Refusal::new(FAILED, "the plugin stopped answering")
+}
+
+/// The answer to a web run's request that `came` when it did: the plugin's, or, when it is not
+/// given in time, the kit's (see [`WebAnswers`]), with `true`.
+fn web_answer(
+    last: &SharedAnswers,
+    still_working: &'static str,
+    method: &str,
+    params: &Value,
+    came: Instant,
+    answered: &Receiver<Result<Value, Refusal>>,
+) -> (Result<Value, Refusal>, bool) {
+    // An action has the minute UnifyTerm gives it, as in the window.
+    if method == "action/run" {
+        return (
+            answered.recv().unwrap_or_else(|_| Err(stopped_answering())),
+            false,
+        );
+    }
+    match answered.recv_timeout(WEB_ANSWER_WITHIN.saturating_sub(came.elapsed())) {
+        Ok(answer) => (answer, false),
+        Err(RecvTimeoutError::Disconnected) => (Err(stopped_answering()), false),
+        Err(RecvTimeoutError::Timeout) => {
+            let before = LastAnswers::key(method, params).and_then(|key| lock(last).get(&key));
+            (
+                before.unwrap_or_else(|| Err(Refusal::new(FAILED, still_working))),
+                true,
+            )
+        }
+    }
 }
 
 /// A request read from standard input.
@@ -361,6 +597,8 @@ struct Request {
     id: Value,
     method: String,
     params: Value,
+    /// When it was read: UnifyTerm's wait for its answer began about then.
+    came: Instant,
 }
 
 /// Speaks the protocol on standard input and output until UnifyTerm says `shutdown` or closes
@@ -374,8 +612,18 @@ pub fn serve<P: Plugin>(name: &str, greet: impl FnOnce(&Hello, Peer) -> P) -> ! 
     std::thread::spawn(move || read_input(&reader_name, &reader, &requests));
     let mut greet = Some(greet);
     let mut plugin: Option<Arc<P>> = None;
+    let mut web: Option<WebAnswers> = None;
     while let Ok(request) = requested.recv() {
-        let Request { id, method, params } = request;
+        if let Some(web) = &web
+            && request.method != "shutdown"
+            && request.method != "initialize"
+        {
+            web.take(request);
+            continue;
+        }
+        let Request {
+            id, method, params, ..
+        } = request;
         if method == "initialize" {
             let Some(greet) = greet.take() else {
                 peer.refuse(&id, INVALID_REQUEST, "initialize again");
@@ -389,9 +637,18 @@ pub fn serve<P: Plugin>(name: &str, greet: impl FnOnce(&Hello, Peer) -> P) -> ! 
             }
             let hello = Hello::read(&params);
             let greeted = Arc::new(greet(&hello, peer.clone()));
-            peer.line(&json!({"jsonrpc": "2.0", "id": id, "result": greeted.manifest()}));
+            peer.line(
+                &json!({"jsonrpc": "2.0", "id": id, "result": hello_answer(&*greeted, &hello)}),
+            );
             if hello.started_for == StartedFor::Window {
                 Arc::clone(&greeted).start();
+            }
+            if hello.started_for == StartedFor::Web {
+                web = Some(WebAnswers::start(
+                    Arc::clone(&greeted),
+                    peer.clone(),
+                    &hello,
+                ));
             }
             plugin = Some(greeted);
             continue;
@@ -452,6 +709,7 @@ fn read_input(name: &str, peer: &Peer, requests: &Sender<Request>) {
                     id: id.clone(),
                     method: method.to_owned(),
                     params: message.get("params").cloned().unwrap_or(Value::Null),
+                    came: Instant::now(),
                 };
                 if requests.send(request).is_err() {
                     break;
@@ -491,6 +749,99 @@ pub fn rest(woken: &Receiver<()>, pause: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read_of(n: usize) -> String {
+        LastAnswers::key("rows/list", &json!({"view": "things", "query": n})).expect("a read")
+    }
+
+    #[test]
+    fn a_web_run_keeps_the_last_answers_of_the_reads_asked_last() {
+        let mut last = LastAnswers::default();
+        for n in 0..=LAST_ANSWERS_KEPT {
+            last.keep(read_of(n), Ok(json!(n)));
+        }
+        assert_eq!(last.0.len(), LAST_ANSWERS_KEPT);
+        assert_eq!(last.get(&read_of(0)), None, "the oldest let go");
+        assert_eq!(last.get(&read_of(1)), Some(Ok(json!(1))));
+        last.keep(read_of(1), Ok(json!("again")));
+        assert_eq!(last.0.len(), LAST_ANSWERS_KEPT, "kept once");
+        assert_eq!(last.get(&read_of(1)), Some(Ok(json!("again"))));
+        last.keep(read_of(LAST_ANSWERS_KEPT + 1), Ok(json!("new")));
+        assert_eq!(
+            last.get(&read_of(1)),
+            Some(Ok(json!("again"))),
+            "kept again, so not the oldest"
+        );
+        assert_eq!(last.get(&read_of(2)), None);
+        assert_eq!(
+            LastAnswers::key("log/open", &json!({"view": "things"})),
+            None
+        );
+        assert_eq!(LastAnswers::key("action/run", &json!({})), None);
+    }
+
+    /// Each run answers the three questions as `docs/design-web-mode.md` says, whatever the mode.
+    #[test]
+    fn each_purpose_answers_who_acts_how_it_reads_and_what_it_owns() {
+        let answers = |purpose: Value| {
+            let hello = Hello::read(&json!({"startedFor": purpose}));
+            (
+                hello.person_acts(),
+                hello.reads_when_asked(),
+                hello.owns_window(),
+            )
+        };
+        assert_eq!(answers(json!("window")), (true, false, true));
+        assert_eq!(answers(Value::Null), (true, false, true), "UnifyTerm 0.10");
+        assert_eq!(answers(json!("web")), (true, true, false));
+        assert_eq!(answers(json!("tools")), (false, true, false));
+        assert_eq!(answers(json!("check")), (false, true, false));
+        assert_eq!(
+            answers(json!("later")),
+            (false, true, false),
+            "a purpose not known: nothing done, nothing owned"
+        );
+    }
+
+    struct Said {
+        web: bool,
+    }
+
+    impl Plugin for Said {
+        fn manifest(&self) -> Value {
+            json!({"name": "said", "views": []})
+        }
+        fn answer(&self, _: &str, _: &Value) -> Result<Value, Refusal> {
+            Ok(Value::Null)
+        }
+        fn knows_web(&self) -> bool {
+            self.web
+        }
+    }
+
+    /// The hello says `"startedFor": "web"` only to the web page, and only for a plugin that
+    /// knows it; nothing else of the manifest changes.
+    #[test]
+    fn the_hello_says_it_knows_the_web_page_only_when_it_does() {
+        let hello = |purpose: &str| Hello::read(&json!({"startedFor": purpose}));
+        let knows = Said { web: true };
+        let answer = hello_answer(&knows, &hello("web"));
+        assert_eq!(answer["startedFor"], "web");
+        assert_eq!(answer["name"], "said");
+        for purpose in ["window", "tools", "check"] {
+            assert_eq!(
+                hello_answer(&knows, &hello(purpose)),
+                knows.manifest(),
+                "{purpose}: as it was"
+            );
+        }
+        let not_yet = Said { web: false };
+        assert_eq!(
+            hello_answer(&not_yet, &hello("web")),
+            not_yet.manifest(),
+            "a plugin not ready says nothing"
+        );
+    }
 
     #[test]
     fn many_wakes_are_one_rest_and_a_run_ended_says_so() {
@@ -543,6 +894,7 @@ mod tests {
         assert_eq!(purpose(json!("window")), StartedFor::Window);
         assert_eq!(purpose(json!(null)), StartedFor::Window, "null: as absent");
         assert_eq!(purpose(json!("tools")), StartedFor::Tools);
+        assert_eq!(purpose(json!("web")), StartedFor::Web);
         assert_eq!(
             purpose(json!("preview")),
             StartedFor::Check,

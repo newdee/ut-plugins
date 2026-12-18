@@ -6257,7 +6257,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unifyterm-aws"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6271,7 +6271,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-checks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6294,8 +6294,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "unifyterm-cloudflare"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unifyterm-plugin 0.40.0",
+ "unifyterm-secrets 0.40.0",
+ "ureq",
+ "urlencoding",
+ "ut-plugin-kit",
+ "ut-testkit",
+]
+
+[[package]]
 name = "unifyterm-db"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6318,7 +6335,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-discovery"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6335,7 +6352,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-docker"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6349,7 +6366,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-elasticsearch"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6366,7 +6383,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-feishu"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6380,7 +6397,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-files"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -6400,7 +6417,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-git"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -6412,7 +6429,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-github"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6426,7 +6443,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-gsc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6504,7 +6521,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-ics"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6521,7 +6538,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-jobs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6538,7 +6555,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-kafka"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -6550,7 +6567,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-loki"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -6566,7 +6583,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-mcp"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6584,7 +6601,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-nats"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -6715,7 +6732,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-procs"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6742,7 +6759,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-rabbitmq"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6812,7 +6829,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-rocketmq"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -6824,7 +6841,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-rss"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6921,7 +6938,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-ssh"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6937,7 +6954,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-syslog"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6954,7 +6971,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-tailscale"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6967,7 +6984,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-telegram"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6987,7 +7004,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-temporal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -7002,7 +7019,7 @@ dependencies = [
 
 [[package]]
 name = "unifyterm-updates"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",

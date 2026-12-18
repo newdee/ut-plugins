@@ -51,6 +51,7 @@ pub struct Words {
     pub refresh: &'static str,
     // Notes.
     pub checking_now: &'static str,
+    pub checked_now: &'static str,
     pub upgrade_opened: &'static str,
     pub now_held: &'static str,
     pub released: &'static str,
@@ -109,6 +110,7 @@ const EN: Words = Words {
     hold: "Hold here / release",
     refresh: "Check again",
     checking_now: "Checking every manager…",
+    checked_now: "Checked every manager",
     upgrade_opened: "Upgrading in a tab; checked again in 1 and in 5 minutes, or press R when it is done",
     now_held: "Held here: hidden from Outdated and the counts; U still upgrades it with the rest",
     released: "Released",
@@ -165,6 +167,7 @@ const ZH: Words = Words {
     hold: "在这里搁置 / 取消",
     refresh: "重新检查",
     checking_now: "正在检查所有管理器…",
+    checked_now: "已检查所有管理器",
     upgrade_opened: "已在标签页里升级；1 分钟和 5 分钟后各再查一次，完成后也可按 R",
     now_held: "已搁置：不再列在可更新和计数里；U 仍会连同其他一起升级它",
     released: "已取消搁置",

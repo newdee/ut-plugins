@@ -112,6 +112,7 @@ words! {
     too_big: "The file has {size}: at most {most} is downloaded", "文件有 {size}：最多下载 {most}";
     unanswered: "Telegram did not answer within {seconds}s", "Telegram 在 {seconds} 秒内没有回答";
     only_read: "Agents only read here and leave drafts (telegram_draft)", "agent 在这里只能读和写草稿（telegram_draft）";
+    sign_in_in_window: "Signing in and the account are done in UnifyTerm's window on the computer: do it there", "登录和账号在电脑上的 UnifyTerm 窗口里操作：请在那里做";
     // Tools.
     draft_kept: "The draft is in the writing box of \"{chat}\": the person sends it, or not", "草稿已放进“{chat}”的输入框：发不发由用户决定";
     draft_needed: "Give the chat's id (as telegram_chats gives it) and the text", "请给出会话的 ID（telegram_chats 给出的）和内容";

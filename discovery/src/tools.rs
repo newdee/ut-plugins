@@ -98,7 +98,7 @@ fn fresh(plugin: &Plugin) -> Result<(Vec<Registry>, Snapshot, Probes)> {
     if registries.is_empty() {
         bail!("{}", plugin.words.no_registries);
     }
-    if !plugin.for_tools() {
+    if plugin.watches() {
         return Ok((registries, plugin.snapshot().clone(), plugin.kept_probes()));
     }
     let mut probes = plugin.kept_probes();

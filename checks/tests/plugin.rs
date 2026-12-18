@@ -1195,3 +1195,112 @@ fn a_header_from_the_environment_is_sent() {
         .any(|(path, auth)| path == "/secret" && auth == "Bearer made-up-token");
     assert!(sent, "the header was sent");
 }
+
+/// Started for the web page beside the window: it says so; it checks what is old when
+/// asked and when told to, keeps what it found to itself (`history.json` is the window's); a
+/// check it adds is the window's at once, its name refused there; nothing is told.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_run_for_the_web_page_checks_when_asked_and_shares_the_list() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let settings =
+        fixture.settings(&json!([{"name": "api", "target": fixture.url("/fails"), "every": 3600}]));
+    let mut window = fixture.start(StartedFor::Window, settings.clone(), "en");
+    let rows = rows_when(&mut window, "checks", |rows| checked(rows, &["api"]));
+    assert_eq!(state(&rows, "api"), "down");
+    let mut web = WebRun::start(std::path::Path::new(&plugin()), &fixture.data(), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    let web_state = |web: &mut WebRun| -> Option<String> {
+        let answer = web
+            .call("rows/list", &json!({"view": "checks"}))
+            .expect("rows");
+        let rows: Vec<Row> = serde_json::from_value(answer["rows"].clone()).expect("rows");
+        checked(&rows, &["api"]).then(|| state(&rows, "api"))
+    };
+    let fails_asked = || {
+        fixture
+            .asked
+            .lines
+            .lock()
+            .expect("asked")
+            .iter()
+            .filter(|(path, _)| path == "/fails")
+            .count()
+    };
+    let asked_before = fails_asked();
+    let until = Instant::now() + WAIT;
+    while web_state(&mut web).as_deref() != Some("down") {
+        assert!(Instant::now() < until, "checked when asked");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        fails_asked() > asked_before,
+        "the web page's run checked it"
+    );
+
+    fixture.asked.failing.store(false, Ordering::SeqCst);
+    web.call(
+        "action/run",
+        &json!({"action": "check_now", "view": "checks", "item": id(&["c", "api"])}),
+    )
+    .expect("checking on the web page");
+    let until = Instant::now() + WAIT;
+    while web_state(&mut web).as_deref() != Some("up") {
+        assert!(Instant::now() < until, "checked now");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The window writes its history (api down, its own check): the web page's newer check is
+    // still shown.
+    window
+        .call::<AddSource>(&params(json!({"view": "list", "fields": {
+            "name": "other", "target": fixture.url("/ok")}})))
+        .expect("added in the window");
+    assert!(
+        std::fs::read_to_string(fixture.data().join("history.json"))
+            .expect("the window's history")
+            .contains("\"api\"")
+    );
+    assert_eq!(web_state(&mut web).as_deref(), Some("up"));
+    web.call(
+        "sources/add",
+        &json!({"view": "list", "fields": {"name": "home", "target": fixture.url("/ok")}}),
+    )
+    .expect("added on the web page");
+    let listed = window
+        .call::<ListSources>(&params(json!({"view": "list"})))
+        .expect("listed");
+    let names: Vec<String> = serde_json::to_value(&listed).expect("JSON")["sources"]
+        .as_array()
+        .expect("sources")
+        .iter()
+        .map(|one| one["id"].as_str().expect("an id").to_owned())
+        .collect();
+    assert_eq!(names, ["api", "other", "home"]);
+    let taken = window
+        .call::<AddSource>(&params(json!({"view": "list", "fields": {
+            "name": "home", "target": fixture.url("/ok")}})))
+        .expect_err("a name taken on the web page");
+    assert!(
+        format!("{taken:#}").contains("A check of that name is there already"),
+        "{taken:#}"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    // The web page's add saved what it keeps, were it to write `history.json`.
+    let kept: Value = std::fs::read_to_string(fixture.data().join("history.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    assert_ne!(
+        kept.pointer("/checks/api/points")
+            .and_then(Value::as_array)
+            .and_then(|points| points.last())
+            .map(|point| point["up"].clone()),
+        Some(json!(true)),
+        "the web page's check stays out of the window's history: {kept}"
+    );
+    window.shutdown();
+}

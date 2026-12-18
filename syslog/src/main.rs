@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use ut_logwin::hit::field_lines;
 use ut_logwin::{Hit, Level};
 use ut_plugin_kit::command::Program;
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::text::{fill, one_line, shortened};
 
 use crate::group::Group;
@@ -292,8 +292,10 @@ impl Plugin {
         }
     }
 
-    fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
     fn range_text(&self, minutes: u64) -> String {
@@ -311,7 +313,7 @@ impl Plugin {
     /// Reads the system once, keeps what it found, and tells the window.
     fn read_now(&self) {
         let words = self.words;
-        if !self.for_tools() && guard(&self.snapshot).is_none() {
+        if self.watches() && guard(&self.snapshot).is_none() {
             self.peer
                 .status(&fill(words.reading, &[("log", self.log_name)]), "waiting");
         }
@@ -327,19 +329,20 @@ impl Plugin {
                     Some(shortened(&one_line(&format!("{error:#}")), REASON_MOST));
             }
         }
-        if !self.for_tools() {
+        if self.watches() {
             self.say_how();
             self.peer.changed(SOURCES, None);
             self.peer.changed(ERRORS, None);
         }
     }
 
-    /// What is known, read first when nothing is (a run for agents reads when asked).
+    /// What is known, read first when nothing is (a run for agents or the web page reads when
+    /// asked).
     fn known(&self) -> Result<Arc<Snapshot>> {
         let old = guard(&self.snapshot).as_ref().is_none_or(|snapshot| {
             now_millis() - snapshot.at > i64::try_from(self.refresh.as_millis()).unwrap_or(i64::MAX)
         });
-        if self.for_tools() && old {
+        if !self.watches() && old {
             self.read_now();
         }
         if let Some(snapshot) = guard(&self.snapshot).clone() {
@@ -1066,7 +1069,12 @@ impl Plugin {
                 Ok(json!({"open": {"view": LOG, "item": format!("q{SEP}{at}")}}))
             }
             "refresh" => {
-                self.wake();
+                // No rounds to wake in a run that reads when asked: read now.
+                if self.watches() {
+                    self.wake();
+                } else {
+                    self.read_now();
+                }
                 Ok(json!({"note": words.reading_again}))
             }
             other => bail!("no action {other:?}"),
@@ -1238,7 +1246,7 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents acts on nothing: held here, whatever is asked.
-        if plugin.for_tools() && method == "action/run" {
+        if !plugin.hello.person_acts() && method == "action/run" {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -1252,10 +1260,15 @@ impl rpc::Plugin for Shared {
         }
     }
 
+    /// For the web page: read when asked, nothing told, actions as in the window.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
     fn start(self: Arc<Self>) {
         let plugin = Arc::clone(&self.0);
-        // A run for agents reads when asked.
-        if plugin.for_tools() {
+        // A run for agents or the web page reads when asked.
+        if !plugin.watches() {
             return;
         }
         let (wake, woken) = std::sync::mpsc::channel();

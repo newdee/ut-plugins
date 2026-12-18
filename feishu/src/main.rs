@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use ut_plugin_kit::kept::Kept as KeptFile;
 pub use ut_plugin_kit::rpc::ASKED_WITHIN;
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 
@@ -81,6 +82,9 @@ pub struct Plugin {
     calendar: calendar::Weeks,
     /// UnifyTerm reads a message's `format` (0.24): a rich-text message is given as Markdown.
     rich: bool,
+    hello: Hello,
+    /// Where no rounds run (the web page's run): the round read when asked.
+    pub asked: Mutex<sync::Asked>,
 }
 
 impl Plugin {
@@ -88,18 +92,25 @@ impl Plugin {
         // UnifyTerm's `locale` (the system's, from 0.11); the settings' `locale` over it.
         let words = Words::for_locale(&hello.locale);
         let folder = hello.data_dir.as_deref();
-        let kept_at = folder.map(|dir| dir.join("state.json"));
-        let kept = kept_at.as_deref().map(Kept::load).unwrap_or_default();
+        let kept_file: Option<KeptFile<Kept>> =
+            folder.map(|dir| KeptFile::new(Some(dir.join("state.json"))));
+        let kept = kept_file.as_ref().map(KeptFile::get).unwrap_or_default();
         let lark = Lark::from_setting(hello.settings.get("lark_cli"))
             .map_err(|error| format!("{error:#}"));
         let read = Settings::read(hello);
         Self {
-            calendar: calendar::Weeks::new(lark.clone(), peer.clone(), words, read.poll),
+            calendar: calendar::Weeks::new(
+                lark.clone(),
+                peer.clone(),
+                words,
+                read.poll,
+                !hello.reads_when_asked(),
+            ),
             peer,
             lark,
             inbox: Mutex::new(Inbox {
                 kept,
-                kept_at,
+                kept_file,
                 ..Inbox::default()
             }),
             words,
@@ -110,7 +121,15 @@ impl Plugin {
             wake: Mutex::new(None),
             sends: AtomicU64::new(0),
             rich: hello.host_at_least(0, 24),
+            hello: hello.clone(),
+            asked: Mutex::new(sync::Asked::default()),
         }
+    }
+
+    /// The window's run reads in rounds and tells the window; every other run (agents, the web
+    /// page) reads when asked and tells nothing.
+    pub fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
     pub fn inbox(&self) -> std::sync::MutexGuard<'_, Inbox> {
@@ -171,7 +190,14 @@ impl Plugin {
     fn items(&self, params: &Value) -> Value {
         let filter = Filter::named(params.get("filter").and_then(Value::as_str));
         let query = params.get("query").and_then(Value::as_str);
-        let mut items = self.inbox().items(filter, query, self.words);
+        let mut items = {
+            let mut inbox = self.inbox();
+            // A chat read in another run (the window, the web page) is read here too.
+            if self.hello.person_acts() {
+                inbox.reload_kept();
+            }
+            inbox.items(filter, query, self.words)
+        };
         // A chat with an agent's draft says so in the list (and the list changes when one comes).
         if let Some(store) = &self.store {
             for item in &mut items {
@@ -237,7 +263,7 @@ impl Plugin {
             self.badge(&inbox);
         }
         drop(inbox);
-        if changed {
+        if changed && self.watches() {
             self.peer.changed(VIEW, Some(&[chat.to_owned()]));
         }
         Ok(thread)
@@ -246,23 +272,33 @@ impl Plugin {
     /// Tells the count of unread chats. Called with the inbox held, so the request loop and the
     /// sync tell their counts in the order they changed it, and the last one told is right.
     pub fn badge(&self, inbox: &Inbox) {
+        if !self.watches() {
+            return;
+        }
         self.peer.notify(
             "badge",
             &json!({"view": VIEW, "count": inbox.unread_count()}),
         );
     }
 
-    fn action(&self, params: &Value) -> Result<Value> {
+    fn action(self: &Arc<Self>, params: &Value) -> Result<Value> {
         match rpc::text(params, "action")? {
             "reply" => self.reply(params),
             // In the calendar: UnifyTerm lists the events again, and so reads them from Feishu.
             "refresh" if params.get("view").and_then(Value::as_str) == Some(calendar::VIEW) => {
                 self.calendar.all_stale();
-                self.peer.changed(calendar::VIEW, None);
+                if self.watches() {
+                    self.peer.changed(calendar::VIEW, None);
+                }
                 Ok(json!({"note": self.words.calendar_read}))
             }
-            "refresh" => {
+            "refresh" if self.watches() => {
                 self.wake();
+                Ok(json!({"note": self.words.refreshing}))
+            }
+            // No rounds here: one read now, whatever the age of the last.
+            "refresh" => {
+                sync::when_asked(self, true);
                 Ok(json!({"note": self.words.refreshing}))
             }
             other => bail!("no action {other:?}"),
@@ -293,8 +329,15 @@ impl Plugin {
         {
             store.clear_draft(chat);
         }
-        self.peer.changed(VIEW, Some(&[chat.to_owned()]));
-        self.wake();
+        if self.watches() {
+            self.peer.changed(VIEW, Some(&[chat.to_owned()]));
+            self.wake();
+        } else {
+            self.asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .stale();
+        }
         Ok(json!({"note": self.words.sent}))
     }
 
@@ -339,39 +382,56 @@ impl Plugin {
     }
 }
 
-impl rpc::Plugin for Plugin {
+/// The plugin as the protocol's loop holds it: shared with the threads that read.
+struct Shared(Arc<Plugin>);
+
+impl rpc::Plugin for Shared {
     fn manifest(&self) -> Value {
-        self.manifest_of()
+        self.0.manifest_of()
     }
 
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
+        let plugin = &self.0;
+        // The web page's run has no rounds: the chats are read when asked, at most once a poll.
+        if method == "items/list" && plugin.hello.person_acts() && !plugin.watches() {
+            sync::when_asked(plugin, false);
+        }
         match method {
-            "items/list" => Ok(self.items(params)),
-            "thread/get" => Ok(self.thread(params)?),
-            "events/list" => Ok(self.events(params)?),
-            "action/run" => Ok(self.action(params)?),
-            "tool/call" => Ok(tools::call(self, params)),
+            "items/list" => Ok(plugin.items(params)),
+            "thread/get" => Ok(plugin.thread(params)?),
+            "events/list" => Ok(plugin.events(params)?),
+            "action/run" => Ok(plugin.action(params)?),
+            "tool/call" => Ok(tools::call(plugin, params)),
             "file/get" => Err(Refusal::new(rpc::FAILED, "this version shows no files")),
             other => Err(Refusal::no_method(other)),
         }
     }
 
+    /// For the web page: no event connection and no rounds (the chats read when asked), the
+    /// read marks shared, nothing told.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
     /// Only the window's run looks for news: a run for `ut plugin check` ends at once, and one for
     /// agents' tools (`ut mcp`) answers its tools and nothing more.
     fn start(self: Arc<Self>) {
+        let plugin = &self.0;
         let (wake, woken) = std::sync::mpsc::channel();
-        *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
-        let syncing = Arc::clone(&self);
+        *plugin.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        let syncing = Arc::clone(plugin);
         std::thread::spawn(move || sync::run(&syncing, &woken));
-        if self.settings.calendar {
-            self.calendar.read_this_week();
+        if plugin.settings.calendar {
+            plugin.calendar.read_this_week();
         }
     }
 }
 
 fn main() {
     // The sync's thread ends with the process; a lark-cli it waits for ends by itself (a read).
-    rpc::serve("feishu", Plugin::greeted);
+    rpc::serve("feishu", |hello, peer| {
+        Shared(Arc::new(Plugin::greeted(hello, peer)))
+    });
 }
 
 #[cfg(test)]

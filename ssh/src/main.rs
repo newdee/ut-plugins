@@ -24,6 +24,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
+use ut_plugin_kit::kept::Kept as KeptFile;
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::text::{one_line, shortened};
 
@@ -74,7 +75,8 @@ pub struct Plugin {
     ssh_add: std::result::Result<Program, String>,
     step: Duration,
     read: Mutex<Option<Arc<Read>>>,
-    probes: Mutex<BTreeMap<String, Probe>>,
+    /// What probes found, kept in the folder and shared with the other runs.
+    probes: KeptFile<BTreeMap<String, Probe>>,
     probing: Mutex<BTreeSet<String>>,
     tunnels: Arc<Tunnels>,
     /// Held while the tunnels are looked at and written: the timer, each tunnel's thread and the
@@ -206,12 +208,7 @@ impl Plugin {
             |folder| expanded(folder, &home, &home),
         );
         let folder = hello.data_dir.clone();
-        let window = hello.started_for == StartedFor::Window;
-        let probes = folder
-            .as_ref()
-            .filter(|_| window)
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(PROBES_FILE)))
-            .unwrap_or_default();
+        let probes = KeptFile::new(folder.as_ref().map(|dir| dir.join(PROBES_FILE)));
         Self {
             peer,
             words: Words::of(hello.chinese()),
@@ -225,7 +222,7 @@ impl Plugin {
                 .map_err(|error| format!("{error:#}")),
             step: Duration::from_secs(hello.number("probe_seconds", PROBE_DEFAULT, 1, 30)),
             read: Mutex::new(None),
-            probes: Mutex::new(probes),
+            probes,
             probing: Mutex::new(BTreeSet::new()),
             tunnels: Arc::new(Tunnels::default()),
             saving: Mutex::new(()),
@@ -239,8 +236,27 @@ impl Plugin {
         self.hello.started_for == StartedFor::Tools
     }
 
-    fn probes(&self) -> MutexGuard<'_, BTreeMap<String, Probe>> {
-        self.probes.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The window's run tells the window; every other run (agents, the web page) tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
+    }
+
+    /// The tunnels and their states: the window's run's own; another run's, as the window's run
+    /// last wrote them (none when no window wrote them lately).
+    fn tunnel_states(&self) -> BTreeMap<String, tunnels::Tunnel> {
+        if self.hello.owns_window() {
+            return self.tunnels.states().clone();
+        }
+        let kept: tunnels::Kept = self
+            .folder
+            .as_ref()
+            .map(|dir| ut_plugin_kit::state::load(&dir.join(TUNNELS_FILE)))
+            .unwrap_or_default();
+        if chrono::Utc::now().timestamp_millis() - kept.written < tools::KEPT_FOR_MS {
+            kept.tunnels
+        } else {
+            BTreeMap::new()
+        }
     }
 
     fn probing(&self) -> MutexGuard<'_, BTreeSet<String>> {
@@ -296,12 +312,9 @@ impl Plugin {
         Arc::new(self.read_now(!self.for_tools()))
     }
 
-    /// The probes as kept: in a run for agents, as the window's run last wrote them.
+    /// What the probes found, as the newest file has it (any run's probes).
     pub fn kept_probes(&self) -> BTreeMap<String, Probe> {
-        match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(PROBES_FILE)),
-            _ => self.probes().clone(),
-        }
+        self.probes.get()
     }
 
     /// A window's run reads again, and tells UnifyTerm what changed.
@@ -384,7 +397,7 @@ impl Plugin {
     /// Writes `tunnels.json` for the runs for agents. Only the window's run owns tunnels and writes
     /// it: a run for agents (which UnifyTerm stops too) never does, here where it is written.
     fn save_tunnels(&self) {
-        if self.for_tools() {
+        if !self.hello.owns_window() {
             return;
         }
         if let Some(dir) = &self.folder {
@@ -554,7 +567,7 @@ impl Plugin {
 
     fn tunnel_rows(&self) -> Value {
         let read = self.current();
-        let states = self.tunnels.states().clone();
+        let states = self.tunnel_states();
         let mut rows = Vec::new();
         let mut shown = BTreeSet::new();
         for host in read
@@ -568,7 +581,12 @@ impl Plugin {
         }
         // One running for a host since gone from the config is still shown: it can be stopped.
         for (alias, tunnel) in &states {
-            if !shown.contains(alias) && self.tunnels.running(alias) {
+            let running = if self.hello.owns_window() {
+                self.tunnels.running(alias)
+            } else {
+                matches!(tunnel.state, State::Starting | State::Running)
+            };
+            if !shown.contains(alias) && running {
                 rows.push(self.tunnel_row(alias, "", Some(tunnel)));
             }
         }
@@ -822,7 +840,7 @@ impl Plugin {
     fn tunnel_details(&self, config: &Config, alias: &str) -> Value {
         let words = self.words;
         let host = find_host(config, alias);
-        let tunnel = self.tunnels.states().get(alias).cloned();
+        let tunnel = self.tunnel_states().get(alias).cloned();
         let row = self.tunnel_row(
             alias,
             &host.map(forwards_of).unwrap_or_default(),
@@ -931,6 +949,11 @@ impl Plugin {
                 let count = self.probe_hosts(read.config.hosts.clone());
                 Ok(json!({"note": format!("{} ({count})", words.probing_all)}))
             }
+            // A tunnel lives as long as the run that started it: only the window's run starts
+            // and stops one (the web page's run is stopped when its page goes).
+            "start" | "stop" if !self.hello.owns_window() => {
+                Ok(json!({"note": words.tunnels_in_window}))
+            }
             "start" => {
                 let alias = rpc::text(params, "item")?;
                 let read = self.current();
@@ -1025,7 +1048,9 @@ impl Plugin {
         if count == 0 {
             return 0;
         }
-        self.peer.changed(HOSTS, None);
+        if self.watches() {
+            self.peer.changed(HOSTS, None);
+        }
         let queue = Arc::new(Mutex::new(queue));
         for _ in 0..PROBES_AT_ONCE.min(count) {
             let plugin = Arc::clone(self);
@@ -1055,18 +1080,18 @@ impl Plugin {
             address: probe_address(host),
             reach,
         };
-        {
-            let mut probes = self.probes();
-            probes.insert(host.alias.clone(), probe);
-            // Only the window's run writes what it keeps (a run for agents is refused every
-            // action before this; held here, where it is written, too).
-            if let (Some(dir), false) = (&self.folder, self.for_tools()) {
-                let _ = ut_plugin_kit::state::save(&dir.join(PROBES_FILE), &*probes);
-            }
+        // On the newest file: what another run probed meanwhile stays. A run for agents writes
+        // nothing (it is refused every action before this; held here, where it is written, too).
+        if self.hello.person_acts() {
+            let _ = self
+                .probes
+                .change(|probes| probes.insert(host.alias.clone(), probe));
         }
         self.probing().remove(&host.alias);
-        self.peer
-            .changed(HOSTS, Some(&[format!("h{SEP}{}", host.alias)]));
+        if self.watches() {
+            self.peer
+                .changed(HOSTS, Some(&[format!("h{SEP}{}", host.alias)]));
+        }
     }
 }
 
@@ -1149,7 +1174,7 @@ impl rpc::Plugin for Shared {
         let plugin = &self.0;
         // A run for agents probes nothing and starts nothing. Held here, not left to what
         // UnifyTerm asks of it.
-        if plugin.for_tools() && method == "action/run" {
+        if !plugin.hello.person_acts() && method == "action/run" {
             return Err(anyhow::anyhow!("a run for agents only reads").into());
         }
         match method {
@@ -1160,6 +1185,12 @@ impl rpc::Plugin for Shared {
             "tool/call" => Ok(tools::call(plugin, params)),
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: hosts and keys read when asked, probes shared, the window's tunnels
+    /// shown (started and stopped in the window only), nothing told.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

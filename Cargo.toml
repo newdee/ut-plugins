@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["aws", "checks", "db", "discovery", "docker", "elasticsearch", "feishu", "files", "git", "github", "gsc", "ics", "jobs", "kafka", "kit", "logwin", "loki", "mcp", "nats", "procs", "queues", "queuewin", "rabbitmq", "rocketmq", "rss", "ssh", "syslog", "tailscale", "telegram", "temporal", "testkit", "updates", "xtask"]
+members = ["aws", "checks", "cloudflare", "db", "discovery", "docker", "elasticsearch", "feishu", "files", "git", "github", "gsc", "ics", "jobs", "kafka", "kit", "logwin", "loki", "mcp", "nats", "procs", "queues", "queuewin", "rabbitmq", "rocketmq", "rss", "ssh", "syslog", "tailscale", "telegram", "temporal", "testkit", "updates", "xtask"]
 
 [workspace.package]
 edition = "2024"

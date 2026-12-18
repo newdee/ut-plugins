@@ -216,10 +216,12 @@ impl Client {
             .http_status_as_error(false)
             .user_agent(user_agent);
         if let Some(proxy) = proxy {
-            config = config
-                .proxy(Some(ureq::Proxy::new(proxy).map_err(|error| {
-                    anyhow::anyhow!("the proxy {proxy}: {error}")
-                })?));
+            config = config.proxy(Some(ureq::Proxy::new(proxy).map_err(|error| {
+                anyhow::anyhow!(
+                    "the proxy {}: {error}",
+                    ut_plugin_kit::address::without_user(proxy)
+                )
+            })?));
         }
         Ok(Self {
             agent: config.build().into(),

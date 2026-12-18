@@ -28,7 +28,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::kept::Kept;
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::series::History;
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{by_count, fill, one_line, shortened};
@@ -120,8 +121,9 @@ const LAG_WARN_DEFAULT: u64 = 1000;
 const PEEK_DEFAULT: u64 = 20;
 /// What one read of a connection may take in the window.
 const READ_WITHIN: Duration = Duration::from_secs(30);
-/// What a read or a peek UnifyTerm waits for (a list, a tool) may take: it waits about 10 s.
-pub const ASKED_WITHIN: Duration = Duration::from_secs(8);
+/// What a read or a peek UnifyTerm waits for (a list, a tool) may take: the kit's (UnifyTerm waits
+/// 10 s).
+pub use ut_plugin_kit::rpc::ASKED_WITHIN;
 /// How long UnifyTerm may take to give a secret.
 const SECRET_WITHIN: Duration = Duration::from_secs(5);
 /// The charts keep this many milliseconds: an hour.
@@ -240,7 +242,8 @@ pub struct Plugin {
     pub peek_count: usize,
     named: Vec<Connection>,
     problems: Vec<String>,
-    added: Mutex<Vec<Connection>>,
+    /// The connections added (kept in the folder, shared with the other runs).
+    added: Kept<Vec<Connection>>,
     clients: Mutex<HashMap<String, Slot>>,
     known: Mutex<HashMap<String, Known>>,
     charts: Mutex<HashMap<String, History>>,
@@ -262,11 +265,7 @@ impl Plugin {
         let folder = hello.data_dir.clone();
         let (named, problems) =
             named_connections(hello.settings.get("connections"), product, words);
-        let mut added: Vec<Connection> = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(kept::ADDED_FILE)))
-            .unwrap_or_default();
-        added.retain(|one| named.iter().all(|kept| kept.name != one.name));
+        let added = Kept::new(folder.as_ref().map(|dir| dir.join(kept::ADDED_FILE)));
         Self {
             product,
             peer,
@@ -288,7 +287,7 @@ impl Plugin {
             .unwrap_or(engines::PEEK_MOST),
             named,
             problems,
-            added: Mutex::new(added),
+            added,
             clients: Mutex::new(HashMap::new()),
             known: Mutex::new(HashMap::new()),
             charts: Mutex::new(HashMap::new()),
@@ -350,22 +349,27 @@ impl Plugin {
         self.nouns().topics
     }
 
-    pub fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it reads in rounds, keeps the lag, and tells the window. Every other
+    /// run (agents, the web page) reads when asked and tells nothing.
+    pub fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
+    }
+
+    /// Tells the window `view` changed (a run that reads when asked tells nothing).
+    fn tell_changed(&self, view: &str) {
+        if self.watches() {
+            self.peer.changed(view, None);
+        }
     }
 
     fn host(&self, (major, minor): (u64, u64)) -> bool {
         self.hello.host_at_least(major, minor)
     }
 
-    /// Every connection: the settings' first, then those added in the window (in a run for
-    /// agents, as the window's run last kept them).
+    /// Every connection: the settings' first, then those added (by any run: the newest file).
     pub fn connections(&self) -> Vec<Connection> {
         let mut all = self.named.clone();
-        let added: Vec<Connection> = match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(kept::ADDED_FILE)),
-            _ => guard(&self.added).clone(),
-        };
+        let added = self.added.get();
         all.extend(
             added
                 .into_iter()
@@ -493,7 +497,7 @@ impl Plugin {
         let oldest = now_millis() - SPAN;
         guard(&self.charts)
             .retain(|_, history| history.last_time().is_some_and(|last| last >= oldest));
-        if !self.for_tools() {
+        if self.watches() {
             self.keep_lags();
             self.say_how();
             for view in [CONNECTIONS, TOPICS, GROUPS] {
@@ -581,6 +585,15 @@ impl Plugin {
     fn wake(&self) {
         if let Some(wake) = guard(&self.wake).as_ref() {
             let _ = wake.send(());
+        }
+    }
+
+    /// Reads again soon: the window's rounds woken, else (no rounds) now.
+    fn read_soon(&self) {
+        if self.watches() {
+            self.wake();
+        } else {
+            self.read_all(ASKED_WITHIN);
         }
     }
 
@@ -1000,7 +1013,7 @@ impl Plugin {
     }
 
     fn manifest_again(&self) {
-        if !self.for_tools() {
+        if self.watches() {
             self.peer.manifest_changed(&self.manifest_of());
         }
     }
@@ -1009,7 +1022,7 @@ impl Plugin {
 
     fn rows(&self, params: &Value) -> Result<Value> {
         let view = rpc::text(params, "view")?;
-        if self.for_tools() && view != MESSAGES {
+        if !self.watches() && view != MESSAGES {
             self.read_if_old();
         }
         let filter = params.get("filter").and_then(Value::as_str).unwrap_or("");
@@ -1620,7 +1633,7 @@ impl Plugin {
         let item = params.get("item").and_then(Value::as_str).unwrap_or("");
         match action {
             "refresh" => {
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": words.reading_again}))
             }
             "peek" | "peek_requeue" => {
@@ -1647,7 +1660,7 @@ impl Plugin {
                     messages,
                 });
                 self.manifest_again();
-                self.peer.changed(MESSAGES, None);
+                self.tell_changed(MESSAGES);
                 let note = fill(
                     if engine.peek_is_harmless() {
                         words.peeked
@@ -1826,9 +1839,12 @@ impl Plugin {
 
     // ---- Connections (the sources view) ----
 
-    fn save<T: serde::Serialize>(&self, file: &str, value: &T) -> Result<()> {
-        let dir = self.folder.as_ref().with_context(|| self.words.no_folder)?;
-        ut_plugin_kit::state::save(&dir.join(file), value)
+    /// What is changed is kept: there is a folder to keep it in.
+    fn saved(&self) -> Result<()> {
+        self.folder
+            .as_ref()
+            .map(drop)
+            .with_context(|| self.words.no_folder)
     }
 
     fn sources_asked(&self, method: &str, params: &Value) -> Result<Value> {
@@ -1845,13 +1861,13 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let before = {
-                    let mut added = guard(&self.added);
+                self.saved()?;
+                // On the newest file: what another run changed meanwhile stays.
+                self.added.change(|added| -> Result<()> {
                     let one = added
                         .iter_mut()
                         .find(|one| one.name == id)
                         .with_context(|| words.gone)?;
-                    let before = one.clone();
                     let mut changed = one.clone();
                     let text = |field: &str| one_line(asked.text(field)).trim().to_owned();
                     for (field, into) in [
@@ -1879,16 +1895,10 @@ impl Plugin {
                     let changed = normalized(changed, self.product);
                     check(&changed, self.product, words)?;
                     *one = changed;
-                    before
-                };
-                if let Err(error) = self.save(kept::ADDED_FILE, &*guard(&self.added)) {
-                    if let Some(one) = guard(&self.added).iter_mut().find(|one| one.name == id) {
-                        *one = before;
-                    }
-                    return Err(error);
-                }
+                    Ok(())
+                })??;
                 self.forget(&id);
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": words.changed}))
             }
             "sources/remove" => {
@@ -1896,18 +1906,15 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let (at, gone) = {
-                    let mut added = guard(&self.added);
+                self.saved()?;
+                self.added.change(|added| -> Result<()> {
                     let at = added
                         .iter()
                         .position(|one| one.name == id)
                         .with_context(|| words.gone)?;
-                    (at, added.remove(at))
-                };
-                if let Err(error) = self.save(kept::ADDED_FILE, &*guard(&self.added)) {
-                    guard(&self.added).insert(at, gone);
-                    return Err(error);
-                }
+                    added.remove(at);
+                    Ok(())
+                })??;
                 self.forget(&id);
                 Ok(json!({"note": words.removed}))
             }
@@ -1932,10 +1939,10 @@ impl Plugin {
         if peeked_here {
             *guard(&self.peeked) = None;
             self.manifest_again();
-            self.peer.changed(MESSAGES, None);
+            self.tell_changed(MESSAGES);
         }
         for view in [CONNECTIONS, TOPICS, GROUPS] {
-            self.peer.changed(view, None);
+            self.tell_changed(view);
         }
     }
 
@@ -1967,13 +1974,17 @@ impl Plugin {
             self.product,
         );
         check(&connection, self.product, words)?;
-        guard(&self.added).push(connection);
-        if let Err(error) = self.save(kept::ADDED_FILE, &*guard(&self.added)) {
-            guard(&self.added).retain(|one| one.name != name);
-            return Err(error);
-        }
+        self.saved()?;
+        // On the newest file: a name another run took meanwhile is refused.
+        self.added.change(|added| -> Result<()> {
+            if added.iter().any(|one| one.name == name) {
+                bail!("{}", words.taken);
+            }
+            added.push(connection);
+            Ok(())
+        })??;
         self.forget(&name);
-        self.wake();
+        self.read_soon();
         Ok(json!({"id": name, "note": words.added}))
     }
 
@@ -2318,7 +2329,8 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents acts on nothing and changes no list: held here, whatever is asked.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -2335,6 +2347,12 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: read when asked, nothing told, no lag kept (the window's), the
+    /// connections changed on the newest file.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

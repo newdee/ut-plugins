@@ -669,3 +669,88 @@ fn an_upgrade_s_manager_is_checked_again_a_minute_later() {
     );
     client.shutdown();
 }
+
+/// Started for the web page beside the window: it says so; it lists what the window
+/// checked without asking any manager; a package held on either side is held on both (one
+/// file); refresh checks every manager now and keeps the holds; nothing is told.
+#[test]
+fn a_run_for_the_web_page_shares_the_checks_and_holds_and_checks_on_refresh() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let mut window = fixture.start(StartedFor::Window, "0.40.0");
+    checked(&mut window);
+    let calls = fixture.calls("");
+    let mut web = WebRun::start(
+        Path::new(&plugin()),
+        &fixture.folder.path().join("data"),
+        &fixture.settings(),
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let (demo, app) = (id(&["p", "brew", "demo"]), id(&["p", "brew", "demo-app"]));
+    let rows = |web: &mut WebRun, filter: &str| -> Vec<Value> {
+        web.call("rows/list", &json!({"view": "packages", "filter": filter}))
+            .expect("rows")["rows"]
+            .as_array()
+            .expect("rows")
+            .clone()
+    };
+    let held = |web: &mut WebRun| -> Vec<String> {
+        rows(web, "Held")
+            .iter()
+            .filter(|row| row["parent"].is_string())
+            .map(|row| row["id"].as_str().expect("an id").to_owned())
+            .collect()
+    };
+    assert!(
+        rows(&mut web, "All")
+            .iter()
+            .any(|row| row["id"] == demo.as_str()),
+        "the window's check"
+    );
+    assert_eq!(fixture.calls(""), calls, "listing asks no manager");
+
+    web.call(
+        "action/run",
+        &json!({"action": "hold", "view": "packages", "item": demo}),
+    )
+    .expect("held");
+    act(&mut window, "packages", "hold", Some(&app)).expect("held");
+    let (in_window, _) = list(&mut window, "packages", Some("Held"));
+    let in_window: Vec<String> = ids(&in_window)
+        .into_iter()
+        .filter(|one| one.starts_with('p'))
+        .collect();
+    assert_eq!(
+        in_window,
+        [demo.clone(), app.clone()],
+        "the web page's hold too"
+    );
+    assert_eq!(
+        held(&mut web),
+        [demo.clone(), app.clone()],
+        "the window's hold too"
+    );
+
+    fixture.write("brew", "out", &json!({
+        "formulae": [{"name": "demo", "installed_versions": ["1.0"], "current_version": "2.5", "pinned": false}],
+        "casks": [{"name": "demo-app", "installed_versions": ["3.0"], "current_version": "3.1"}]
+    }).to_string());
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "packages"}),
+    )
+    .expect("checked");
+    assert!(fixture.calls("") > calls, "refresh asks the managers");
+    let all = rows(&mut web, "Held");
+    let demo_row = all
+        .iter()
+        .find(|row| row["id"] == demo.as_str())
+        .expect("demo");
+    assert_eq!(demo_row["cells"]["available"], "2.5", "checked now");
+    assert_eq!(held(&mut web), [demo, app], "the holds kept");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}

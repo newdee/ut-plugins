@@ -21,6 +21,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::http::{Fetcher, Got, Marks};
+use ut_plugin_kit::kept::Kept as SharedFile;
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue, Proposals};
 use ut_plugin_kit::text::one_line;
@@ -47,6 +48,8 @@ const POLL_DEFAULT: u64 = 900;
 const DAYS_MOST: i64 = 92;
 /// The calendars agents proposed (0.22).
 const PROPOSALS_FILE: &str = "proposals.json";
+/// The calendars added here.
+const ADDED_FILE: &str = "calendars.json";
 /// How often the window's run looks for proposals the run for agents kept.
 const PROPOSALS_EVERY: Duration = Duration::from_secs(2);
 const COLORS: [&str; 6] = ["blue", "green", "magenta", "cyan", "yellow", "red"];
@@ -168,7 +171,16 @@ fn cache_name(name: &str) -> String {
 pub struct Ics {
     pub peer: Peer,
     pub words: &'static Words,
-    pub cals: Mutex<Vec<Cal>>,
+    /// The settings' calendars.
+    named: Vec<Cal>,
+    /// The calendars added here, kept in the folder and shared with the other runs.
+    added: SharedFile<Vec<Cal>>,
+    /// Held while a calendar read is kept or a calendar removed: one removed while it was read
+    /// is not kept again.
+    held: Mutex<()>,
+    /// The window's run: it reads every `poll` and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    watches: bool,
     problems: Vec<String>,
     /// The person's addresses: their answer to an event is the attendee with one of them.
     emails: Vec<String>,
@@ -191,18 +203,9 @@ pub struct Ics {
 
 impl Ics {
     fn greeted(hello: &Hello, peer: Peer) -> Self {
-        let (mut cals, problems) = from_settings(hello.settings.get("calendars"));
+        let (named, problems) = from_settings(hello.settings.get("calendars"));
         let folder = hello.data_dir.clone();
-        if let Some(dir) = &folder {
-            let added: Vec<Cal> = ut_plugin_kit::state::load(&dir.join("calendars.json"));
-            for mut cal in added {
-                if !cals.iter().any(|kept| kept.name == cal.name) {
-                    cal.added = true;
-                    cal.color = color_or(Some(&cal.color), cals.len());
-                    cals.push(cal);
-                }
-            }
-        }
+        let added = SharedFile::new(folder.as_ref().map(|dir| dir.join(ADDED_FILE)));
         let emails = match hello.settings.get("email") {
             Some(Value::String(one)) => vec![one.trim().to_lowercase()],
             Some(Value::Array(many)) => many
@@ -222,7 +225,10 @@ impl Ics {
         let plugin = Self {
             peer,
             words: Words::of(hello.chinese()),
-            cals: Mutex::new(cals),
+            named,
+            added,
+            held: Mutex::new(()),
+            watches: !hello.reads_when_asked(),
             problems,
             emails,
             poll: Duration::from_secs(hello.number("poll_seconds", POLL_DEFAULT, 1, 7 * 86_400)),
@@ -240,8 +246,42 @@ impl Ics {
         plugin
     }
 
-    pub fn cals(&self) -> MutexGuard<'_, Vec<Cal>> {
-        self.cals.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Every calendar: the settings', then those added here (by any run: the newest file).
+    pub fn cals(&self) -> Vec<Cal> {
+        let mut cals = self.named.clone();
+        for mut cal in self.added.get() {
+            if !cals.iter().any(|kept| kept.name == cal.name) {
+                cal.added = true;
+                cal.color = color_or(Some(&cal.color), cals.len());
+                cals.push(cal);
+            }
+        }
+        cals
+    }
+
+    /// The calendars as a run that does not watch reads them: what was kept (by the window's run
+    /// too) since; read now when nothing was kept, or the oldest copy is older than `poll`. How
+    /// many could not be read, and the first reason.
+    pub fn read_when_asked(&self) -> (usize, Option<String>) {
+        self.load_kept();
+        if self.loaded().is_empty() || self.kept_age().is_none_or(|age| age >= self.poll) {
+            return self.read_all(true);
+        }
+        (0, None)
+    }
+
+    /// Tells the window `view` changed (a run that reads when asked tells nothing).
+    fn tell_changed(&self, view: &str) {
+        if self.watches {
+            self.peer.changed(view, None);
+        }
+    }
+
+    /// Tells the window the manifest changed (the calendars' filters).
+    fn manifest_again(&self) {
+        if self.watches {
+            self.peer.manifest_changed(&self.manifest_of());
+        }
     }
 
     pub fn loaded(&self) -> MutexGuard<'_, HashMap<String, Loaded>> {
@@ -271,7 +311,7 @@ impl Ics {
 
     fn manifest_of(&self) -> Value {
         let words = self.words;
-        let cals = self.cals().clone();
+        let cals = self.cals();
         let names: Vec<&str> = cals.iter().map(|cal| cal.name.as_str()).collect();
         // A calendar's fields: the add form's, and (UnifyTerm 0.21) the sources view's.
         let fields = json!([
@@ -350,7 +390,7 @@ impl Ics {
         if to.saturating_sub(from) > DAYS_MOST * 86_400_000 {
             bail!("at most {DAYS_MOST} days at a time");
         }
-        let cals = self.cals().clone();
+        let cals = self.cals();
         let loaded = self.loaded();
         let mut events = Vec::new();
         for (index, cal) in cals.iter().enumerate() {
@@ -411,6 +451,10 @@ impl Ics {
                 self.loaded()
                     .values_mut()
                     .for_each(|kept| kept.marks = Marks::default());
+                if !self.watches {
+                    // Nothing reads in the background here: read now, within UnifyTerm's wait.
+                    self.read_all(true);
+                }
                 self.wake();
                 Ok(json!({"note": words.refreshing}))
             }
@@ -438,16 +482,15 @@ impl Ics {
                     .set_secret(&format!("url:{name}"), &url, SECRET_WITHIN)?;
                 let count = self.cals().len();
                 let color = color_or(Some(&field("color")), count);
-                self.cals().push(Cal {
+                let cal = Cal {
                     name: name.clone(),
                     color,
                     url: None,
                     added: true,
                     secret: None,
-                });
+                };
                 // Not kept in the folder: nothing of it is left, its link neither.
-                if let Err(error) = self.save_added() {
-                    self.cals().retain(|cal| cal.name != name);
+                if let Err(error) = self.keep_added(cal) {
                     let _ = self
                         .peer
                         .delete_secret(&format!("url:{name}"), SECRET_WITHIN);
@@ -455,7 +498,7 @@ impl Ics {
                 }
                 self.wake();
                 // Its filter, and `x`, now (UnifyTerm 0.20); an older UnifyTerm passes over it.
-                self.peer.manifest_changed(&self.manifest_of());
+                self.manifest_again();
                 Ok(json!({"note": words.added}))
             }
             "remove" => {
@@ -478,7 +521,7 @@ impl Ics {
     /// Tells UnifyTerm 0.21 the sources view is to be read again: a calendar added, removed,
     /// recolored or read.
     fn sources_changed(&self) {
-        if self.components {
+        if self.components && self.watches {
             self.peer.changed(CALS, None);
         }
     }
@@ -504,8 +547,9 @@ impl Ics {
         }
         {
             // Held to the end, as a read that keeps a calendar holds them.
-            let mut cals = self.cals();
-            cals.retain(|cal| cal.name != name);
+            let _held = guard(&self.held);
+            self.added
+                .change(|added| added.retain(|cal| cal.name != name))?;
             self.loaded().remove(name);
             if let Some(dir) = &self.folder {
                 let base = dir.join("cache").join(cache_name(name));
@@ -514,10 +558,9 @@ impl Ics {
             }
         }
         self.failed().remove(name);
-        self.save_added()?;
-        self.peer.changed(VIEW, None);
+        self.tell_changed(VIEW);
         self.sources_changed();
-        self.peer.manifest_changed(&self.manifest_of());
+        self.manifest_again();
         Ok(())
     }
 
@@ -529,7 +572,12 @@ impl Ics {
             bail!("no sources view {:?}", asked.view);
         }
         match method {
-            "sources/list" => Ok(sources::listed(&self.entries(), &self.proposed())),
+            "sources/list" => {
+                if !self.watches {
+                    self.read_when_asked();
+                }
+                Ok(sources::listed(&self.entries(), &self.proposed()))
+            }
             "sources/propose" => Ok(json!({"id": self.propose(&asked)?})),
             "sources/decline" => {
                 let proposals = self.proposals.as_ref().context("no folder")?;
@@ -554,19 +602,26 @@ impl Ics {
                 if !COLORS.contains(&color.as_str()) {
                     bail!("{}", words.no_such_color);
                 }
-                {
-                    let mut cals = self.cals();
-                    let cal = cals
-                        .iter_mut()
-                        .find(|cal| cache_name(&cal.name) == id)
-                        .ok_or_else(|| self.gone())?;
-                    if !cal.added {
-                        bail!("{}", words.in_settings_only);
-                    }
-                    cal.color = color;
+                let cal = self
+                    .cals()
+                    .into_iter()
+                    .find(|cal| cache_name(&cal.name) == id)
+                    .ok_or_else(|| self.gone())?;
+                if !cal.added {
+                    bail!("{}", words.in_settings_only);
                 }
-                self.save_added()?;
-                self.peer.changed(VIEW, None);
+                // On the newest file: the other run's calendars stay.
+                let found = self.added.change(|added| {
+                    added
+                        .iter_mut()
+                        .find(|one| one.name == cal.name)
+                        .map(|one| one.color = color)
+                        .is_some()
+                })?;
+                if !found {
+                    return Err(self.gone());
+                }
+                self.tell_changed(VIEW);
                 self.sources_changed();
                 Ok(json!({"note": words.recolored}))
             }
@@ -617,15 +672,15 @@ impl Ics {
         }
         let count = self.cals().len();
         let color = color_or(Some(asked.text("color")), count);
+        self.keep_added(Cal {
+            name: name.clone(),
+            color,
+            url: None,
+            added: true,
+            secret: Some(secret.clone()),
+        })?;
         {
-            let mut cals = self.cals();
-            cals.push(Cal {
-                name: name.clone(),
-                color,
-                url: None,
-                added: true,
-                secret: Some(secret.clone()),
-            });
+            let _held = guard(&self.held);
             self.keep_file(&name, &text, &marks);
             self.loaded().insert(
                 name.clone(),
@@ -635,17 +690,12 @@ impl Ics {
                 },
             );
         }
-        if let Err(error) = self.save_added() {
-            self.cals().retain(|cal| cal.name != name);
-            self.loaded().remove(&name);
-            return Err(error);
-        }
         // Its read just now is its last: no failure from before shows.
         self.failed().remove(&name);
-        self.peer.changed(VIEW, None);
+        self.tell_changed(VIEW);
         self.sources_changed();
         // Its filter now (UnifyTerm 0.20).
-        self.peer.manifest_changed(&self.manifest_of());
+        self.manifest_again();
         Ok(json!({"id": cache_name(&name), "note": words.added_read}))
     }
 
@@ -671,14 +721,9 @@ impl Ics {
         if !color.is_empty() && !COLORS.contains(&color) {
             bail!("{}", words.no_such_color);
         }
-        // The window's run may have added calendars since this run started: its file says.
-        let added: Vec<Cal> = self
-            .folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join("calendars.json")))
-            .unwrap_or_default();
+        // The calendars of the newest file: those another run added since this run started too.
         let waiting = proposals.of(CALS);
-        if self.cals().iter().chain(&added).any(|cal| cal.name == name)
+        if self.cals().iter().any(|cal| cal.name == name)
             || waiting
                 .iter()
                 .any(|proposal| proposal.fields.get("name") == Some(&name))
@@ -725,7 +770,7 @@ impl Ics {
     /// link's secret), where it is from, how its last read went, when, how many events.
     fn entries(&self) -> Vec<Entry> {
         let words = self.words;
-        let cals = self.cals().clone();
+        let cals = self.cals();
         let failed = self.failed().clone();
         let loaded = self.loaded();
         cals.iter()
@@ -772,17 +817,21 @@ impl Ics {
             .collect()
     }
 
-    fn save_added(&self) -> Result<()> {
-        let Some(dir) = &self.folder else {
-            return Ok(());
-        };
-        let added: Vec<Cal> = self
-            .cals()
-            .iter()
-            .filter(|cal| cal.added)
-            .cloned()
-            .collect();
-        ut_plugin_kit::state::save(&dir.join("calendars.json"), &added)
+    /// `cal` added to the newest file: refused when another run took its name meanwhile.
+    fn keep_added(&self, cal: Cal) -> Result<()> {
+        let words = self.words;
+        self.added.change(|added| {
+            if self
+                .named
+                .iter()
+                .chain(added.iter())
+                .any(|one| one.name == cal.name)
+            {
+                bail!("{}", words.taken);
+            }
+            added.push(cal);
+            Ok(())
+        })?
     }
 
     fn wake(&self) {
@@ -815,7 +864,7 @@ impl Ics {
             Ok(fetcher) => fetcher.clone(),
             Err(why) => return (self.cals().len(), Some(why.clone())),
         };
-        let cals = self.cals().clone();
+        let cals = self.cals();
         let mut jobs = Vec::new();
         for cal in cals {
             let url = self.url_of(&cal);
@@ -861,15 +910,15 @@ impl Ics {
                             &json!({"text": format!("ics: {name}: {problem}")}),
                         );
                     }
-                    // With the calendars held, as `remove` holds them: one removed while it was
-                    // read is not kept again, in memory or in the folder.
-                    let cals = self.cals();
-                    if !cals.iter().any(|cal| cal.name == name) {
+                    // Held, as `remove` holds it: one removed while it was read (in this run, or
+                    // gone from the newest file) is not kept again, in memory or in the folder.
+                    let held = guard(&self.held);
+                    if !self.cals().iter().any(|cal| cal.name == name) {
                         continue;
                     }
                     self.keep_file(&name, &text, &marks);
                     self.loaded().insert(name, Loaded { calendar, marks });
-                    drop(cals);
+                    drop(held);
                 }
                 Err(error) => {
                     failed += 1;
@@ -1031,7 +1080,12 @@ impl rpc::Plugin for Ics {
 
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         match method {
-            "events/list" => Ok(self.list(params)?),
+            "events/list" => {
+                if !self.watches {
+                    self.read_when_asked();
+                }
+                Ok(self.list(params)?)
+            }
             "action/run" => Ok(self.action(params)?),
             "tool/call" => Ok(tools::call(self, params)),
             method @ ("sources/list" | "sources/add" | "sources/update" | "sources/remove"
@@ -1040,12 +1094,22 @@ impl rpc::Plugin for Ics {
         }
     }
 
+    /// For the web page: the calendars read when asked (as agents read them), nothing told, the
+    /// calendars added, recolored or removed on the newest file.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
     fn start(self: Arc<Self>) {
         let (wake, woken) = std::sync::mpsc::channel();
         *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
         self.watch_proposals();
         std::thread::spawn(move || self.sync(&woken));
     }
+}
+
+fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn main() {

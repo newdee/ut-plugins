@@ -83,7 +83,10 @@ impl Http {
                     "{}",
                     fill(
                         words.bad_proxy,
-                        &[("proxy", proxy), ("why", &one_line(&error.to_string()))]
+                        &[
+                            ("proxy", &ut_plugin_kit::address::without_user(proxy)),
+                            ("why", &one_line(&error.to_string()))
+                        ]
                     )
                 )
             })?;

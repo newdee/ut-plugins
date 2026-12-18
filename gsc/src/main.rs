@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
+use ut_plugin_kit::kept::Kept as KeptFile;
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{by_count, fill, one_line};
@@ -94,7 +95,8 @@ pub struct Plugin {
     google: std::result::Result<Google, String>,
     period: u64,
     refresh: Duration,
-    keys: Mutex<Vec<Kept>>,
+    /// The keys added, kept in the folder and shared with the other runs.
+    keys: KeptFile<Vec<Kept>>,
     reads: Mutex<BTreeMap<String, KeyRead>>,
     /// Tokens by key name and secret.
     tokens: Mutex<HashMap<(String, String), Token>>,
@@ -111,10 +113,7 @@ impl Plugin {
     fn greeted(hello: &Hello, peer: Peer) -> Self {
         let words = Words::of(hello.chinese());
         let folder = hello.data_dir.clone();
-        let keys: Vec<Kept> = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(KEYS_FILE)))
-            .unwrap_or_default();
+        let keys = KeptFile::new(folder.as_ref().map(|dir| dir.join(KEYS_FILE)));
         let user_agent = format!("unifyterm-gsc/{}", env!("CARGO_PKG_VERSION"));
         Self {
             words,
@@ -129,7 +128,7 @@ impl Plugin {
                 REFRESH_LEAST,
                 REFRESH_MOST,
             )),
-            keys: Mutex::new(keys),
+            keys,
             reads: Mutex::new(BTreeMap::new()),
             tokens: Mutex::new(HashMap::new()),
             asked: Mutex::new(HashMap::new()),
@@ -140,20 +139,19 @@ impl Plugin {
         }
     }
 
-    fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
     fn google(&self) -> Result<&Google> {
         self.google.as_ref().map_err(|error| anyhow!("{error}"))
     }
 
-    /// The keys: in a run for agents, as the window's run last kept them.
+    /// The keys, as the newest file has them (another run's too).
     fn keys(&self) -> Vec<Kept> {
-        match (&self.folder, self.for_tools()) {
-            (Some(dir), true) => ut_plugin_kit::state::load(&dir.join(KEYS_FILE)),
-            _ => guard(&self.keys).clone(),
-        }
+        self.keys.get()
     }
 
     /// What was read of each key, by name.
@@ -240,9 +238,10 @@ impl Plugin {
         guard(&self.asked).clear();
     }
 
-    /// A run for agents: reads when nothing was read within `refresh_seconds`.
+    /// A run that does not watch (agents, the web page): reads when a key was never read, or
+    /// not within `refresh_seconds`.
     pub fn read_if_old(&self) {
-        if !self.for_tools() {
+        if self.watches() {
             return;
         }
         let fresh = i64::try_from(self.refresh.as_millis()).unwrap_or(i64::MAX);
@@ -399,7 +398,7 @@ impl Plugin {
 
     /// Tells UnifyTerm the views changed and says how it is in the status line.
     fn told(&self) {
-        if self.for_tools() {
+        if !self.watches() {
             return;
         }
         for view in [KEYS, SITES, QUERIES, PAGES, SITEMAPS] {
@@ -459,6 +458,15 @@ impl Plugin {
         }
     }
 
+    /// Reads again soon: the window's rounds woken, else (no rounds) now.
+    fn read_soon(&self) {
+        if self.watches() {
+            self.wake();
+        } else {
+            self.read_all();
+        }
+    }
+
     fn watch(&self, woken: &Receiver<()>) {
         if let Err(why) = &self.google {
             self.peer.status(why, "wrong");
@@ -489,7 +497,7 @@ impl Plugin {
             .unwrap_or_default();
         match action {
             "read" => {
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": words.reading}))
             }
             "open" => {
@@ -522,7 +530,9 @@ impl Plugin {
                 let result = self.google()?.inspect(&token, site, page, language)?;
                 let (note, lines) = inspection(words, &result);
                 guard(&self.inspected).insert(format!("{key}{SEP}{site}{SEP}{page}"), lines);
-                self.peer.changed(PAGES, Some(&[item.to_owned()]));
+                if self.watches() {
+                    self.peer.changed(PAGES, Some(&[item.to_owned()]));
+                }
                 Ok(json!({"note": note}))
             }
             other => bail!("no action {other:?}"),
@@ -555,11 +565,15 @@ impl Plugin {
                     secret: secret.clone(),
                 };
                 let sites = self.tried(&kept)?;
-                let mut keys = guard(&self.keys).clone();
-                keys.push(kept);
-                self.save(&keys)?;
-                *guard(&self.keys) = keys;
-                self.wake();
+                // On the newest file: a name another run took meanwhile is refused.
+                self.change_keys(|keys| {
+                    if keys.iter().any(|one| one.name == name) {
+                        bail!("{}", words.taken);
+                    }
+                    keys.push(kept);
+                    Ok(())
+                })?;
+                self.read_soon();
                 Ok(json!({"id": name, "note": self.found_note(&sites)}))
             }
             "sources/update" => {
@@ -572,28 +586,28 @@ impl Plugin {
                     secret: secret.clone(),
                 };
                 let sites = self.tried(&kept)?;
-                let mut keys = guard(&self.keys).clone();
-                let one = keys
-                    .iter_mut()
-                    .find(|one| one.name == id)
-                    .with_context(|| words.gone)?;
-                *one = kept;
-                self.save(&keys)?;
-                *guard(&self.keys) = keys;
+                self.change_keys(|keys| {
+                    let one = keys
+                        .iter_mut()
+                        .find(|one| one.name == id)
+                        .with_context(|| words.gone)?;
+                    *one = kept;
+                    Ok(())
+                })?;
                 guard(&self.tokens).retain(|(name, kept), _| *name != id || *kept == *secret);
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": self.found_note(&sites)}))
             }
             "sources/remove" => {
                 let id = asked.id()?.to_owned();
-                let mut keys = guard(&self.keys).clone();
-                let before = keys.len();
-                keys.retain(|one| one.name != id);
-                if keys.len() == before {
-                    bail!("{}", words.gone);
-                }
-                self.save(&keys)?;
-                *guard(&self.keys) = keys;
+                self.change_keys(|keys| {
+                    let before = keys.len();
+                    keys.retain(|one| one.name != id);
+                    if keys.len() == before {
+                        bail!("{}", words.gone);
+                    }
+                    Ok(())
+                })?;
                 guard(&self.tokens).retain(|(name, _), _| *name != id);
                 guard(&self.reads).remove(&id);
                 self.told();
@@ -628,9 +642,11 @@ impl Plugin {
         note
     }
 
-    fn save(&self, keys: &[Kept]) -> Result<()> {
-        let dir = self.folder.as_ref().with_context(|| self.words.no_folder)?;
-        ut_plugin_kit::state::save(&dir.join(KEYS_FILE), &keys)
+    /// The keys changed by `change` on the newest file (what another run changed meanwhile
+    /// stays).
+    fn change_keys(&self, change: impl FnOnce(&mut Vec<Kept>) -> Result<()>) -> Result<()> {
+        self.folder.as_ref().with_context(|| self.words.no_folder)?;
+        self.keys.change(change)?
     }
 
     fn entries(&self) -> Vec<Entry> {
@@ -777,7 +793,8 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents asks nothing of Google but reads, and changes no list.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -791,6 +808,11 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: read when asked, nothing told, the keys changed on the newest file.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

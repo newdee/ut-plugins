@@ -2211,3 +2211,151 @@ fn a_start_written_with_slashes_is_shown_in_the_system_s_separators() {
     // Done on a thread, as big trees are.
     until("the copy", || fixture.path("src/notes.txt").is_file());
 }
+
+/// Started for the web page beside the window: it says so; it starts in the window's folder
+/// and browses on its own (the window's view and what agents read stay); it offers no second
+/// "up" for `h`; a path copied is answered for the phone's clipboard; giving to agents is the
+/// window's; a place added on either side is the other's at once; nothing is told.
+#[test]
+fn a_run_for_the_web_page_browses_on_its_own_and_shares_the_places() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new();
+    let mut window = fixture.window();
+    run(&mut window, "enter", Some(&fixture.id("docs")), None).expect("into docs");
+    // The window's own listing writes its filter for agents: before what is compared.
+    rows(&mut window, "files", None);
+    let kept_before = fixture.kept();
+    let mut web = WebRun::start(
+        std::path::Path::new(&plugin()),
+        fixture.data.path(),
+        &fixture.settings(),
+    );
+    assert_eq!(web.manifest["startedFor"], "web");
+    let has = |manifest: &Value, id: &str| {
+        manifest["actions"]
+            .as_array()
+            .expect("actions")
+            .iter()
+            .any(|action| action["id"] == id)
+    };
+    assert!(
+        !has(&web.manifest, "up_h"),
+        "no second \"up\" on the web page"
+    );
+    let web_names = |web: &mut WebRun, view: &str| -> Vec<String> {
+        let answer = web.call("rows/list", &json!({"view": view})).expect("rows");
+        let rows: Vec<Row> = serde_json::from_value(answer["rows"].clone()).expect("rows");
+        rows.iter().map(|row| row.id.clone()).collect()
+    };
+    assert_eq!(web_names(&mut web, "files"), [fixture.id("docs/guide.md")]);
+
+    web.call("action/run", &json!({"action": "up", "view": "files"}))
+        .expect("up on the web page");
+    assert!(web_names(&mut web, "files").contains(&fixture.id("notes.txt")));
+    assert_eq!(
+        rows(&mut window, "files", None)
+            .iter()
+            .map(|row| row.id.clone())
+            .collect::<Vec<_>>(),
+        [fixture.id("docs/guide.md")]
+    );
+    let copied = web
+        .call(
+            "action/run",
+            &json!({"action": "path", "view": "files", "item": fixture.id("notes.txt"),
+                    "items": [fixture.id("notes.txt"), fixture.id("blob.bin")]}),
+        )
+        .expect("a path copied");
+    assert_eq!(
+        copied,
+        json!({"copy": format!("{}\n{}", fixture.id("notes.txt"), fixture.id("blob.bin"))})
+    );
+    let given = web
+        .call(
+            "action/run",
+            &json!({"action": "give", "view": "files", "item": fixture.id("notes.txt"),
+                    "items": [fixture.id("notes.txt")]}),
+        )
+        .expect("answered with a note");
+    assert_eq!(
+        given["note"],
+        "Agents are given files in UnifyTerm's window on the computer: give them there"
+    );
+    assert_eq!(
+        fixture.kept(),
+        kept_before,
+        "the window's view and what agents read stay as the window wrote them"
+    );
+
+    web.call(
+        "action/run",
+        &json!({"action": "place_add", "view": "places"}),
+    )
+    .expect("a place added on the web page");
+    let root = fixture.id("");
+    assert!(
+        rows(&mut window, "places", None)
+            .iter()
+            .any(|row| row.id == root),
+        "the web page's place in the window"
+    );
+    run_on(
+        &mut window,
+        "places",
+        "place_remove",
+        Some(&root),
+        None,
+        None,
+    )
+    .expect("removed in the window");
+    assert!(!web_names(&mut web, "places").contains(&root));
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(1))),
+        Vec::<String>::new()
+    );
+    window.shutdown();
+}
+
+/// The web page's run tells nothing later: a copy is answered when done; a file that is not
+/// there is said to be gone, for opening it as for the trash.
+#[test]
+fn a_run_for_the_web_page_answers_what_it_did_when_done() {
+    use ut_testkit::web::WebRun;
+    let fixture = Fixture::new();
+    let mut web = WebRun::start(
+        std::path::Path::new(&plugin()),
+        fixture.data.path(),
+        &fixture.settings(),
+    );
+    let into = fixture.id("src");
+    let done = web
+        .call(
+            "action/run",
+            &json!({"action": "copy", "view": "files", "item": fixture.id("notes.txt"),
+                    "items": [fixture.id("notes.txt")], "form": {"path": into}}),
+        )
+        .expect("copied on the web page");
+    assert!(
+        fixture.path("src/notes.txt").is_file(),
+        "copied before the answer"
+    );
+    assert!(
+        done["note"]
+            .as_str()
+            .is_some_and(|note| note.starts_with("Copied: 1 → ")),
+        "{done}"
+    );
+    let gone = fixture.id("no-such.txt");
+    for action in ["open", "trash"] {
+        let refused = web
+            .call(
+                "action/run",
+                &json!({"action": action, "view": "files", "item": gone, "items": [gone]}),
+            )
+            .expect_err("nothing there");
+        assert_eq!(
+            refused["message"], "It is not there any more: no-such.txt",
+            "{action}"
+        );
+    }
+}

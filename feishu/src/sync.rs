@@ -6,7 +6,8 @@
 //! one seen twice is taken once). Then Feishu is asked which newest messages were read.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::sync::{Arc, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use chrono::{DateTime, Local, TimeDelta};
@@ -29,6 +30,60 @@ const NEW_CHAT_SLACK: TimeDelta = TimeDelta::minutes(1);
 const READ_MOST: usize = 50;
 /// The most pages of search results read in a round.
 const SEARCH_PAGES: &str = "3";
+/// How long a request waits for the round it started (the web page's run): within UnifyTerm's
+/// wait; a round that takes longer goes on, and the next request shows what it read.
+const ASKED_WAIT: Duration = Duration::from_secs(6);
+
+/// The rounds of a run with no rounds of its own (the web page's): read when asked.
+#[derive(Debug, Default)]
+pub struct Asked {
+    /// When the last round began (the next searches from a little before it).
+    since: Option<DateTime<Local>>,
+    /// When a round was last started.
+    at: Option<Instant>,
+    running: bool,
+}
+
+impl Asked {
+    /// The next request reads again, whatever the age of the last round (a reply was sent).
+    pub fn stale(&mut self) {
+        self.at = None;
+    }
+}
+
+/// Where no rounds run: one round now when the last is a poll old (`now`: whatever its age),
+/// waited for up to [`ASKED_WAIT`]; none when one runs already.
+pub fn when_asked(plugin: &Arc<Plugin>, now: bool) {
+    let since = {
+        let mut asked = plugin.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let fresh = asked
+            .at
+            .is_some_and(|at| at.elapsed() < plugin.settings.poll);
+        if asked.running || (fresh && !now) {
+            return;
+        }
+        asked.running = true;
+        asked.at = Some(Instant::now());
+        asked.since
+    };
+    let (done, ended) = std::sync::mpsc::channel();
+    let reading = Arc::clone(plugin);
+    std::thread::spawn(move || {
+        let began = Local::now();
+        let read = round(&reading, since);
+        if let Err(error) = &read {
+            eprintln!("feishu: {error:#}");
+        }
+        let mut asked = reading.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.running = false;
+        if read.is_ok() {
+            asked.since = Some(began);
+        }
+        drop(asked);
+        let _ = done.send(());
+    });
+    let _ = ended.recv_timeout(ASKED_WAIT);
+}
 
 /// Rounds until the plugin ends: one at once, then one each `poll`, or when woken.
 pub fn run(plugin: &Plugin, woken: &Receiver<()>) {
@@ -115,7 +170,7 @@ fn round(plugin: &Plugin, since: Option<DateTime<Local>>) -> Result<()> {
         arrivals.extend(told);
         unread.extend(failed);
         // The first round reads many chats: the list is shown as it fills.
-        if since.is_none() {
+        if since.is_none() && plugin.watches() {
             plugin.peer.notify("view/changed", &json!({"view": VIEW}));
         }
     }
@@ -189,6 +244,9 @@ fn tell(
     arrivals: &[Arrival],
     first: bool,
 ) {
+    if !plugin.watches() {
+        return;
+    }
     // Told with the inbox held: see [`Plugin::badge`].
     let inbox = plugin.inbox();
     let now = snapshot(plugin, &inbox);

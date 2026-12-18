@@ -14,6 +14,7 @@ use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use rustls_pki_types::PrivatePkcs8KeyDer;
 use rustls_pki_types::pem::PemObject as _;
 use serde_json::{Value, json};
+use ut_plugin_kit::address::without_user;
 use ut_plugin_kit::text::fill;
 
 use crate::words::Words;
@@ -213,9 +214,10 @@ impl Google {
         };
         let mut through = config();
         if let Some(proxy) = proxy {
-            through = through.proxy(Some(
-                ureq::Proxy::new(proxy).with_context(|| format!("the proxy {proxy}"))?,
-            ));
+            through = through
+                .proxy(Some(ureq::Proxy::new(proxy).with_context(|| {
+                    format!("the proxy {}", without_user(proxy))
+                })?));
         }
         let pretend = std::env::args().skip_while(|one| one != PRETEND).nth(1);
         let (token_url, api) = match pretend {

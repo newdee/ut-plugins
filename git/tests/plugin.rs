@@ -327,6 +327,44 @@ fn act(client: &mut Client, action: &str, view: &str, items: &[String]) -> anyho
         .map(|done| serde_json::to_value(done).expect("JSON"))
 }
 
+/// Started for the web page: it says so, reads the repositories when asked, keeps what it
+/// read within its refresh, reads again on refresh (no rounds to wake), and tells nothing.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_on_refresh() {
+    use ut_testkit::web::{WebRun, methods};
+    let world = World::new();
+    let settings = json!({"roots": [world.root().to_string_lossy()], "depth": 3,
+                          "refresh_seconds": 600});
+    let program = PathBuf::from(env!("CARGO_BIN_EXE_unifyterm-git"));
+    let mut web = WebRun::start(&program, &world.folder.path().join("data"), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    let clean = world.id("clean");
+    let state_of = |web: &mut WebRun| -> String {
+        let answer = web
+            .call("rows/list", &json!({"view": "repos", "filter": "All"}))
+            .expect("listed");
+        let row = answer["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["id"] == clean.as_str())
+            .cloned()
+            .expect("the clean repository shown");
+        let state = &row["cells"]["state"];
+        state.get("text").unwrap_or(state).to_string()
+    };
+    let before = state_of(&mut web);
+    write(&world.root().join("clean").join("later.txt"), "later\n");
+    assert_eq!(state_of(&mut web), before, "kept within the refresh");
+    web.call("action/run", &json!({"action": "refresh", "view": "repos"}))
+        .expect("refreshed");
+    assert_ne!(state_of(&mut web), before, "read again on refresh");
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(2))),
+        Vec::<String>::new()
+    );
+}
+
 #[test]
 #[allow(clippy::too_many_lines)]
 fn unifyterm_0_26_shows_the_repositories_with_work_left_first() {

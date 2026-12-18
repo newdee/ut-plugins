@@ -21,7 +21,8 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::kept::Kept as SharedFile;
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::text::{by_count, fill, one_line, shortened};
 
 use crate::managers::{Manager, Package};
@@ -128,10 +129,10 @@ pub struct Plugin {
     peer: Peer,
     pub words: &'static Words,
     hello: Hello,
-    folder: Option<PathBuf>,
     pub places: BTreeMap<Manager, Place>,
     check_every: Duration,
-    kept: Mutex<Kept>,
+    /// What was found and held, kept in the folder and shared with the other runs.
+    kept: SharedFile<Kept>,
     /// The managers being checked now.
     checking: Mutex<BTreeSet<Manager>>,
     /// Every manager is to be checked at the next wake (`R`).
@@ -287,11 +288,7 @@ pub fn ago(at: i64, now: i64) -> String {
 
 impl Plugin {
     fn greeted(hello: &Hello, peer: Peer) -> Self {
-        let folder = hello.data_dir.clone();
-        let kept = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join(KEPT_FILE)))
-            .unwrap_or_default();
+        let kept = SharedFile::new(hello.data_dir.as_ref().map(|dir| dir.join(KEPT_FILE)));
         Self {
             peer,
             words: Words::of(hello.chinese()),
@@ -299,8 +296,7 @@ impl Plugin {
             check_every: Duration::from_secs(
                 3600 * hello.number("check_hours", CHECK_HOURS, 1, 168),
             ),
-            folder,
-            kept: Mutex::new(kept),
+            kept,
             checking: Mutex::new(BTreeSet::new()),
             all_now: AtomicBool::new(false),
             rechecks: Mutex::new(Vec::new()),
@@ -309,33 +305,38 @@ impl Plugin {
         }
     }
 
-    fn for_tools(&self) -> bool {
-        self.hello.started_for != StartedFor::Window
+    /// The window's run: it checks in the background and tells the window. Every other run
+    /// (agents, the web page) checks when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
     }
 
-    pub fn kept(&self) -> MutexGuard<'_, Kept> {
-        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    /// What is kept, as the newest file has it (another run's checks and holds too).
+    pub fn kept(&self) -> Kept {
+        self.kept.get()
+    }
+
+    /// Tells the window the tables and the line changed (a run that is not the window's tells
+    /// nothing).
+    fn tell(&self, kept: Option<&Kept>) {
+        if !self.watches() {
+            return;
+        }
+        self.peer.changed(PACKAGES, None);
+        self.peer.changed(MANAGERS, None);
+        if let Some(kept) = kept {
+            let (text, tone) = self.line(kept);
+            self.peer.status(&text, tone);
+        }
     }
 
     fn checking(&self) -> MutexGuard<'_, BTreeSet<Manager>> {
         self.checking.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What is kept: in a run for agents, as the window's run last wrote it.
+    /// What is kept, as the newest file has it.
     pub fn kept_now(&self) -> Kept {
-        if self.for_tools()
-            && let Some(dir) = &self.folder
-        {
-            return ut_plugin_kit::state::load(&dir.join(KEPT_FILE));
-        }
-        self.kept().clone()
-    }
-
-    fn save(&self, kept: &Kept) {
-        if let Some(dir) = &self.folder {
-            let _ = std::fs::create_dir_all(dir);
-            let _ = ut_plugin_kit::state::save(&dir.join(KEPT_FILE), kept);
-        }
+        self.kept()
     }
 
     fn manifest_of(&self) -> Value {
@@ -403,8 +404,7 @@ impl Plugin {
         }
         self.checking()
             .extend(programs.iter().map(|(manager, _)| *manager));
-        self.peer.changed(PACKAGES, None);
-        self.peer.changed(MANAGERS, None);
+        self.tell(None);
         let found: Vec<(Manager, Check)> = std::thread::scope(|scope| {
             let asked: Vec<_> = programs
                 .iter()
@@ -417,24 +417,26 @@ impl Plugin {
                 .filter_map(|one| one.join().ok())
                 .collect()
         });
-        let kept = {
-            let mut kept = self.kept();
-            for (manager, check) in found {
-                kept.checks.insert(manager, check);
-            }
-            kept.clone()
-        };
-        self.save(&kept);
+        // On the newest file: each manager's check is its own; the holds stay.
+        let kept = self
+            .kept
+            .change(|kept| {
+                for (manager, check) in found {
+                    kept.checks.insert(manager, check);
+                }
+                kept.clone()
+            })
+            .unwrap_or_else(|error| {
+                eprintln!("updates: keeping the checks: {error:#}");
+                self.kept()
+            });
         {
             let mut checking = self.checking();
             for (manager, _) in &programs {
                 checking.remove(manager);
             }
         }
-        self.peer.changed(PACKAGES, None);
-        self.peer.changed(MANAGERS, None);
-        let (text, tone) = self.line(&kept);
-        self.peer.status(&text, tone);
+        self.tell(Some(&kept));
     }
 
     /// The line at the top: how many updates, by manager, and which failed.
@@ -520,7 +522,7 @@ impl Plugin {
     }
 
     fn watch(&self, woken: &Receiver<()>) {
-        let kept = self.kept().clone();
+        let kept = self.kept();
         if !kept.checks.is_empty() {
             let (text, tone) = self.line(&kept);
             self.peer.status(&text, tone);
@@ -878,9 +880,14 @@ impl Plugin {
         let words = self.words;
         let action = rpc::text(params, "action")?;
         if action == "refresh" {
-            self.all_now.store(true, Ordering::Relaxed);
-            self.wake();
-            return Ok(json!({"note": words.checking_now}));
+            if self.watches() {
+                self.all_now.store(true, Ordering::Relaxed);
+                self.wake();
+                return Ok(json!({"note": words.checking_now}));
+            }
+            // Nothing checks in the background here: checked now, answered when done.
+            self.check(&self.found());
+            return Ok(json!({"note": words.checked_now}));
         }
         let id = rpc::text(params, "item")?;
         match action {
@@ -908,19 +915,15 @@ impl Plugin {
             "hold" => {
                 let package = self.package(id)?;
                 let key = held_key(&package);
-                let (kept, now_held) = {
-                    let mut kept = self.kept();
+                // On the newest file: the other run's holds and checks stay.
+                let (kept, now_held) = self.kept.change(|kept| {
                     let now_held = kept.held.insert(key.clone());
                     if !now_held {
                         kept.held.remove(&key);
                     }
                     (kept.clone(), now_held)
-                };
-                self.save(&kept);
-                self.peer.changed(PACKAGES, None);
-                self.peer.changed(MANAGERS, None);
-                let (text, tone) = self.line(&kept);
-                self.peer.status(&text, tone);
+                })?;
+                self.tell(Some(&kept));
                 Ok(json!({"note": if now_held { words.now_held } else { words.released }}))
             }
             other => bail!("no action {other:?}"),
@@ -930,6 +933,10 @@ impl Plugin {
     /// Checks a manager again after an upgrade: its tab is the person's, and UnifyTerm does not
     /// say when it ends.
     fn recheck(&self, manager: Manager) {
+        if !self.watches() {
+            // Nothing checks in the background here: refresh checks it.
+            return;
+        }
         let at = Instant::now();
         self.rechecks
             .lock()
@@ -948,7 +955,7 @@ impl rpc::Plugin for Shared {
 
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
-        if plugin.for_tools() && method == "action/run" {
+        if !plugin.hello.person_acts() && method == "action/run" {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -960,9 +967,15 @@ impl rpc::Plugin for Shared {
         }
     }
 
+    /// For the web page: what the window checked, read from the newest file; refresh checks
+    /// now; a hold kept on the newest file; nothing told.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
     fn start(self: Arc<Self>) {
         let plugin = Arc::clone(&self.0);
-        if plugin.for_tools() {
+        if !plugin.watches() {
             return;
         }
         let (wake, woken) = std::sync::mpsc::channel();

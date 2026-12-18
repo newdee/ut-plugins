@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::kept::Kept as KeptFile;
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{by_count, one_line, shortened};
 
@@ -100,11 +101,12 @@ pub struct Plugin {
     folders: Option<Folders>,
     folder: Option<PathBuf>,
     within: Duration,
-    probes: Mutex<Probes>,
+    /// What probes found, the person's servers, and the servers the person opened to agents'
+    /// calls: kept in the folder and shared with the other runs.
+    probes: KeptFile<Probes>,
     probing: Mutex<BTreeSet<String>>,
-    added: Mutex<Vec<Added>>,
-    /// The servers the person opened to agents' calls.
-    calls: Mutex<Calls>,
+    added: KeptFile<Vec<Added>>,
+    calls: KeptFile<Calls>,
 }
 
 impl Plugin {
@@ -127,18 +129,12 @@ impl Plugin {
             None => Folders::own(),
         };
         let folder = hello.data_dir.clone();
-        let added = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join("added.json")))
-            .unwrap_or_default();
-        let probes = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join("probes.json")))
-            .unwrap_or_default();
-        let calls = folder
-            .as_ref()
-            .map(|dir| ut_plugin_kit::state::load(&dir.join("calls.json")))
-            .unwrap_or_default();
+        let file = |name: &str| folder.as_ref().map(|dir| dir.join(name));
+        let (added, probes, calls) = (
+            KeptFile::new(file("added.json")),
+            KeptFile::new(file("probes.json")),
+            KeptFile::new(file("calls.json")),
+        );
         Self {
             peer,
             words: Words::of(hello.chinese()),
@@ -146,10 +142,10 @@ impl Plugin {
             folders,
             folder,
             within: Duration::from_secs(hello.number("probe_seconds", PROBE_DEFAULT, 5, 50)),
-            probes: Mutex::new(probes),
+            probes,
             probing: Mutex::new(BTreeSet::new()),
-            added: Mutex::new(added),
-            calls: Mutex::new(calls),
+            added,
+            calls,
         }
     }
 
@@ -163,36 +159,25 @@ impl Plugin {
         self.hello.host_at_least(0, 25)
     }
 
-    fn probes(&self) -> MutexGuard<'_, Probes> {
-        self.probes.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The window's run tells the window; every other run (agents, the web page) tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
+    }
+
+    fn tell_changed(&self, view: &str) {
+        if self.watches() {
+            self.peer.changed(view, None);
+        }
     }
 
     fn probing(&self) -> MutexGuard<'_, BTreeSet<String>> {
         self.probing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn added(&self) -> MutexGuard<'_, Vec<Added>> {
-        self.added.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn calls(&self) -> MutexGuard<'_, Calls> {
-        self.calls.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The servers open to calls as kept: in a run for agents, as the window's run last wrote
-    /// them (the person opens and closes them there).
+    /// The servers open to calls, as the newest file has them (the person opens and closes them
+    /// in the window or on the web page).
     pub fn kept_calls(&self) -> Calls {
-        match (&self.folder, self.hello.started_for) {
-            (Some(dir), StartedFor::Tools) => ut_plugin_kit::state::load(&dir.join("calls.json")),
-            _ => self.calls().clone(),
-        }
-    }
-
-    fn save_calls(&self, calls: &Calls) -> Result<()> {
-        match &self.folder {
-            Some(dir) => ut_plugin_kit::state::save(&dir.join("calls.json"), calls),
-            None => Ok(()),
-        }
+        self.calls.get()
     }
 
     fn manifest_of(&self) -> Value {
@@ -277,22 +262,15 @@ impl Plugin {
         (configs::servers(read.finds), read.unread)
     }
 
-    /// The person's list as kept: in a run for agents, as the window's run last wrote it (a run
-    /// for agents lives as long as the agent's session; the person adds and removes meanwhile).
-    /// What lists the servers and what reaches one read it here alike.
+    /// The person's list, as the newest file has it (a run lives long; the person adds and
+    /// removes meanwhile, in any run). What lists the servers and what reaches one read it alike.
     fn kept_added(&self) -> Vec<Added> {
-        match (&self.folder, self.hello.started_for) {
-            (Some(dir), StartedFor::Tools) => ut_plugin_kit::state::load(&dir.join("added.json")),
-            _ => self.added().clone(),
-        }
+        self.added.get()
     }
 
-    /// The probes as kept: in a run for agents, as the window's run last wrote them.
+    /// What the probes found, as the newest file has it (any run's probes).
     pub fn kept_probes(&self) -> Probes {
-        match (&self.folder, self.hello.started_for) {
-            (Some(dir), StartedFor::Tools) => ut_plugin_kit::state::load(&dir.join("probes.json")),
-            _ => self.probes().clone(),
-        }
+        self.probes.get()
     }
 
     /// A server's state as a row shows it.
@@ -673,7 +651,8 @@ impl Plugin {
         let action = rpc::text(params, "action")?;
         match action {
             "refresh" => {
-                self.peer.changed(SERVERS, None);
+                // Every list reads the agents' files anew: only the window is told to ask again.
+                self.tell_changed(SERVERS);
                 Ok(json!({"note": words.reread}))
             }
             "probe" => {
@@ -692,7 +671,7 @@ impl Plugin {
                 if !self.probing().insert(server.id.clone()) {
                     return Ok(json!({"note": words.already_probing}));
                 }
-                self.peer.changed(SERVERS, None);
+                self.tell_changed(SERVERS);
                 let plugin = Arc::clone(self);
                 std::thread::spawn(move || plugin.probe_and_keep(&server));
                 Ok(json!({"note": words.probing_one}))
@@ -714,20 +693,16 @@ impl Plugin {
                     bail!("{why}");
                 }
                 let now = chrono::Utc::now().timestamp_millis();
-                let open = {
-                    let mut calls = self.calls();
-                    let mut changed = calls.clone();
+                // On the newest file: switched from what it says now.
+                let open = self.calls.change(|calls| {
                     // Servers gone from every file leave the file (housekeeping). Until then one
                     // that comes back unchanged, at the same place, is the one the person opened:
                     // still open. Not on every reading: a file read while the person edits it
                     // would close its servers.
-                    changed.retain(|id, _| ids.contains(id));
-                    let open = kept::toggle(&mut changed, &server, now);
-                    self.save_calls(&changed)?;
-                    *calls = changed;
-                    open
-                };
-                self.peer.changed(SERVERS, None);
+                    calls.retain(|id, _| ids.contains(id));
+                    kept::toggle(calls, &server, now)
+                })?;
+                self.tell_changed(SERVERS);
                 let note = if open {
                     words.calls_turned_on
                 } else {
@@ -749,7 +724,7 @@ impl Plugin {
                     return Ok(json!({"note": words.nothing_to_probe}));
                 }
                 let count = queue.len();
-                self.peer.changed(SERVERS, None);
+                self.tell_changed(SERVERS);
                 let queue = Arc::new(Mutex::new(queue));
                 for _ in 0..PROBES_AT_ONCE.min(count) {
                     let plugin = Arc::clone(self);
@@ -814,29 +789,32 @@ impl Plugin {
             Outcome::SignIn => format!("{}: {}", server.name, words.sign_in),
         };
         let now = chrono::Utc::now().timestamp_millis();
-        let saved = {
-            let mut probes = self.probes();
-            // A server of the person's removed while it was probed: nothing of it is kept. Asked
-            // with the probes held: a removal takes it from the list before it takes its probe,
-            // so it is either seen gone here or its probe is taken after this one is kept.
-            if found.agent == Agent::You
-                && !self.added().iter().any(|added| added.name == found.name)
-            {
-                drop(probes);
-                self.probing().remove(&server.id);
-                self.peer.changed(SERVERS, None);
-                return;
+        // A server of the person's removed while it was probed: nothing of it is kept. Asked
+        // under the probes' lock: a removal (any run's) takes it from the list before it takes
+        // its probe, so it is either seen gone here or its probe is taken after this one is kept.
+        let saved = self.probes.change(|probes| {
+            let gone = found.agent == Agent::You
+                && !self
+                    .kept_added()
+                    .iter()
+                    .any(|added| added.name == found.name);
+            if !gone {
+                kept::keep(probes, server, now, outcome, description);
             }
-            kept::keep(&mut probes, server, now, outcome, description);
-            match &self.folder {
-                Some(dir) => ut_plugin_kit::state::save(&dir.join("probes.json"), &*probes),
-                None => Ok(()),
-            }
-        };
+            gone
+        });
         self.probing().remove(&server.id);
-        self.peer.changed(SERVERS, None);
+        self.tell_changed(SERVERS);
+        let saved = match saved {
+            Ok(true) => return,
+            Ok(false) => Ok(()),
+            Err(error) => Err(error),
+        };
         if self.sources_view() && found.agent == Agent::You {
-            self.peer.changed(ADDED, None);
+            self.tell_changed(ADDED);
+        }
+        if !self.watches() {
+            return;
         }
         match saved {
             Ok(()) => self
@@ -1010,33 +988,26 @@ impl Plugin {
                         .iter()
                         .any(|found| found.agent == Agent::You && found.name == id)
                 });
-                let (at, gone) = {
-                    let mut added = self.added();
+                // On the newest file: what another run changed meanwhile stays.
+                self.added.change(|added| -> Result<()> {
                     let at = added
                         .iter()
                         .position(|added| added.name == id)
                         .with_context(|| words.gone)?;
-                    (at, added.remove(at))
-                };
-                if let Err(error) = self.save_added() {
-                    self.added().insert(at, gone);
-                    return Err(error);
-                }
+                    added.remove(at);
+                    Ok(())
+                })??;
                 // Its secrets are UnifyTerm's to delete (the names in the last list).
                 if let Some(row) = &row {
-                    let mut calls = self.calls();
-                    if calls.remove(&row.id).is_some() {
-                        self.save_calls(&calls)?;
+                    if self.kept_calls().contains_key(&row.id) {
+                        self.calls.change(|calls| calls.remove(&row.id))?;
+                    }
+                    if self.kept_probes().contains_key(&row.id) {
+                        self.probes.change(|probes| probes.remove(&row.id))?;
                     }
                 }
-                if let Some(row) = row {
-                    let mut probes = self.probes();
-                    if let (Some(_), Some(dir)) = (probes.remove(&row.id), &self.folder) {
-                        ut_plugin_kit::state::save(&dir.join("probes.json"), &*probes)?;
-                    }
-                }
-                self.peer.changed(SERVERS, None);
-                self.peer.changed(ADDED, None);
+                self.tell_changed(SERVERS);
+                self.tell_changed(ADDED);
                 Ok(json!({"note": words.removed}))
             }
             "sources/update" => bail!("{}", words.not_changeable),
@@ -1052,7 +1023,7 @@ impl Plugin {
         if name.is_empty() {
             bail!("{}", words.name_needed);
         }
-        if self.added().iter().any(|added| added.name == name) {
+        if self.kept_added().iter().any(|added| added.name == name) {
             bail!("{}", words.taken);
         }
         let Some(FieldValue::Secret(url_secret)) = asked.fields.get("url") else {
@@ -1070,17 +1041,21 @@ impl Plugin {
             Some(FieldValue::Secret(secret)) => Some(secret.clone()),
             _ => None,
         };
-        self.added().push(Added {
+        let one = Added {
             name: name.clone(),
             url_secret: url_secret.clone(),
             token_secret,
-        });
-        if let Err(error) = self.save_added() {
-            self.added().retain(|added| added.name != name);
-            return Err(error);
-        }
-        self.peer.changed(SERVERS, None);
-        self.peer.changed(ADDED, None);
+        };
+        // On the newest file: a name another run took meanwhile is refused.
+        self.added.change(|added| {
+            if added.iter().any(|added| added.name == name) {
+                bail!("{}", words.taken);
+            }
+            added.push(one);
+            Ok(())
+        })??;
+        self.tell_changed(SERVERS);
+        self.tell_changed(ADDED);
         let (servers, _) = self.servers();
         if let Some(server) = servers.into_iter().find(|server| {
             server
@@ -1100,7 +1075,7 @@ impl Plugin {
         let (servers, _) = self.servers();
         let probes = self.kept_probes();
         let probing = self.probing().clone();
-        self.added()
+        self.kept_added()
             .iter()
             .map(|added| {
                 let server = servers.iter().find(|server| {
@@ -1149,13 +1124,6 @@ impl Plugin {
                 }
             })
             .collect()
-    }
-
-    fn save_added(&self) -> Result<()> {
-        let Some(dir) = &self.folder else {
-            return Ok(());
-        };
-        ut_plugin_kit::state::save(&dir.join("added.json"), &*self.added())
     }
 }
 
@@ -1239,8 +1207,7 @@ impl rpc::Plugin for Shared {
         // A run for agents probes nothing, acts on nothing and never writes the plugin's files
         // (the window's run does all three); it starts a server only for `mcp_call`. Held here,
         // not left to what UnifyTerm asks of it.
-        if plugin.hello.started_for == StartedFor::Tools
-            && (method == "action/run" || method.starts_with("sources/"))
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
         {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
@@ -1257,6 +1224,12 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: it reads when asked already; probes and the call switches on the newest
+    /// files, nothing told.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     /// A probe cut short by the end leaves no command behind.

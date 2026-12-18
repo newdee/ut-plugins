@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-telegram"
 description = "Telegram in UnifyTerm with your own account: your chats (opening on the unread ones), each chat's messages, and replies you write and send yourself; agents read and leave drafts after you say yes, never send."
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -18,14 +18,15 @@ mod tools;
 mod words;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
+use ut_plugin_kit::kept::Kept as Shared;
 use ut_plugin_kit::rpc::{self, ASKED_WITHIN, Hello, Peer, Refusal};
 use ut_plugin_kit::text::one_line;
 
@@ -85,9 +86,6 @@ pub struct Kept {
     /// never told), or until something new happens on them.
     #[serde(default)]
     pub read_here: HashMap<String, i64>,
-    /// A round has ended in this run (what is shown is not only what was kept).
-    #[serde(skip)]
-    pub synced: bool,
 }
 
 impl Kept {
@@ -148,8 +146,16 @@ pub struct GitHub {
     pub gh: std::result::Result<Gh, String>,
     pub words: &'static Words,
     pub settings: Settings,
-    kept: Mutex<Kept>,
-    kept_at: Option<PathBuf>,
+    /// What was read, kept in the folder and shared with the other runs (the read marks merge).
+    kept: Shared<Kept>,
+    /// The window's run: it syncs every `poll` and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    watches: bool,
+    /// A round has ended in this run (what is shown is not only what was kept): news is what
+    /// comes after it.
+    synced: AtomicBool,
+    /// When this run last read, where nothing syncs: read again when older than `poll`.
+    read_at: Mutex<Option<Instant>>,
     /// Asks the sync for a round now.
     wake: Mutex<Option<Sender<()>>>,
     action_within: Duration,
@@ -179,18 +185,16 @@ impl GitHub {
                 )
             })
             .map_err(|error| format!("{error:#}"));
-        let kept_at = hello.data_dir.as_ref().map(|dir| dir.join("state.json"));
-        let kept = kept_at
-            .as_deref()
-            .map(ut_plugin_kit::state::load::<Kept>)
-            .unwrap_or_default();
+        let kept = Shared::new(hello.data_dir.as_ref().map(|dir| dir.join("state.json")));
         Self {
             peer,
             gh,
             words: Words::of(hello.chinese()),
             settings: Settings::read(hello),
-            kept: Mutex::new(kept),
-            kept_at,
+            kept,
+            watches: !hello.reads_when_asked(),
+            synced: AtomicBool::new(false),
+            read_at: Mutex::new(None),
             wake: Mutex::new(None),
             action_within: hello.action_within(),
             rich: hello.host_at_least(0, 24),
@@ -218,8 +222,20 @@ impl GitHub {
         self.gh.as_ref().map_err(|why| anyhow::anyhow!("{why}"))
     }
 
-    fn kept(&self) -> MutexGuard<'_, Kept> {
-        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    /// What was read, as the newest file has it (another run's round and read marks too).
+    fn kept(&self) -> Kept {
+        self.kept.get()
+    }
+
+    /// Reads GitHub now when this run's last read is older than `poll`, where nothing syncs.
+    fn read_if_old(&self) {
+        if self.watches {
+            return;
+        }
+        let old = guard(&self.read_at).is_none_or(|at| at.elapsed() >= self.settings.poll);
+        if old {
+            self.round();
+        }
     }
 
     fn manifest_of(&self) -> Value {
@@ -446,6 +462,7 @@ impl GitHub {
             .and_then(Value::as_str)
             .map(str::to_lowercase)
             .filter(|query| !query.trim().is_empty());
+        self.read_if_old();
         let found = |texts: &[&str]| {
             query.as_ref().is_none_or(|query| {
                 texts
@@ -598,16 +615,22 @@ impl GitHub {
 
     /// Marks `note` read here at once, and on GitHub in the background.
     fn marked_read(&self, note: &Note) {
-        {
-            let mut kept = self.kept();
+        // On the newest file: the other run's marks stay.
+        let marked = self.kept.change(|kept| {
             if let Some(kept_note) = kept.notes.iter_mut().find(|kept| kept.id == note.id) {
                 kept_note.unread = false;
             }
             kept.read_here.insert(note.id.clone(), note.updated);
-            self.badge(&kept);
+            kept.clone()
+        });
+        match marked {
+            Ok(kept) => self.badge(&kept),
+            Err(error) => eprintln!("github: keeping {} read: {error:#}", note.id),
         }
-        self.peer
-            .changed(INBOX, Some(std::slice::from_ref(&note.id)));
+        if self.watches {
+            self.peer
+                .changed(INBOX, Some(std::slice::from_ref(&note.id)));
+        }
         if !self.settings.mark_read {
             return;
         }
@@ -624,6 +647,9 @@ impl GitHub {
 
     /// Tells the count of unread notifications (with what is kept held, so counts go in order).
     fn badge(&self, kept: &Kept) {
+        if !self.watches {
+            return;
+        }
         let count = kept.notes.iter().filter(|note| note.unread).count();
         self.peer.notify(
             "badge",
@@ -695,7 +721,11 @@ impl GitHub {
         }
         match action {
             "refresh" => {
-                self.wake();
+                if self.watches {
+                    self.wake();
+                } else {
+                    self.round();
+                }
                 if self.timelines {
                     self.runs.forget();
                     self.peer.changed(actions::VIEW, None);
@@ -782,13 +812,14 @@ impl GitHub {
         }
     }
 
+    /// The sync woken for a round now; where nothing syncs, what was read is made old (read again
+    /// when next asked for).
     fn wake(&self) {
-        if let Some(wake) = self
-            .wake
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
+        if !self.watches {
+            *guard(&self.read_at) = None;
+            return;
+        }
+        if let Some(wake) = guard(&self.wake).as_ref() {
             let _ = wake.send(());
         }
     }
@@ -813,7 +844,9 @@ impl GitHub {
         let gh = match self.gh() {
             Ok(gh) => gh.clone(),
             Err(error) => {
-                self.peer.status(&format!("{error:#}"), "wrong");
+                if self.watches {
+                    self.peer.status(&format!("{error:#}"), "wrong");
+                }
                 return;
             }
         };
@@ -832,12 +865,14 @@ impl GitHub {
             .unwrap_or_else(|_| Err(anyhow::anyhow!("reading the pull requests stopped")));
         let mut failed: Option<anyhow::Error> = None;
         let mut new: Vec<Note> = Vec::new();
-        {
-            let mut kept = self.kept();
+        let synced = self.synced.load(Ordering::Relaxed);
+        let read_notes = notes.is_ok();
+        // On the newest file: the read marks another run made meanwhile are kept.
+        let kept = self.kept.change(|kept| {
             match notes {
                 Ok(mut notes) => {
                     kept.keep_read_here(&mut notes);
-                    if kept.synced {
+                    if synced {
                         let before: HashSet<(&str, i64)> = kept
                             .notes
                             .iter()
@@ -854,9 +889,6 @@ impl GitHub {
                             .collect();
                     }
                     kept.notes = notes;
-                    // News is what comes after the first notifications read in this run: a
-                    // round that read none leaves what came before the window opened as it is.
-                    kept.synced = true;
                 }
                 Err(error) => failed = Some(error),
             }
@@ -871,12 +903,20 @@ impl GitHub {
                     failed.get_or_insert(error);
                 }
             }
-            if let Some(path) = &self.kept_at
-                && let Err(error) = ut_plugin_kit::state::save(path, &*kept)
-            {
-                eprintln!("github: keeping what was read: {error:#}");
-            }
-            self.badge(&kept);
+            kept.clone()
+        });
+        // News is what comes after the first notifications read in this run: a round that read
+        // none leaves what came before the window opened as it is.
+        if read_notes {
+            self.synced.store(true, Ordering::Relaxed);
+        }
+        *guard(&self.read_at) = Some(Instant::now());
+        match kept {
+            Ok(kept) => self.badge(&kept),
+            Err(error) => eprintln!("github: keeping what was read: {error:#}"),
+        }
+        if !self.watches {
+            return;
         }
         self.peer.changed(INBOX, None);
         self.peer.changed(PRS, None);
@@ -921,9 +961,15 @@ impl rpc::Plugin for GitHub {
         }
     }
 
+    /// For the web page: the lists read when asked (again when older than `poll`), nothing told,
+    /// the read marks kept on the newest file.
+    fn knows_web(&self) -> bool {
+        true
+    }
+
     fn start(self: Arc<Self>) {
         let (wake, woken) = std::sync::mpsc::channel();
-        *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        *guard(&self.wake) = Some(wake);
         {
             let kept = self.kept();
             if !kept.notes.is_empty() {
@@ -932,6 +978,10 @@ impl rpc::Plugin for GitHub {
         }
         std::thread::spawn(move || self.sync(&woken));
     }
+}
+
+fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn main() {

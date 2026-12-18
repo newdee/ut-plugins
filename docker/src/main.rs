@@ -654,7 +654,12 @@ impl Plugin {
         let words = self.words;
         match rpc::text(params, "action")? {
             "refresh" => {
-                self.wake();
+                // No rounds to wake in a run that reads when asked (agents, the web page): read now.
+                if self.watching.load(Ordering::Relaxed) {
+                    self.wake();
+                } else {
+                    self.read_now(ASKED_WITHIN)?;
+                }
                 Ok(json!({"note": words.refreshing}))
             }
             // The timeline's (0.26): `l` moves its cursor of time there.
@@ -1291,6 +1296,12 @@ impl rpc::Plugin for Shared {
             "tool/call" => Ok(tools::call(plugin, params)),
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: nothing followed (`docker stats`, `docker events` and the rounds are the
+    /// window's `start`), containers read when asked, `projects.json` written by the window only.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

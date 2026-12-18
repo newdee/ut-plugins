@@ -281,8 +281,11 @@ impl Plugin {
         changed
     }
 
-    /// Tells both views to read again.
+    /// Tells both views to read again: the window's (a run that reads when asked tells nothing).
     fn tell(&self) {
+        if !self.watching.load(Ordering::Relaxed) {
+            return;
+        }
         self.peer.changed(REPOS, None);
         self.peer.changed(CHANGES, None);
     }
@@ -915,6 +918,12 @@ impl rpc::Plugin for Plugin {
             "action/run" => Ok(self.act(params)?),
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: repositories read when asked (and on refresh), nothing told, actions as
+    /// in the window.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

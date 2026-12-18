@@ -883,6 +883,66 @@ impl Spin {
     }
 }
 
+/// Started for the web page: it says so, watches nothing (no notices while the window's run
+/// tells its changes), shows a process started later once asked again, and ends it as the window
+/// does.
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_tells_nothing() {
+    use ut_testkit::web::{WebRun, methods};
+    let folder = tempfile::tempdir().expect("a folder");
+    let program = Path::new(env!("CARGO_BIN_EXE_unifyterm-procs"));
+    let settings = json!({"refresh_seconds": 2});
+    let mut web = WebRun::start(program, &folder.path().join("data"), &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    // Each process's pid and row id.
+    let listed = |web: &mut WebRun| -> Vec<(u64, String)> {
+        let answer = web
+            .call("rows/list", &json!({"view": "processes", "filter": "All"}))
+            .expect("listed");
+        answer["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .filter_map(|row| {
+                Some((
+                    row["cells"]["pid"].as_u64()?,
+                    row["id"].as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    };
+    assert!(!listed(&mut web).is_empty(), "processes read when asked");
+    let mut spin = Spin::start("idle", "ut-procs-web");
+    let pid = u64::from(spin.pid());
+    let until = Instant::now() + WAIT;
+    let item = loop {
+        if let Some((_, id)) = listed(&mut web).into_iter().find(|(one, _)| *one == pid) {
+            break id;
+        }
+        assert!(Instant::now() < until, "the later process never shown");
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    // The window's run tells what it watches within two refreshes; the web page's tells nothing.
+    let mut window = WebRun::start_for(program, "window", &folder.path().join("w"), &settings);
+    assert_eq!(
+        window.manifest.get("startedFor"),
+        None,
+        "said to the web page only"
+    );
+    let window_told = methods(&window.notices(Duration::from_secs(5)));
+    assert!(!window_told.is_empty(), "the window's run watches");
+    assert_eq!(methods(&web.notices(Duration::ZERO)), Vec::<String>::new());
+    // Ended from the web page as from the window.
+    let done = web
+        .call(
+            "action/run",
+            &json!({"action": "end", "view": "processes", "item": item, "items": [item]}),
+        )
+        .expect("ended");
+    assert_eq!(done["note"], "Ended (1)");
+    assert!(spin.ended(), "the process ended");
+}
+
 #[test]
 fn a_run_for_tools_samples_again() {
     let mut client = start(StartedFor::Tools);

@@ -1266,6 +1266,156 @@ fn a_shell_opens_in_a_tab_for_a_running_container_only() {
     client.shutdown();
 }
 
+/// Two containers' logs followed at once (`ut plugin serve` opens one for each web page): each
+/// stream has its own lines, and closing one leaves the other followed.
+/// Started for the web page: it says so, reads the containers when asked (again once older
+/// than a round), tells nothing, runs neither `docker stats` nor `docker events`, and keeps no
+/// projects (the window's run does).
+#[test]
+fn a_run_for_the_web_page_reads_when_asked_and_follows_nothing() {
+    use ut_testkit::web::{WebRun, methods};
+    let fixture = Fixture::new(&world());
+    let settings = json!({"docker": [fake_docker().to_string_lossy(), "--fake-dir", fixture.dir().to_string_lossy()]});
+    let data = fixture.folder.path().join("data");
+    let mut web = WebRun::start(Path::new(&plugin()), &data, &settings);
+    assert_eq!(web.manifest["startedFor"], "web");
+    let shown = |web: &mut WebRun| -> Vec<String> {
+        let answer = web
+            .call("rows/list", &json!({"view": "containers", "filter": "All"}))
+            .expect("listed");
+        answer["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .filter_map(|row| row["cells"]["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert!(
+        shown(&mut web).iter().any(|name| name == "grafana"),
+        "read when asked"
+    );
+    let mut later = world();
+    later["containers"]
+        .as_array_mut()
+        .expect("containers")
+        .retain(|container| container["Name"] != "/grafana");
+    fixture.set_world(&later);
+    let until = Instant::now() + WAIT;
+    while shown(&mut web).iter().any(|name| name == "grafana") {
+        assert!(Instant::now() < until, "read again once older than a round");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    // Refreshed by the person: read now (no rounds to wake), within a round of the last read.
+    fixture.set_world(&world());
+    web.call(
+        "action/run",
+        &json!({"action": "refresh", "view": "containers"}),
+    )
+    .expect("refreshed");
+    assert!(
+        shown(&mut web).iter().any(|name| name == "grafana"),
+        "read again at once"
+    );
+    assert_eq!(
+        methods(&web.notices(Duration::from_secs(4))),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        fixture.calls_with("stats"),
+        Vec::<Value>::new(),
+        "no usage followed"
+    );
+    assert_eq!(
+        fixture.calls_with("events"),
+        Vec::<Value>::new(),
+        "no events followed"
+    );
+    assert!(
+        !data.join("projects.json").exists(),
+        "the window's file left alone"
+    );
+}
+
+#[test]
+fn two_logs_followed_at_once_keep_their_own_lines_and_close_apart() {
+    let mut world = world();
+    world["logs"][DB] = json!([
+        {"t": "2026-12-01T06:41:05Z", "text": "LOG database system is ready", "err": false}
+    ]);
+    let fixture = Fixture::new(&world);
+    let mut client = fixture.start();
+    rows_with_usage(&mut client);
+    let api = open_log(&mut client, Some(API), None, None);
+    let db = open_log(&mut client, Some(DB), None, None);
+    assert_ne!(api, db, "two streams");
+    let texts = |notices: &[Notice], stream: &str| -> Vec<String> {
+        log_lines(notices, stream)
+            .into_iter()
+            .map(|line| line.text)
+            .collect()
+    };
+    let notices = notices_until(&mut client, |n| {
+        log_lines(n, &api).len() >= 3 && !log_lines(n, &db).is_empty()
+    });
+    assert_eq!(texts(&notices, &db), ["LOG database system is ready"]);
+    assert_eq!(texts(&notices, &api).len(), 3, "the api's own three lines");
+    assert!(
+        log_lines(&notices, &db)
+            .iter()
+            .all(|line| line.source.as_deref() == Some("shop-db-1")),
+        "the database's lines are its own"
+    );
+
+    // Lines that come later go each to its own stream.
+    let mut later = fixture.world();
+    later["logs"][API]
+        .as_array_mut()
+        .expect("rows")
+        .push(json!({"t": "2026-12-01T06:42:00Z", "text": "INFO api later", "err": false}));
+    later["logs"][DB]
+        .as_array_mut()
+        .expect("rows")
+        .push(json!({"t": "2026-12-01T06:42:00Z", "text": "LOG db later", "err": false}));
+    fixture.set_world(&later);
+    let notices = notices_until(&mut client, |n| {
+        texts(n, &api).contains(&"INFO api later".to_owned())
+            && texts(n, &db).contains(&"LOG db later".to_owned())
+    });
+    assert!(!texts(&notices, &api).contains(&"LOG db later".to_owned()));
+    assert!(!texts(&notices, &db).contains(&"INFO api later".to_owned()));
+
+    // One closed: the other is still followed, the closed one told nothing more.
+    client
+        .call::<CloseLog>(&LogCloseParams {
+            stream: api.clone(),
+        })
+        .expect("closed");
+    let mut after = fixture.world();
+    after["logs"][API]
+        .as_array_mut()
+        .expect("rows")
+        .push(json!({"t": "2026-12-01T06:43:00Z", "text": "INFO api after close", "err": false}));
+    after["logs"][DB]
+        .as_array_mut()
+        .expect("rows")
+        .push(json!({"t": "2026-12-01T06:43:00Z", "text": "LOG db after close", "err": false}));
+    fixture.set_world(&after);
+    let notices = notices_until(&mut client, |n| {
+        texts(n, &db).contains(&"LOG db after close".to_owned())
+    });
+    std::thread::sleep(Duration::from_millis(1000));
+    let mut all = notices;
+    all.extend(client.notices(Duration::from_millis(300)));
+    assert!(
+        log_lines(&all, &api).is_empty(),
+        "the closed stream is told nothing: {all:?}"
+    );
+    client
+        .call::<CloseLog>(&LogCloseParams { stream: db })
+        .expect("closed");
+    client.shutdown();
+}
+
 #[test]
 fn a_log_comes_with_its_levels_its_streams_from_where_it_was_and_ends() {
     let fixture = Fixture::new(&world());
@@ -1791,20 +1941,10 @@ fn live_read_only() {
     client.shutdown();
 }
 
-/// Whether a process runs, as the system says.
+/// Whether the pretend docker `pid` still runs (not another program that took its id).
 fn alive(pid: u64) -> bool {
-    if cfg!(windows) {
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output()
-            .expect("tasklist");
-        String::from_utf8_lossy(&out.stdout).contains(&format!(" {pid} "))
-    } else {
-        std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .status()
-            .is_ok_and(|status| status.success())
-    }
+    let pid = u32::try_from(pid).expect("a process id");
+    ut_testkit::process::runs(pid, "fake_docker")
 }
 
 #[test]

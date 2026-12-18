@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
-use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
+use ut_plugin_kit::kept::Kept;
+use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal};
 use ut_plugin_kit::sources::{self, Asked, Entry, FieldValue};
 use ut_plugin_kit::text::{by_count, fill, one_line, shortened};
 
@@ -38,8 +39,8 @@ const REFRESH_LEAST: u64 = 30;
 const REFRESH_MOST: u64 = 3600;
 /// What one background read of a connection may take.
 const READ_WITHIN: Duration = Duration::from_secs(30);
-/// What a read UnifyTerm waits for (details, a list in a run for agents) may take.
-pub const ASKED_WITHIN: Duration = Duration::from_secs(8);
+/// What a read UnifyTerm waits for (details, a list in a run for agents) may take: the kit's.
+pub use ut_plugin_kit::rpc::ASKED_WITHIN;
 /// What a search may take.
 const SEARCH_WITHIN: Duration = Duration::from_secs(30);
 /// How long UnifyTerm may take to give a secret, or to open the browser.
@@ -230,9 +231,10 @@ pub struct Plugin {
     agents_free: bool,
     named: Vec<Connection>,
     problems: Vec<String>,
-    added: Mutex<Vec<Connection>>,
+    /// The connections added (kept in the folder as written, shared with the other runs).
+    added: Kept<Vec<Connection>>,
     known: Mutex<HashMap<String, Known>>,
-    searches: Mutex<Searches>,
+    searches: Kept<Searches>,
     last: Mutex<Option<Shown>>,
     shown: Mutex<Option<Shown>>,
     /// Open logs: whether each is still shown.
@@ -288,13 +290,8 @@ impl Plugin {
         let folder = hello.data_dir.clone();
         let (named, problems) = connection::named(hello.settings.get("connections"), words);
         let load = |file: &str| folder.as_ref().map(|dir| dir.join(file));
-        let file: Vec<Connection> = load(ADDED_FILE)
-            .map(|path| ut_plugin_kit::state::load(&path))
-            .unwrap_or_default();
-        let added = connection::kept(&named, file, words);
-        let searches: Searches = load(SEARCHES_FILE)
-            .map(|path| ut_plugin_kit::state::load::<Searches>(&path).bounded())
-            .unwrap_or_default();
+        let added = Kept::new(load(ADDED_FILE));
+        let searches = Kept::new(load(SEARCHES_FILE));
         Self {
             spec,
             engine,
@@ -311,9 +308,9 @@ impl Plugin {
                 == Some("free"),
             named,
             problems,
-            added: Mutex::new(added),
+            added,
             known: Mutex::new(HashMap::new()),
-            searches: Mutex::new(searches),
+            searches,
             last: Mutex::new(None),
             shown: Mutex::new(None),
             streams: Mutex::new(HashMap::new()),
@@ -323,27 +320,37 @@ impl Plugin {
         }
     }
 
-    fn for_tools(&self) -> bool {
-        self.hello.started_for == StartedFor::Tools
+    /// The window's run: it reads in rounds and tells the window. Every other run (agents, the
+    /// web page) reads when asked and tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
+    }
+
+    /// Tells the window `view` changed (a run that reads when asked tells nothing).
+    fn tell_changed(&self, view: &str) {
+        if self.watches() {
+            self.peer.changed(view, None);
+        }
+    }
+
+    /// The searches made, as the newest file has them (bounded as `add` keeps them).
+    fn searches(&self) -> Searches {
+        self.searches.get().bounded()
+    }
+
+    /// The connections added, as the newest file has them (each run reads them as the window's).
+    fn added(&self) -> Vec<Connection> {
+        connection::kept(&self.named, self.added.get(), self.words)
     }
 
     fn targets_view(&self) -> &'static str {
         self.engine.words().targets_id
     }
 
-    /// Every connection: the settings' first, then those added in the window (in a run for
-    /// agents, as the window's run last kept them).
+    /// Every connection: the settings' first, then those added (by any run: the newest file).
     fn connections(&self) -> Vec<Connection> {
         let mut all = self.named.clone();
-        match (&self.folder, self.for_tools()) {
-            // Read as the window's run reads it (`connection::kept`): agents see the same ones.
-            (Some(dir), true) => all.extend(connection::kept(
-                &self.named,
-                ut_plugin_kit::state::load(&dir.join(ADDED_FILE)),
-                self.words,
-            )),
-            _ => all.extend(guard(&self.added).iter().cloned()),
-        }
+        all.extend(self.added());
         all
     }
 
@@ -410,7 +417,7 @@ impl Plugin {
         }
         let names: Vec<&str> = connections.iter().map(|one| one.name.as_str()).collect();
         guard(&self.known).retain(|name, _| names.contains(&name.as_str()));
-        if !self.for_tools() {
+        if self.watches() {
             self.say_how();
             for view in [CONNECTIONS, self.targets_view()] {
                 self.peer.changed(view, None);
@@ -472,6 +479,15 @@ impl Plugin {
         }
     }
 
+    /// Reads again soon: the window's rounds woken, else (no rounds) now.
+    fn read_soon(&self) {
+        if self.watches() {
+            self.wake();
+        } else {
+            self.read_all(ASKED_WITHIN);
+        }
+    }
+
     /// Each connection with what is known of it.
     fn facts(&self) -> Vec<(Connection, Option<Known>)> {
         let known = guard(&self.known).clone();
@@ -497,6 +513,9 @@ impl Plugin {
     }
 
     fn say_how(&self) {
+        if !self.watches() {
+            return;
+        }
         let words = self.words;
         let facts = self.facts();
         let failed = facts
@@ -643,7 +662,7 @@ impl Plugin {
 
     /// The last search made, or one to start from.
     fn last_search(&self) -> Search {
-        guard(&self.searches)
+        self.searches()
             .records
             .first()
             .map(|record| record.search.clone())
@@ -718,7 +737,7 @@ impl Plugin {
     }
 
     fn manifest_again(&self) {
-        if !self.for_tools() {
+        if self.watches() {
             self.peer.manifest_changed(&self.manifest_of());
         }
     }
@@ -735,7 +754,7 @@ impl Plugin {
             .trim()
             .to_lowercase();
         if view == self.targets_view() {
-            if self.for_tools() {
+            if !self.watches() {
                 self.read_if_old();
             }
             return Ok(self.target_rows(filter, &query));
@@ -918,7 +937,7 @@ impl Plugin {
 
     fn search_rows(&self, query: &str) -> Value {
         let words = self.words;
-        let records = guard(&self.searches).records.clone();
+        let records = self.searches().records;
         let rows: Vec<Value> = records
             .iter()
             .filter(|record| {
@@ -1119,7 +1138,8 @@ impl Plugin {
 
     fn record_details(&self, id: &str) -> Result<Value> {
         let words = self.words;
-        let record = guard(&self.searches)
+        let record = self
+            .searches()
             .get(id)
             .cloned()
             .with_context(|| words.gone)?;
@@ -1144,10 +1164,12 @@ impl Plugin {
 
     // ---- Searching ----
 
+    /// An id no other run makes: the searches made are kept in one file by every run.
     fn next_id(&self, prefix: &str) -> String {
         format!(
-            "{prefix}{}-{}",
+            "{prefix}{}-{}-{}",
             now_millis(),
+            std::process::id(),
             self.made.fetch_add(1, Ordering::Relaxed)
         )
     }
@@ -1199,11 +1221,12 @@ impl Plugin {
             total: found.total,
             kept: false,
         };
-        let kept = {
-            let mut searches = guard(&self.searches);
-            searches.add(record);
-            self.save(SEARCHES_FILE, &*searches)
-        };
+        let kept = self.saved().and_then(|()| {
+            self.searches.change(|searches| {
+                *searches = std::mem::take(searches).bounded();
+                searches.add(record);
+            })
+        });
         let title = format!(
             "{} · {} · {}",
             search.target,
@@ -1224,7 +1247,7 @@ impl Plugin {
         *guard(&self.shown) = Some(shown);
         self.manifest_again();
         for view in [HITS, SEARCHES] {
-            self.peer.changed(view, None);
+            self.tell_changed(view);
         }
         self.say_how();
         let note = match kept {
@@ -1349,15 +1372,20 @@ impl Plugin {
                           "sources": Self::sources_of(&shown.hits)}))
             }
             LIVE => {
-                let search = guard(&self.shown)
-                    .as_ref()
-                    .and_then(|shown| shown.search.clone())
+                // The search the item names (each web page follows its own), else the one shown,
+                // else the last made.
+                let item = params.get("item").and_then(Value::as_str).unwrap_or("");
+                let searches = self.searches();
+                let search = searches
+                    .get(item)
+                    .map(|record| record.search.clone())
                     .or_else(|| {
-                        guard(&self.searches)
-                            .records
-                            .first()
-                            .map(|one| one.search.clone())
-                    });
+                        guard(&self.shown)
+                            .as_ref()
+                            .and_then(|shown| shown.search.clone())
+                    })
+                    .or_else(|| searches.records.first().map(|one| one.search.clone()));
+                let since = params.get("since").and_then(Value::as_i64);
                 let (stream, running) = self.new_stream();
                 let Some(search) = search else {
                     return Ok(
@@ -1370,7 +1398,7 @@ impl Plugin {
                 );
                 let plugin = Arc::clone(self);
                 let told = stream.clone();
-                std::thread::spawn(move || plugin.follow(&told, &running, &search));
+                std::thread::spawn(move || plugin.follow(&told, &running, &search, since));
                 Ok(json!({"stream": stream, "title": title, "sources": []}))
             }
             other => bail!("no log {other:?}"),
@@ -1379,7 +1407,9 @@ impl Plugin {
 
     /// Makes `search` again every [`FOLLOW_EVERY`] while its log is shown, telling the hits newer
     /// than those told.
-    fn follow(&self, stream: &str, running: &AtomicBool, search: &Search) {
+    /// Follows `search`: its last minutes first (from after `since` when opened again), then each
+    /// hit newer than the newest told.
+    fn follow(&self, stream: &str, running: &AtomicBool, search: &Search, since: Option<i64>) {
         let words = self.words;
         let made = self
             .connection(&search.connection)
@@ -1391,7 +1421,7 @@ impl Plugin {
                 return;
             }
         };
-        let mut newest: Option<i64> = None;
+        let mut newest: Option<i64> = since;
         let mut told_at_newest: HashSet<String> = HashSet::new();
         let mut failures = 0;
         while running.load(Ordering::SeqCst) {
@@ -1414,6 +1444,7 @@ impl Plugin {
                         .hits
                         .iter()
                         .rev()
+                        .filter(|hit| since.is_none_or(|since| hit.time > since))
                         .filter(|hit| match newest {
                             None => true,
                             Some(newest) => {
@@ -1482,7 +1513,7 @@ impl Plugin {
         let form = params.get("form").cloned().unwrap_or_else(|| json!({}));
         match action {
             "refresh" => {
-                self.wake();
+                self.read_soon();
                 Ok(json!({"note": words.reading_again}))
             }
             "search" => {
@@ -1507,6 +1538,7 @@ impl Plugin {
                 self.run_search(search)
             }
             "follow" => {
+                // The search shown's id: its live log follows that search, whatever is shown later.
                 let id = guard(&self.shown)
                     .as_ref()
                     .map_or_else(|| LIVE.to_owned(), |shown| shown.id.clone());
@@ -1514,7 +1546,8 @@ impl Plugin {
             }
             "around" => self.around(item),
             "again" => {
-                let search = guard(&self.searches)
+                let search = self
+                    .searches()
                     .get(item)
                     .map(|record| record.search.clone())
                     .with_context(|| words.on_a_search)?;
@@ -1580,34 +1613,36 @@ impl Plugin {
     /// `w` and `x` on a search made.
     fn keep_or_forget(&self, action: &str, item: &str) -> Result<Value> {
         let words = self.words;
-        let (note, saved) = {
-            let mut searches = guard(&self.searches);
-            let note = if action == "keep" {
+        self.saved()?;
+        // On the newest file: what another run kept or made meanwhile stays.
+        let note = self.searches.change(|searches| -> Result<&str> {
+            *searches = std::mem::take(searches).bounded();
+            if action == "keep" {
                 let kept = searches.toggle(item).with_context(|| words.on_a_search)?;
-                if kept {
+                return Ok(if kept {
                     words.kept_note
                 } else {
                     words.unkept_note
-                }
-            } else {
-                if !searches.forget(item) {
-                    bail!("{}", words.on_a_search);
-                }
-                words.forgotten
-            };
-            (note, self.save(SEARCHES_FILE, &*searches))
-        };
-        saved?;
-        self.peer.changed(SEARCHES, None);
+                });
+            }
+            if !searches.forget(item) {
+                bail!("{}", words.on_a_search);
+            }
+            Ok(words.forgotten)
+        })??;
+        self.tell_changed(SEARCHES);
         self.manifest_again();
         Ok(json!({"note": note}))
     }
 
     // ---- Connections (the sources view) ----
 
-    fn save<T: serde::Serialize>(&self, file: &str, value: &T) -> Result<()> {
-        let dir = self.folder.as_ref().with_context(|| self.words.no_folder)?;
-        ut_plugin_kit::state::save(&dir.join(file), value)
+    /// What is changed is kept: there is a folder to keep it in.
+    fn saved(&self) -> Result<()> {
+        self.folder
+            .as_ref()
+            .map(drop)
+            .with_context(|| self.words.no_folder)
     }
 
     /// Reads that `connection` answers as the engine: before it is added or changed.
@@ -1633,27 +1668,22 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let before = guard(&self.added)
-                    .iter()
+                let before = self
+                    .added()
+                    .into_iter()
                     .find(|one| one.name == id)
-                    .cloned()
                     .with_context(|| words.gone)?;
                 let changed = connection::normalized(Self::changed(&before, &asked));
                 self.checked(&changed)?;
-                {
-                    let mut added = guard(&self.added);
+                self.saved()?;
+                self.added.change(|added| -> Result<()> {
                     let one = added
                         .iter_mut()
                         .find(|one| one.name == id)
                         .with_context(|| words.gone)?;
                     *one = changed;
-                }
-                if let Err(error) = self.save(ADDED_FILE, &*guard(&self.added)) {
-                    if let Some(one) = guard(&self.added).iter_mut().find(|one| one.name == id) {
-                        *one = before;
-                    }
-                    return Err(error);
-                }
+                    Ok(())
+                })??;
                 self.forget(&id);
                 self.wake();
                 Ok(json!({"note": words.changed}))
@@ -1663,18 +1693,15 @@ impl Plugin {
                 if self.named.iter().any(|one| one.name == id) {
                     bail!("{}", words.in_settings);
                 }
-                let (at, gone) = {
-                    let mut added = guard(&self.added);
+                self.saved()?;
+                self.added.change(|added| -> Result<()> {
                     let at = added
                         .iter()
                         .position(|one| one.name == id)
                         .with_context(|| words.gone)?;
-                    (at, added.remove(at))
-                };
-                if let Err(error) = self.save(ADDED_FILE, &*guard(&self.added)) {
-                    guard(&self.added).insert(at, gone);
-                    return Err(error);
-                }
+                    added.remove(at);
+                    Ok(())
+                })??;
                 self.forget(&id);
                 self.manifest_again();
                 Ok(json!({"note": words.removed}))
@@ -1716,7 +1743,7 @@ impl Plugin {
     fn forget(&self, name: &str) {
         guard(&self.known).remove(name);
         for view in [CONNECTIONS, self.targets_view()] {
-            self.peer.changed(view, None);
+            self.tell_changed(view);
         }
     }
 
@@ -1743,11 +1770,15 @@ impl Plugin {
             bail!("{}", words.taken);
         }
         self.checked(&connection)?;
-        guard(&self.added).push(connection);
-        if let Err(error) = self.save(ADDED_FILE, &*guard(&self.added)) {
-            guard(&self.added).retain(|one| one.name != name);
-            return Err(error);
-        }
+        self.saved()?;
+        // On the newest file: a name another run took meanwhile is refused.
+        self.added.change(|added| -> Result<()> {
+            if added.iter().any(|one| one.name == name) {
+                bail!("{}", words.taken);
+            }
+            added.push(connection);
+            Ok(())
+        })??;
         self.forget(&name);
         self.manifest_again();
         self.wake();
@@ -1973,7 +2004,8 @@ impl rpc::Plugin for Shared {
     fn answer(&self, method: &str, params: &Value) -> std::result::Result<Value, Refusal> {
         let plugin = &self.0;
         // A run for agents acts on nothing and changes no list: held here, whatever is asked.
-        if plugin.for_tools() && (method == "action/run" || method.starts_with("sources/")) {
+        if !plugin.hello.person_acts() && (method == "action/run" || method.starts_with("sources/"))
+        {
             return Err(anyhow::anyhow!("{}", plugin.words.agents_only_read).into());
         }
         match method {
@@ -1989,6 +2021,12 @@ impl rpc::Plugin for Shared {
             }
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: read when asked, nothing told, the connections and searches changed on
+    /// the newest files, a live log following the search its item names.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {

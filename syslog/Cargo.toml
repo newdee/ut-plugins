@@ -1,7 +1,7 @@
 [package]
 name = "unifyterm-syslog"
 description = "System logs in UnifyTerm: this machine's own logs (Windows event logs, the journal, macOS's unified log), read only."
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -27,6 +27,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ut_plugin_kit::command::Program;
+use ut_plugin_kit::kept::Kept as KeptFile;
 use ut_plugin_kit::rpc::{self, Hello, Peer, Refusal, StartedFor};
 use ut_plugin_kit::text::{by_count, one_line, shortened};
 
@@ -151,7 +152,8 @@ pub struct Plugin {
     found: Arc<Mutex<FoundState>>,
     current: Mutex<Current>,
     recent: Mutex<Recent>,
-    theirs: Mutex<Theirs>,
+    /// The places the person added, shared with the other runs.
+    theirs: KeptFile<Theirs>,
     ranked: Mutex<Option<Ranked>>,
     git: git::Git,
     /// The settings `editor` and `shell`: none when not set; why not, when set wrong.
@@ -484,9 +486,10 @@ impl Plugin {
         let home = native(&places::home());
         let data = hello.data_dir.clone();
         let window = hello.started_for == StartedFor::Window;
+        // The web page's run starts where the window's last was (it writes no view of its own).
         let kept: Shown = data
             .as_ref()
-            .filter(|_| window)
+            .filter(|_| hello.person_acts())
             .map(|dir| ut_plugin_kit::state::load(&dir.join(VIEW_FILE)))
             .unwrap_or_default();
         let named = hello
@@ -535,11 +538,7 @@ impl Plugin {
         });
         let hidden = kept.hidden.unwrap_or_else(|| hello.flag("hidden", false));
         let load = |file: &str| data.as_ref().map(|dir| dir.join(file));
-        let mut theirs: Theirs = load(places::PLACES_FILE)
-            .map(|path| ut_plugin_kit::state::load(&path))
-            .unwrap_or_default();
-        // Kept by an older version as typed: in the form rows are named and removed by.
-        theirs.places = theirs.places.iter().map(|place| native(place)).collect();
+        let theirs = KeptFile::new(load(places::PLACES_FILE));
         let recent: Recent = load(RECENT_FILE)
             .map(|path| ut_plugin_kit::state::load(&path))
             .unwrap_or_default();
@@ -564,7 +563,7 @@ impl Plugin {
             found: Arc::new(Mutex::new(FoundState::default())),
             current: Mutex::new(current),
             recent: Mutex::new(recent),
-            theirs: Mutex::new(theirs),
+            theirs,
             ranked: Mutex::new(None),
             git: git::Git::new(git),
             editor: program_setting(hello, "editor"),
@@ -577,6 +576,25 @@ impl Plugin {
 
     pub fn for_tools(&self) -> bool {
         self.hello.started_for == StartedFor::Tools
+    }
+
+    /// The window's run tells the window; every other run (agents, the web page) tells nothing.
+    fn watches(&self) -> bool {
+        !self.hello.reads_when_asked()
+    }
+
+    fn tell_changed(&self, view: &str) {
+        if self.watches() {
+            self.peer.changed(view, None);
+        }
+    }
+
+    /// The places the person added, as the newest file has them (any run's), each in the form
+    /// rows are named and removed by (an older version kept them as typed).
+    fn theirs(&self) -> Theirs {
+        let mut theirs = self.theirs.get();
+        theirs.places = theirs.places.iter().map(|place| native(place)).collect();
+        theirs
     }
 
     fn folder(&self) -> PathBuf {
@@ -605,9 +623,10 @@ impl Plugin {
         }
     }
 
-    /// Writes what agents read: the folder, the cursor, the filter, what is given.
+    /// Writes what agents read: the folder, the cursor, the filter, what is given. The window's
+    /// run only: what agents read is what the person sees there.
     fn write_current(&self) {
-        if self.for_tools() {
+        if !self.hello.owns_window() {
             return;
         }
         let mut current = guard(&self.current);
@@ -616,7 +635,12 @@ impl Plugin {
         let _ = self.save(CURRENT_FILE, &*current);
     }
 
+    /// Keeps the folder shown and the hidden switch for the window's next start (the window's
+    /// run only).
     fn keep_view(&self) {
+        if !self.hello.owns_window() {
+            return;
+        }
         let shown = Shown {
             folder: Some(self.folder()),
             hidden: Some(self.hidden()),
@@ -660,10 +684,10 @@ impl Plugin {
                 {"id": "text", "title": words.text, "kind": "text"}
             ]
         });
-        let edit_text = if self.for_tools() {
-            String::new()
-        } else {
+        let edit_text = if self.hello.person_acts() {
             self.snapshot_text()
+        } else {
+            String::new()
         };
         let destinations = self.destinations();
         let enter = if self.hello.host_at_least(0, 40) {
@@ -722,7 +746,10 @@ impl Plugin {
         // ones keep it ("to the list") and warn of the action, so it is offered from 0.36 only.
         // On the view, not an item: an empty folder has no row, and h still goes up from it. On
         // the row of views h stays UnifyTerm's (the view before), which its `?` notes.
+        // The web page draws no keys: `h` would be a second "Up a folder" button (UnifyTerm's
+        // #649).
         if self.hello.host_at_least(0, 36)
+            && self.hello.started_for != StartedFor::Web
             && let Some(actions) = manifest["actions"].as_array_mut()
         {
             let up = json!({"id": "up_h", "title": words.up, "key": "h", "on": "view", "views": [FILES]});
@@ -752,7 +779,7 @@ impl Plugin {
                 paths.push(path);
             }
         }
-        paths.extend(guard(&self.theirs).places.iter().cloned());
+        paths.extend(self.theirs().places);
         let mut shown: Vec<String> = Vec::new();
         for path in paths {
             let text = shown_path(&path, &self.home);
@@ -765,7 +792,7 @@ impl Plugin {
 
     /// Sends the manifest again: the edit's text, the sync's question, the destinations follow.
     fn manifest_again(&self) {
-        if self.for_tools() {
+        if !self.watches() {
             return;
         }
         self.peer.manifest_changed(&self.manifest_of());
@@ -865,6 +892,9 @@ impl Plugin {
 
     /// The line at the top: the folder, its entries, the changes waiting, a walk cut short.
     fn say(&self, entries: Option<usize>, cut: bool) {
+        if !self.watches() {
+            return;
+        }
         let words = self.words;
         let mut text = shown_safe(&self.folder(), &self.home);
         if let Some(count) = entries {
@@ -916,7 +946,7 @@ impl Plugin {
         self.keep_view();
         self.write_current();
         self.manifest_again();
-        self.peer.changed(FILES, None);
+        self.tell_changed(FILES);
         Ok(dropped.map(|count| format!("{} ({count})", words.changes_dropped)))
     }
 
@@ -949,7 +979,7 @@ impl Plugin {
             .filter(|query| !query.is_empty());
         let folder = self.folder();
         let hidden = self.hidden();
-        if !self.for_tools() {
+        if self.hello.owns_window() {
             let mut current = guard(&self.current);
             let name = words.filters[filter].to_owned();
             if current.filter.as_deref() != Some(&name) {
@@ -961,7 +991,7 @@ impl Plugin {
         let (entries, all) = listing::read(&folder, hidden)
             .with_context(|| preview::safe(&folder.display().to_string()))?;
         // The folder changed under the edit: the edit's text follows it.
-        if !self.for_tools() && self.form_stale(&folder) {
+        if self.watches() && self.form_stale(&folder) {
             self.manifest_again();
         }
         let matches = |text: &str| {
@@ -1097,7 +1127,7 @@ impl Plugin {
         let words = self.words;
         places::all(
             &self.home,
-            &guard(&self.theirs),
+            &self.theirs(),
             [words.home, words.desktop, words.documents, words.downloads],
         )
     }
@@ -1191,7 +1221,7 @@ impl Plugin {
         let id = rpc::text(params, "id")?;
         match view {
             FILES => {
-                if !self.for_tools() {
+                if self.hello.owns_window() {
                     guard(&self.current).cursor = Some(id.to_owned());
                     self.write_current();
                 }
@@ -1471,19 +1501,23 @@ impl Plugin {
                 };
                 self.keep_view();
                 self.manifest_again();
-                self.peer.changed(FILES, None);
+                self.tell_changed(FILES);
                 Ok(json!({"note": if now { words.hidden_shown } else { words.hidden_hidden }}))
             }
             "edit" => self.edited(Self::form_text(params, "text")),
             "sync" => self.synced(),
             "open" => {
                 let path = rpc::text(params, "item")?;
+                if Path::new(path).symlink_metadata().is_err() {
+                    bail!("{}: {}", words.gone, file_name(Path::new(path)));
+                }
                 if self.hello.host_at_least(0, 35) && rpc::host_opens(Path::new(path)) {
                     // UnifyTerm starts it: it stays when this plugin stops. A path it does not
                     // take (a control character in a name) is opened here, as before 0.35.
                     self.peer.open_path(Path::new(path), rpc::ASKED_WITHIN)?;
                 } else {
-                    opener::open(path).map_err(|error| anyhow::anyhow!("{error}"))?;
+                    // Its own words for a failure are only "IO error": the cause is said too.
+                    opener::open(path).map_err(anyhow::Error::from)?;
                 }
                 Ok(json!({"note": format!("{}: {}", words.opened, file_name(Path::new(path)))}))
             }
@@ -1510,17 +1544,25 @@ impl Plugin {
                     .into_iter()
                     .map(PathBuf::from)
                     .collect();
+                if let Some(missing) = paths.iter().find(|path| path.symlink_metadata().is_err()) {
+                    bail!("{}: {}", words.gone, file_name(missing));
+                }
                 let trashed = ops::to_trash(&paths);
                 // Some may have gone before a failure: the view is read again either way.
                 self.git.forget();
                 self.manifest_again();
-                self.peer.changed(FILES, None);
+                self.tell_changed(FILES);
                 trashed?;
                 Ok(json!({"note": format!("{} ({})", words.trashed_note, paths.len())}))
             }
             "path" => {
                 let paths = Self::items(params)?;
                 let text = paths.join("\n");
+                // The web page's: the host puts it on the clipboard of the phone the page is on
+                // (`copy`, UnifyTerm 0.41), not this computer's.
+                if self.hello.started_for == StartedFor::Web {
+                    return Ok(json!({"copy": text}));
+                }
                 let mut clipboard = guard(&self.clipboard);
                 if clipboard.is_none() {
                     *clipboard = Some(
@@ -1535,6 +1577,8 @@ impl Plugin {
                     .map_err(|error| anyhow::anyhow!("{}: {error}", words.no_clipboard))?;
                 Ok(json!({"note": format!("{} ({})", words.path_copied, paths.len())}))
             }
+            // What agents are given is what the window's run writes (`current.json`).
+            "give" if !self.hello.owns_window() => Ok(json!({"note": words.give_in_window})),
             "give" => {
                 let paths: Vec<PathBuf> = Self::items(params)?
                     .into_iter()
@@ -1562,33 +1606,32 @@ impl Plugin {
             }
             "place_add" => {
                 let folder = self.folder();
-                {
-                    let mut theirs = guard(&self.theirs);
-                    if theirs.places.contains(&folder) {
+                // On the newest file: a place another run added meanwhile stays.
+                self.theirs.change(|theirs| {
+                    if theirs.places.iter().any(|place| native(place) == folder) {
                         bail!("{}", words.place_there);
                     }
                     theirs.places.push(folder.clone());
-                    self.save(places::PLACES_FILE, &*theirs)?;
-                }
+                    Ok(())
+                })??;
                 self.manifest_again();
-                self.peer.changed(PLACES, None);
+                self.tell_changed(PLACES);
                 Ok(
                     json!({"note": format!("{}: {}", words.place_added, shown_safe(&folder, &self.home))}),
                 )
             }
             "place_remove" => {
                 let path = PathBuf::from(rpc::text(params, "item")?);
-                {
-                    let mut theirs = guard(&self.theirs);
+                self.theirs.change(|theirs| {
                     let before = theirs.places.len();
-                    theirs.places.retain(|place| *place != path);
+                    theirs.places.retain(|place| native(place) != path);
                     if theirs.places.len() == before {
                         bail!("{}", words.place_not_theirs);
                     }
-                    self.save(places::PLACES_FILE, &*theirs)?;
-                }
+                    Ok(())
+                })??;
                 self.manifest_again();
-                self.peer.changed(PLACES, None);
+                self.tell_changed(PLACES);
                 Ok(json!({"note": words.place_removed}))
             }
             "found_open" => {
@@ -1663,7 +1706,7 @@ impl Plugin {
         });
         self.manifest_again();
         self.say(None, false);
-        self.peer.changed(FILES, None);
+        self.tell_changed(FILES);
         Ok(json!({"note": format!("{} ({count})", words.edit_kept)}))
     }
 
@@ -1709,7 +1752,7 @@ impl Plugin {
         let done = ops::apply(&pending.folder, &pending.changes, ops::to_trash);
         self.git.forget();
         self.manifest_again();
-        self.peer.changed(FILES, None);
+        self.tell_changed(FILES);
         self.say(None, false);
         match done.failed {
             None => Ok(json!({"note": format!("{} ({})", words.synced, done.done)})),
@@ -1755,11 +1798,15 @@ impl Plugin {
             recent.folders.retain(|kept| *kept != into);
             recent.folders.insert(0, into.clone());
             recent.folders.truncate(RECENT_MOST);
-            let _ = self.save(RECENT_FILE, &*recent);
+            // The window's list: the web page's run keeps its own in memory.
+            if self.hello.owns_window() {
+                let _ = self.save(RECENT_FILE, &*recent);
+            }
         }
         let count = sources.len();
         let plugin = Arc::clone(self);
         let target = into.clone();
+        let (said, ended) = std::sync::mpsc::channel();
         // Big trees take longer than UnifyTerm waits for an action: done on a thread, said after.
         std::thread::spawn(move || {
             let moved = ops::copy_or_move(&sources, &target, taken, moving, ops::to_trash);
@@ -1781,9 +1828,22 @@ impl Plugin {
             };
             plugin.git.forget();
             plugin.manifest_again();
-            plugin.peer.changed(FILES, None);
-            plugin.peer.status(&text, tone);
+            if plugin.watches() {
+                plugin.peer.changed(FILES, None);
+                plugin.peer.status(&text, tone);
+            }
+            let _ = said.send((text, moved.failed.is_some()));
         });
+        // The web page's run tells nothing later: its answer says how it went, when that comes
+        // within the action's time (a longer one says it began, as in the window).
+        if !self.watches()
+            && let Ok((text, failed)) = ended.recv_timeout(self.hello.action_within())
+        {
+            if failed {
+                bail!("{text}");
+            }
+            return Ok(json!({"note": text}));
+        }
         Ok(
             json!({"note": format!("{} ({count}) → {}", if moving { words.moving } else { words.copying }, shown_safe(&into, &self.home))}),
         )
@@ -1811,9 +1871,10 @@ impl Plugin {
                 found: search::Found::default(),
             };
         }
-        self.peer.changed(FOUND, None);
+        self.tell_changed(FOUND);
         let found = Arc::clone(&self.found);
         let peer = self.peer.clone();
+        let watches = self.watches();
         let home = self.home.clone();
         std::thread::spawn(move || {
             let by = if by_content {
@@ -1835,8 +1896,10 @@ impl Plugin {
                 state.found = result;
                 state.running = false;
             }
-            peer.changed(FOUND, None);
-            peer.status(&text, "fine");
+            if watches {
+                peer.changed(FOUND, None);
+                peer.status(&text, "fine");
+            }
         });
         Ok(json!({"note": words.finding, "open": {"view": FOUND, "item": ""}}))
     }
@@ -2053,6 +2116,12 @@ impl rpc::Plugin for Shared {
             "tool/call" => Ok(tools::call(plugin, params)),
             other => Err(Refusal::no_method(other)),
         }
+    }
+
+    /// For the web page: it browses on its own (starting where the window was), writes none of
+    /// the window's files, shares the places, and tells nothing.
+    fn knows_web(&self) -> bool {
+        true
     }
 
     fn start(self: Arc<Self>) {
