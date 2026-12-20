@@ -68,6 +68,9 @@ const RECORDS_A_PAGE: usize = 500;
 const ITEMS_A_PAGE: usize = 100;
 const PROJECTS_A_PAGE: usize = 10;
 const BUCKETS_A_CALL: usize = 1000;
+/// The end of Cloudflare's refusal of an account without R2 ("Please enable R2 through the
+/// Cloudflare Dashboard. (10042)").
+const R2_NOT_ENABLED: &str = "(10042)";
 /// cf processes reading in the background at once (each a node of about 100 MB).
 const READS_AT_ONCE: usize = 4;
 /// A zone's share of 5xx answers above which it is in trouble.
@@ -608,14 +611,7 @@ impl Plugin {
             let tunnels = scope.spawn(|| {
                 self.listed(
                     at,
-                    &[
-                        "tunnels",
-                        "list",
-                        "--tun-types",
-                        "cfd_tunnel",
-                        "--is-deleted",
-                        "false",
-                    ],
+                    &["tunnels", "list", "--is-deleted", "false"],
                     ITEMS_A_PAGE,
                     TUNNELS_MOST,
                 )
@@ -660,11 +656,22 @@ impl Plugin {
         let cf = self.cf()?;
         let _pass = self.reads.enter();
         let most = BUCKETS_A_CALL.to_string();
-        let (answer, said) = cf.json(
+        let (answer, said) = match cf.json(
             Some(account),
             &["r2", "buckets", "list", "--per-page", &most],
             CALL_WITHIN,
-        )?;
+        ) {
+            Ok(read) => read,
+            // An account that never turned R2 on (it asks for a payment method) has no buckets:
+            // not a list that failed.
+            Err(error)
+                if matches!(error.downcast_ref::<Trouble>(),
+                    Some(Trouble::Refused(said)) if said.ends_with(R2_NOT_ENABLED)) =>
+            {
+                return Ok((Vec::new(), false));
+            }
+            Err(error) => return Err(error),
+        };
         let mut buckets = model::buckets(&answer);
         let more = said.contains("\"cursor\":\"") && !said.contains("\"cursor\":\"\"");
         let cut = more || buckets.len() > STORES_MOST;

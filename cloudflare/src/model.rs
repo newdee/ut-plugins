@@ -438,7 +438,17 @@ impl Tunnel {
     }
 }
 
+/// A cloudflared tunnel; another kind (a WARP connector, an IPsec or GRE tunnel) is `None`. cf 1.2
+/// lists cloudflared tunnels only (`/cfd_tunnel`); cf 1.1 listed every kind (`/tunnels`) and
+/// took `--tun-types`, which cf 1.2 refuses, so the kind is checked here.
 pub fn tunnel(value: &Value) -> Option<Tunnel> {
+    if value
+        .get("tun_type")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind != "cfd_tunnel")
+    {
+        return None;
+    }
     Some(Tunnel {
         id: needed(value, "id")?,
         name: needed(value, "name")?,
@@ -480,6 +490,23 @@ mod tests {
         assert_eq!(read.account, "a1");
         assert!(!read.development_mode);
         assert_eq!(zone(&json!({"name": "no id"})), None);
+    }
+
+    #[test]
+    fn only_cloudflared_tunnels_are_read() {
+        let of = |kind: Option<&str>| {
+            let mut value = json!({"id": "t1", "name": "home", "status": "healthy"});
+            if let Some(kind) = kind {
+                value["tun_type"] = json!(kind);
+            }
+            tunnel(&value).map(|read| read.name)
+        };
+        assert_eq!(of(Some("cfd_tunnel")).as_deref(), Some("home"));
+        // cf 1.2's `/cfd_tunnel` may leave the kind out.
+        assert_eq!(of(None).as_deref(), Some("home"));
+        // cf 1.1's `/tunnels` lists every kind.
+        assert_eq!(of(Some("warp_connector")), None);
+        assert_eq!(of(Some("ip_sec")), None);
     }
 
     #[test]

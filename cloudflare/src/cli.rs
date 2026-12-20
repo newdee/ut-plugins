@@ -301,6 +301,10 @@ pub fn trouble_of(words: &Words, err: &str) -> Trouble {
     if signed_out {
         return Trouble::SignedOut;
     }
+    // cf 1.2 says it as JSON: `{"error":{"kind":"api","message":…,"errors":[{"code":10042,…}]}}`.
+    if let Some(said) = json_error(err) {
+        return said;
+    }
     let lines = said_lines(err);
     // `[10000] Authentication error [code: 10000]`: Cloudflare's words and code.
     if let Some(line) = lines.iter().find(|line| line.starts_with('['))
@@ -322,6 +326,45 @@ pub fn trouble_of(words: &Words, err: &str) -> Trouble {
         .map_or(words.cf_failed, String::as_str);
     Trouble::Failed(shortened(&hide_tokens(&ut_plugin_kit::text::one_line(
         line,
+    ))))
+}
+
+/// cf 1.2's error, a JSON object on a line of its own: Cloudflare's first error with its code
+/// (refused), else cf's own message's first line (`Unknown argument: x`).
+fn json_error(err: &str) -> Option<Trouble> {
+    let error = err.lines().find_map(|line| {
+        serde_json::from_str::<serde_json::Value>(line.trim())
+            .ok()
+            .and_then(|value| value.get("error").cloned())
+            .filter(serde_json::Value::is_object)
+    })?;
+    let message = error
+        .get("message")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let first = error
+        .get("errors")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|errors| errors.first());
+    if let Some(first) = first
+        && let Some(code) = first.get("code").and_then(serde_json::Value::as_i64)
+    {
+        let words = first
+            .get("message")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(message);
+        let words = ut_plugin_kit::text::one_line(words);
+        return Some(Trouble::Refused(shortened(&hide_tokens(&format!(
+            "{} ({code})",
+            words.trim()
+        )))));
+    }
+    let line = message
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    Some(Trouble::Failed(shortened(&hide_tokens(
+        &ut_plugin_kit::text::one_line(line),
     ))))
 }
 
@@ -414,6 +457,28 @@ mod tests {
                 "\n┌ Error\n│ fetch failed: getaddrinfo ENOTFOUND api.cloudflare.com\n└\n"
             ),
             Trouble::Failed("fetch failed: getaddrinfo ENOTFOUND api.cloudflare.com".into())
+        );
+        // cf 1.2's forms (read from the real cf 1.2.0, 2026-12-20).
+        assert_eq!(
+            trouble_of(
+                Words::of(false),
+                "\n{\"error\":{\"kind\":\"command\",\"message\":\"No authentication token found.\\n\\nPlease set one of the following:\\n  2. Run 'cf auth login' to authenticate via OAuth\"}}\n"
+            ),
+            Trouble::SignedOut
+        );
+        assert_eq!(
+            trouble_of(
+                Words::of(false),
+                "\n{\"error\":{\"kind\":\"api\",\"message\":\"Please enable R2 through the Cloudflare Dashboard.\",\"status\":403,\"errors\":[{\"code\":10042,\"message\":\"Please enable R2 through the Cloudflare Dashboard.\"}],\"messages\":[],\"hint\":\"Check your API token permissions\"}}\n"
+            ),
+            Trouble::Refused("Please enable R2 through the Cloudflare Dashboard. (10042)".into())
+        );
+        assert_eq!(
+            trouble_of(
+                Words::of(false),
+                "\n{\"error\":{\"kind\":\"usage\",\"message\":\"Unknown argument: bogus\"}}\n"
+            ),
+            Trouble::Failed("Unknown argument: bogus".into())
         );
         assert_eq!(
             trouble_of(Words::of(false), ""),

@@ -150,7 +150,8 @@ fn main() {
         "d1 list" => paged(of_account("d1"), &option),
         "kv namespaces list" => paged(of_account("kv"), &option),
         "tunnels list" => {
-            assert_eq!(option("tun-types").as_deref(), Some("cfd_tunnel"));
+            // cf 1.2 refuses `--tun-types` ("Unknown arguments: tun-types, tunTypes").
+            assert_eq!(option("tun-types"), None);
             assert_eq!(option("is-deleted").as_deref(), Some("false"));
             paged(of_account("tunnels"), &option);
         }

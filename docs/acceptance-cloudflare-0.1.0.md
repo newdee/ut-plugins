@@ -951,3 +951,44 @@ checks and telegram.
 
 Not checked: a real Cloudflare account. Everything above is against a made-up Cloudflare (the
 fake cf, and the real cf 1.1.0 against a made-up API).
+
+## A real account (2026-12-20)
+
+The person signed in to Cloudflare in a browser. cf (now **1.2.0**, from npm) was signed in with a
+config folder of its own (`XDG_CONFIG_HOME` in a temporary folder, `--no-use-keyring`: no other
+sign-in on the machine touched) and read scopes only (22: account, user, zones, DNS, Workers,
+their tail and observability, Pages, D1, KV, R2, tunnels, account analytics; no write scope).
+The new ignored test `tests/account.rs` reads every view until nothing waits and fails on any
+"not read" row; it prints counts only.
+
+First run: two lists not read, both from cf 1.2 changing what the plugin was built against:
+
+| | cf 1.2.0 said | Cause | Fixed |
+|---|---|---|---|
+| Tunnels | `Unknown arguments: tun-types, tunTypes` | cf 1.2 lists `/accounts/{id}/cfd_tunnel` (cloudflared tunnels only) and has no `--tun-types`; 1.1 listed `/tunnels`, every kind | the flag dropped; a tunnel whose `tun_type` is another kind is left out, so cf 1.1 still lists cloudflared tunnels only |
+| R2 | `{"error":{"kind":"api","message":"Please enable R2 through the Cloudflare Dashboard.",…,"errors":[{"code":10042,…}]}}` shown whole | cf 1.2 prints its errors as one line of JSON, not in a box; the box reading found no `[code]` line | the JSON form read first: Cloudflare's first error and code (`… (10042)`), else cf's own message's first line (`Unknown argument: bogus`) |
+| R2, again | `Please enable R2 through the Cloudflare Dashboard. (10042)` | an account that never turned R2 on (it asks for a payment method): a common state, not a failed list | 10042 on the bucket list is no buckets, without a red row |
+
+Generality (each form the plugin reads from cf, checked with cf 1.2.0 by hand): signed out still
+says "No authentication token found" and "cf auth login" (now inside the JSON: still found);
+`auth whoami` keeps its fields; paging still `result_info: {…}` on standard error; a usage error
+is the JSON form (read). The box form is kept for cf 1.1.
+
+Tests changed: `cli.rs` reads the three JSON forms (signed out, refused with a code, usage);
+`model.rs` leaves out tunnels of other kinds and keeps one without `tun_type`; the fake cf
+refuses `--tun-types`; `real.rs`'s made-up API answers `/cfd_tunnel` too. The 24-hour chart test
+found its busy hour by value and time, not by place 22 (it failed when an hour began between the
+made-up GraphQL's answer and the chart).
+
+Second run, the real account (Windows, cf 1.2.0): every view read in 10.6 s, the status "fine";
+accounts 1, zones 0 and DNS 0 (the account has no zone), Workers 1 with its group row, storage
+D1 1 and KV 1 under their group rows (R2 none, not enabled), tunnels 0; no "not read" row.
+
+Also: `cargo test -p unifyterm-cloudflare` 18 + 31 passed; the real cf 1.2.0 against the made-up
+API (`real.rs`) passed in 13.1 s (both pages, D1's refusal through cf 1.2's JSON as
+`Authentication error (10000)`, `/cfd_tunnel?…is_deleted=false`, the tail ending in Cloudflare's
+words); clippy `-D warnings` 0 for cloudflare and aws; rustfmt clean.
+
+Not checked with the real account: the traffic numbers (they need an analytics token, which
+would be made in the account), and a Worker's live log with events (the account's Worker had no
+traffic, and making some would call it).

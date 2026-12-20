@@ -20,7 +20,8 @@ The Cloudflare plugin for [UnifyTerm](https://github.com/newdee/unifyterm), 0.1.
 - Behind a proxy: UnifyTerm's http(s) proxy is given to cf as `HTTPS_PROXY`, but cf 1.1.0 uses it only for following logs; its other calls go direct. The traffic numbers, which the plugin asks for itself, go through the proxy.
 - A list that fails keeps what was read before, its row saying why in Cloudflare's words, with any token cut. When nothing can be read (signed out, cf failing, no network), every view keeps its rows under a first row saying why.
 - At most 4 cf processes read at once, each ended after 30 seconds; a log followed is one more, until its view closes. Bounds: 50 accounts, 200 zones, 2,000 records a zone, 500 Workers, 50 Pages projects, 500 of each storage kind, 200 tunnels an account; a cut list says so.
-- Checked with the real cf (1.1.0) against a made-up Cloudflare API; the plugin's tests run on Windows, Linux and macOS.
+- An account that never turned R2 on shows no buckets, not an error.
+- Checked with a real Cloudflare account and cf 1.2.0 (read scopes only), and with the real cf 1.1.0 and 1.2.0 against a made-up Cloudflare API; the plugin's tests run on Windows, Linux and macOS. Not checked on a real account: the traffic numbers and a Worker's live log with events.
 
 ## Needs
 

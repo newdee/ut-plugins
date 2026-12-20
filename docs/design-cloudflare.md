@@ -19,8 +19,9 @@ runs `aws`:
   (`cf auth list`, `--profile`), or `CLOUDFLARE_API_TOKEN` in the environment. The plugin keeps no
   token and reads no credentials file.
 - cf prints the result as JSON on stdout, its messages and paging on stderr (`result_info: {…}`),
-  and exits non-zero with its words in a box on stderr (`[code] words`) when a call fails. The
-  plugin pages lists itself with `--page`/`--per-page`, by the paging cf prints.
+  and exits non-zero when a call fails, its words on stderr: cf 1.1 in a box (`[code] words`),
+  cf 1.2 as one line of JSON (`{"error":{"kind":…,"message":…,"errors":[{"code":…}]}}`); both are
+  read. The plugin pages lists itself with `--page`/`--per-page`, by the paging cf prints.
 - `CF_SEND_TELEMETRY=false` is set for every run; no command that changes anything is ever run.
 - The account is passed as `CLOUDFLARE_ACCOUNT_ID` in the call's environment (cf has no flag for
   it); a zone as `--zone=<id>`, a Worker as `--worker=<name>`: a value bound to its option, so cf
@@ -50,7 +51,7 @@ runs `aws`:
 | D1 databases | `cf d1 list` |
 | KV namespaces | `cf kv namespaces list` |
 | R2 buckets | `cf r2 buckets list` |
-| tunnels | `cf tunnels list --tun-types cfd_tunnel` (cloudflared tunnels, with their status and connections) |
+| tunnels | `cf tunnels list --is-deleted false` (cf 1.2 lists cloudflared tunnels only; cf 1.1 listed every kind, and other kinds are left out by `tun_type`) |
 | a Worker's live logs | `cf observability tail --worker=<name>` (a stream, in the logs view) |
 | sign in | `cf auth login` in a UnifyTerm tab |
 

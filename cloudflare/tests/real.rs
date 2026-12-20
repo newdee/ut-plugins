@@ -106,7 +106,8 @@ fn answer(method: &str, path: &str, query: &str) -> (u16, Value) {
         ),
         ("GET", path) if path == format!("{account}/storage/kv/namespaces") => page(vec![json!({"id": "kv1", "title": "sessions"})], 1000),
         ("GET", path) if path == format!("{account}/r2/buckets") => one(json!({"buckets": [{"name": "images", "location": "weur"}]})),
-        ("GET", path) if path == format!("{account}/tunnels") => page(
+        // cf 1.1 asks `/tunnels`, cf 1.2 `/cfd_tunnel`.
+        ("GET", path) if path == format!("{account}/tunnels") || path == format!("{account}/cfd_tunnel") => page(
             vec![json!({"id": "t1", "name": "home", "status": "healthy", "tun_type": "cfd_tunnel",
                         "connections": [{"colo_name": "ams", "client_version": "2026.11.0"}]})],
             1000,
@@ -280,9 +281,10 @@ fn the_real_cf_is_read_as_the_plugin_expects() {
         "{paths:?}"
     );
     assert!(
-        paths.iter().any(|one| one.contains("/tunnels?")
-            && one.contains("tun_types=cfd_tunnel")
-            && one.contains("is_deleted=false")),
+        paths.iter().any(
+            |one| (one.contains("/tunnels?") || one.contains("/cfd_tunnel?"))
+                && one.contains("is_deleted=false")
+        ),
         "{paths:?}"
     );
     // The live tail against an API that has none: the log ends in cf's words.

@@ -304,3 +304,22 @@ the tool's refusal, the alarms' filter.
   4.4 GB freed (old test folders of this session removed) the same commit passed in 308 s.
 
 Rounds 11, 12 and 13 are clean in a row: accepted.
+
+## A real account (2026-12-20, aws 0.2.0)
+
+Checked after release, on the person's own account (Windows, aws-cli 2.36.14, the `default`
+profile with its own region, no `regions` setting). The new ignored test `tests/account.rs` lists
+every view (no action is run) until nothing waits, fails on any "not read" row, and prints counts
+only: every view read in 12.2 s, no "not read" row; profiles 1, machines 3, alarms 86, functions
+19.
+
+Against the CLI itself, region by region: the plugin reads the profile's region only unless the
+setting `regions` says more, and in that region the counts match (alarms 86, functions 19,
+machines 3; the other 16 regions hold 10 alarms, 4 functions and 1 machine more, read with
+`regions = "all"`). Ringing alarms: the CLI counted 12 just before and just after a read in which
+the plugin counted 12 (an earlier read's 15 was an earlier moment: alarms change state). The red
+status line was those ringing alarms (`1 profiles · 3 machines running · 12 alarms ringing`), not
+a failed read.
+
+Not checked with the real account: the actions (start, stop, reboot a machine; they change it)
+and a function's live log.

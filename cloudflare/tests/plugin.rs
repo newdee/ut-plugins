@@ -1146,11 +1146,27 @@ fn the_token_is_tried_kept_by_its_secret_s_name_and_brings_the_numbers() {
     let series = serde_json::to_value(&series).expect("JSON");
     let requests = &series["series"][0]["points"];
     assert_eq!(requests.as_array().map(Vec::len), Some(24));
-    assert_eq!(
-        requests[22][1], 1000.0,
-        "the hour before this one: {requests}"
+    // The hour before the one GraphQL answered in, found by its value, not its place: an hour
+    // may have begun between GraphQL's answer and the chart, moving it one place back.
+    let points = requests.as_array().expect("points");
+    let busy: Vec<usize> = (0..points.len())
+        .filter(|at| points[*at][1] != 0.0)
+        .collect();
+    assert_eq!(busy.len(), 1, "one hour with requests: {requests}");
+    let at = busy[0];
+    assert_eq!(points[at][1], 1000.0, "{requests}");
+    assert_eq!(series["series"][1]["points"][at][1], 700.0);
+    let hour_start = point_time(now() - now().rem_euclid(HOUR));
+    let when = points[at][0].as_f64().expect("a time");
+    // Whole milliseconds, exact as f64.
+    assert!(
+        [
+            hour_start - point_time(HOUR),
+            hour_start - point_time(2 * HOUR)
+        ]
+        .contains(&when),
+        "the hour before this one (or the one before, an hour having begun): {requests}"
     );
-    assert_eq!(series["series"][1]["points"][22][1], 700.0);
     // The chart's 6 h: only the hours since then. Counted against the day's own points, not the
     // clock: the world's hours were made when it was, and an hour may have begun since.
     let from = now() - 6 * HOUR;
