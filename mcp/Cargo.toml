@@ -4,7 +4,7 @@ description = "MCP servers in UnifyTerm: the servers this machine's agents are s
 version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

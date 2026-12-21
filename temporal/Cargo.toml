@@ -4,7 +4,7 @@ description = "Temporal in UnifyTerm: the workflows of a namespace, the stuck an
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

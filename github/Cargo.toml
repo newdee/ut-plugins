@@ -4,7 +4,7 @@ description = "GitHub in UnifyTerm: your notifications and your open pull reques
 version = "0.7.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

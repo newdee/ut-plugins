@@ -5,7 +5,7 @@ version = "0.2.0"
 edition.workspace = true
 # ut-queuewin's (rocketmq-client-rust there needs 1.95).
 rust-version = "1.95"
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

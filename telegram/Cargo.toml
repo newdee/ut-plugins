@@ -4,7 +4,7 @@ description = "Telegram in UnifyTerm with your own account: your chats (opening 
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

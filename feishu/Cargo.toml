@@ -4,7 +4,7 @@ description = "Feishu (Lark) messages and calendar in UnifyTerm: a plugin that r
 version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

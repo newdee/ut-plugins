@@ -4,7 +4,7 @@ description = "Software updates in UnifyTerm: what is out of date across winget,
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

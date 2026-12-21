@@ -4,7 +4,7 @@ description = "Databases in UnifyTerm: browse PostgreSQL, MySQL, SQLite and Redi
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

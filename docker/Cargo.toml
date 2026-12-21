@@ -4,7 +4,7 @@ description = "Docker in UnifyTerm: the containers as a table, a container's out
 version = "0.8.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

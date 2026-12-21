@@ -4,7 +4,7 @@ description = "AWS in UnifyTerm: your machines, alarms and functions over your o
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 

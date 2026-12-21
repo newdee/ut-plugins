@@ -4,7 +4,7 @@ description = "Tailscale in UnifyTerm: the machines of your tailnet, online or o
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 publish = false
 
